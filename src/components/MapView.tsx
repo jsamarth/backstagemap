@@ -15,32 +15,7 @@ interface MapViewProps {
 
 const NYC_CENTER = { latitude: 40.7128, longitude: -73.9700, zoom: 12.5 };
 
-// Dark map style using free CartoCDN tiles
-const MAP_STYLE = {
-  version: 8 as const,
-  name: "Dark",
-  sources: {
-    "carto-dark": {
-      type: "raster" as const,
-      tiles: [
-        "https://a.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}@2x.png",
-        "https://b.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}@2x.png",
-        "https://c.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}@2x.png",
-      ],
-      tileSize: 256,
-      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://carto.com/">CARTO</a>',
-    },
-  },
-  layers: [
-    {
-      id: "carto-dark-layer",
-      type: "raster" as const,
-      source: "carto-dark",
-      minzoom: 0,
-      maxzoom: 22,
-    },
-  ],
-};
+const MAP_STYLE = "https://tiles.openfreemap.org/styles/fiord";
 
 export function MapView({ events, selectedVenueId, onSelectVenue, flyToVenue }: MapViewProps) {
   const [aboutOpen, setAboutOpen] = useState(false);
@@ -219,7 +194,7 @@ export function MapView({ events, selectedVenueId, onSelectVenue, flyToVenue }: 
             <p>Discover live music in NYC.</p>
             <div className="border-t border-border pt-1.5 space-y-1">
               <p>Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer" className="underline hover:text-foreground">OpenStreetMap</a> contributors</p>
-              <p>Tiles © <a href="https://carto.com/" target="_blank" rel="noopener noreferrer" className="underline hover:text-foreground">CARTO</a></p>
+              <p>Tiles © <a href="https://openfreemap.org" target="_blank" rel="noopener noreferrer" className="underline hover:text-foreground">OpenFreeMap</a></p>
             </div>
           </div>
         </>
