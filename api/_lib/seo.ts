@@ -70,6 +70,11 @@ export function venueUrl(v: { id: string; name: string }): string {
   return `${SITE_URL}/venue/${v.id}/${slugify(v.name)}`;
 }
 
+/** Neighborhoods are stored lowercase ("williamsburg"); show "Williamsburg". */
+function titleCase(s: string): string {
+  return s.replace(/\b[a-z]/g, (c) => c.toUpperCase());
+}
+
 function truncate(s: string, max: number): string {
   const clean = s.replace(/\s+/g, " ").trim();
   return clean.length <= max ? clean : clean.slice(0, max - 1).trimEnd() + "…";
@@ -154,7 +159,7 @@ export function buildEventMeta(e: SeoEvent): PageMeta {
   const time = formatTime(e.time_start);
   const type = EVENT_TYPE_LABEL[e.event_type] ?? "Live music";
   const where = v ? ` at ${v.name}` : "";
-  const hood = v?.neighborhood ? `, ${v.neighborhood}` : "";
+  const hood = v?.neighborhood ? `, ${titleCase(v.neighborhood)}` : "";
 
   const title = truncate(`${e.event_name}${where} · ${when} | ${SITE_NAME}`, 70);
   const description = truncate(
@@ -180,7 +185,7 @@ export function buildEventMeta(e: SeoEvent): PageMeta {
 }
 
 export function buildVenueMeta(v: SeoVenue, upcoming: SeoEvent[]): PageMeta {
-  const hood = v.neighborhood ? ` in ${v.neighborhood}` : "";
+  const hood = v.neighborhood ? ` in ${titleCase(v.neighborhood)}` : "";
   const title = truncate(`${v.name}: upcoming live music${hood} | ${SITE_NAME}`, 70);
   const description = truncate(
     upcoming.length > 0

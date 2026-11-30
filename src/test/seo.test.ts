@@ -19,7 +19,7 @@ const venue: SeoVenue = {
   id: "62f70e65-1666-4bf6-83d6-519ac1410589",
   name: "Pete's Candy Store",
   address: "709 Lorimer St, Brooklyn, NY 11211",
-  neighborhood: "Williamsburg",
+  neighborhood: "williamsburg",
   latitude: 40.718,
   longitude: -73.95,
 };
