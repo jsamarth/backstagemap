@@ -1,0 +1,112 @@
+import { describe, expect, it } from "vitest";
+import {
+  buildEventMeta,
+  buildSitemap,
+  buildVenueMeta,
+  renderHtml,
+  type SeoEvent,
+  type SeoVenue,
+} from "../../api/_lib/seo";
+
+const template = `<!doctype html><html><head>
+<title>BackstageMap — Discover Live Music in NYC</title>
+<meta name="description" content="Find hidden live music events across NYC neighborhoods." />
+<meta property="og:title" content="BackstageMap — Discover Live Music in NYC" />
+<meta property="og:description" content="Find hidden live music events across NYC neighborhoods." />
+</head><body class="dark"><div id="root"></div><script type="module" src="/assets/index.js"></script></body></html>`;
+
+const venue: SeoVenue = {
+  id: "62f70e65-1666-4bf6-83d6-519ac1410589",
+  name: "Pete's Candy Store",
+  address: "709 Lorimer St, Brooklyn, NY 11211",
+  neighborhood: "Williamsburg",
+  latitude: 40.718,
+  longitude: -73.95,
+};
+
+const event: SeoEvent = {
+  id: "7ef3baf9-7ad0-4f5e-a987-d93c55a31d75",
+  event_name: "Open Mic <Night>",
+  artist_name: null,
+  date: "2026-12-05",
+  time_start: "19:30:00",
+  time_end: null,
+  description: null,
+  event_type: "open_mic",
+  price_type: "free",
+  price_amount: null,
+  source_url: null,
+  venues: venue,
+};
+
+describe("buildEventMeta", () => {
+  it("builds a unique title, description and canonical URL", () => {
+    const meta = buildEventMeta(event);
+    expect(meta.title).toContain("Open Mic <Night> at Pete's Candy Store");
+    expect(meta.title).toContain("Sat, Dec 5, 2026");
+    expect(meta.description).toContain("Open mic at Pete's Candy Store, Williamsburg");
+    expect(meta.description).toContain("7:30 PM");
+    expect(meta.canonical).toBe(
+      "https://www.backstagemap.com/event/7ef3baf9-7ad0-4f5e-a987-d93c55a31d75/open-mic-night",
+    );
+    expect(meta.title.length).toBeLessThanOrEqual(70);
+    expect(meta.description.length).toBeLessThanOrEqual(160);
+  });
+
+  it("emits MusicEvent structured data with a free offer and location", () => {
+    const ld = buildEventMeta(event).jsonLd as Record<string, Record<string, unknown> & string>;
+    expect(ld["@type"]).toBe("MusicEvent");
+    expect(ld.startDate).toBe("2026-12-05T19:30");
+    expect(ld.offers.price).toBe(0);
+    expect(ld.location.name).toBe("Pete's Candy Store");
+  });
+});
+
+describe("buildVenueMeta", () => {
+  it("lists upcoming shows and counts them in the description", () => {
+    const meta = buildVenueMeta(venue, [event]);
+    expect(meta.title).toBe("Pete's Candy Store: upcoming live music in Williamsburg | BackstageMap");
+    expect(meta.description).toContain("1 upcoming show at Pete's Candy Store");
+    expect(meta.body).toContain("/event/7ef3baf9-7ad0-4f5e-a987-d93c55a31d75/open-mic-night");
+    expect((meta.jsonLd as Record<string, unknown>)["@type"]).toBe("MusicVenue");
+  });
+
+  it("handles a venue with no upcoming shows", () => {
+    const meta = buildVenueMeta(venue, []);
+    expect(meta.body).toContain("No upcoming shows");
+    expect((meta.jsonLd as Record<string, unknown>).event).toBeUndefined();
+  });
+});
+
+describe("renderHtml", () => {
+  it("replaces head tags, adds canonical and JSON-LD, and fills #root", () => {
+    const html = renderHtml(template, buildEventMeta(event));
+    expect(html).toContain("<title>Open Mic &lt;Night&gt; at Pete&#39;s Candy Store");
+    expect(html).not.toContain("Discover Live Music in NYC</title>");
+    expect(html).toContain('<link rel="canonical" href="https://www.backstagemap.com/event/');
+    expect(html).toContain('<script type="application/ld+json">');
+    expect(html).toContain('<div id="root"><main><h1>Open Mic &lt;Night&gt;</h1>');
+    // Script tags in data must never break out of the JSON-LD block.
+    expect(html).not.toMatch(/<script type="application\/ld\+json">[^]*<Night>/);
+    expect(html).toContain('<script type="module" src="/assets/index.js"></script>');
+  });
+
+  it("adds noindex when requested", () => {
+    const html = renderHtml(template, {
+      title: "Not found",
+      description: "x",
+      canonical: "https://www.backstagemap.com/",
+      body: "",
+      noindex: true,
+    });
+    expect(html).toContain('<meta name="robots" content="noindex" />');
+  });
+});
+
+describe("buildSitemap", () => {
+  it("produces a valid urlset with escaped locations", () => {
+    const xml = buildSitemap([{ loc: "https://www.backstagemap.com/?a=1&b=2", lastmod: "2026-11-30" }]);
+    expect(xml).toContain('<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">');
+    expect(xml).toContain("<loc>https://www.backstagemap.com/?a=1&amp;b=2</loc><lastmod>2026-11-30</lastmod>");
+  });
+});
