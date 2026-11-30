@@ -9,7 +9,7 @@ import {
   renderHtml,
   type PageMeta,
   type SeoEvent,
-} from "./_lib/seo";
+} from "./_lib/seo.js";
 
 // Public, read-only client. Row-level security applies, same as the browser app.
 const supabase = createClient(
