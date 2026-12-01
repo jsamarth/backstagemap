@@ -15,7 +15,8 @@ interface MapViewProps {
 
 const NYC_CENTER = { latitude: 40.7128, longitude: -73.9700, zoom: 12.5 };
 
-const MAP_STYLE = "https://tiles.openfreemap.org/styles/fiord";
+// Black "Dark Matter" style, free from OpenFreeMap with no API key.
+const MAP_STYLE = "https://tiles.openfreemap.org/styles/dark";
 
 export function MapView({ events, selectedVenueId, onSelectVenue, flyToVenue }: MapViewProps) {
   const [aboutOpen, setAboutOpen] = useState(false);
