@@ -6,7 +6,6 @@ import OpenAI from "openai";
 import {
   FAIL_THRESHOLD,
   STALE_EVENT_DAYS,
-  addDays,
   cleanEvents,
   dueVenuesFilter,
   extractEventsTool,
@@ -340,13 +339,13 @@ async function recordFailure(supabase: SupabaseClient, venue: DueVenue, message:
 }
 
 /**
- * Global cleanup: drops past events, and future events that no scrape has confirmed in
- * STALE_EVENT_DAYS. The second step only runs while the pipeline is healthy, so an outage
- * never empties the map on its own.
+ * Global cleanup: removes future events that no scrape has confirmed in STALE_EVENT_DAYS.
+ * It only runs while the pipeline is healthy, so an outage never empties the map on its own.
+ * Past events are kept: the map never shows them, and deleting them would also delete their
+ * view, click and vote history (event_analytics cascades on delete).
  */
 export async function pruneEvents(supabase: SupabaseClient, now: Date) {
   const today = nycToday(now);
-  const { data: past } = await supabase.from("events").delete().lt("date", addDays(today, -1)).select("id");
 
   const recent = new Date(now.getTime() - 48 * 3_600_000).toISOString();
   const { count: healthyVenues } = await supabase
@@ -365,7 +364,7 @@ export async function pruneEvents(supabase: SupabaseClient, now: Date) {
       .select("id");
     stale = data?.length ?? 0;
   }
-  return { past: past?.length ?? 0, stale };
+  return { stale };
 }
 
 export type BatchOptions = { limit: number; concurrency: number; budgetMs: number };
