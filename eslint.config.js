@@ -29,4 +29,9 @@ export default tseslint.config(
       ],
     },
   },
+  {
+    // Vercel functions are bundled without the "@" alias, so they must use relative imports.
+    files: ["api/**/*.ts"],
+    rules: { "no-relative-import-paths/no-relative-import-paths": "off" },
+  },
 );

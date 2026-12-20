@@ -1,0 +1,22 @@
+name: Listings health check
+
+# Fails (and GitHub emails you) when the map is going stale:
+# no venue scraped in 48 hours, or fewer than 100 upcoming events.
+on:
+  schedule:
+    - cron: "17 14 * * *" # daily, about 9 to 10 am New York time
+  workflow_dispatch:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check https://www.backstagemap.com/api/health
+        run: |
+          status=$(curl -sS -o body.json -w '%{http_code}' https://www.backstagemap.com/api/health)
+          cat body.json
+          echo
+          if [ "$status" != "200" ]; then
+            echo "::error::Listings look unhealthy (HTTP $status). See the problems above."
+            exit 1
+          fi

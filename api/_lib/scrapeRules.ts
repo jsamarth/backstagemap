@@ -1,0 +1,323 @@
+// Pure helpers for the scrape pipeline: dates, page-to-text conversion, prompts,
+// tool schemas and event cleanup. No network or database access, so it is easy to test.
+// Files under api/_lib are not deployed as functions (leading underscore).
+
+import { z } from "zod";
+
+export const NYC_TZ = "America/New_York";
+
+/** Today's date in New York as YYYY-MM-DD. */
+export function nycToday(now: Date = new Date()): string {
+  return now.toLocaleDateString("en-CA", { timeZone: NYC_TZ });
+}
+
+/** Adds whole days to a YYYY-MM-DD date without time zone drift. */
+export function addDays(date: string, days: number): string {
+  const [y, m, d] = date.split("-").map(Number);
+  return new Date(Date.UTC(y, m - 1, d + days)).toISOString().slice(0, 10);
+}
+
+// ── Refresh rules ──────────────────────────────────────────────────────────────
+
+/** Days to wait before scraping a venue again, by its last outcome. */
+export const REFRESH_DAYS = { active: 2, noEvents: 7, failed: 30 } as const;
+
+/** Events further out than this are almost always wrong-year parses. */
+export const MAX_DAYS_AHEAD = 120;
+
+/** A future event not re-confirmed by a scrape within this many days is removed. */
+export const STALE_EVENT_DAYS = 21;
+
+/** Consecutive failures before a venue is marked failed. */
+export const FAIL_THRESHOLD = 5;
+
+/**
+ * PostgREST `or` filter selecting venues that are due for a scrape:
+ * active venues after 2 days, venues with no events after 7, failed venues after 30.
+ */
+export function dueVenuesFilter(now: Date): string {
+  const ago = (days: number) => new Date(now.getTime() - days * 86_400_000).toISOString();
+  const due = (iso: string) => `or(last_scraped_at.is.null,last_scraped_at.lt."${iso}")`;
+  return [
+    `and(scrape_status.in.(not_started,html_scraped,extracted),${due(ago(REFRESH_DAYS.active))})`,
+    `and(scrape_status.eq.no_events,${due(ago(REFRESH_DAYS.noEvents))})`,
+    `and(scrape_status.eq.failed,${due(ago(REFRESH_DAYS.failed))})`,
+  ].join(",");
+}
+
+// ── Page to text ───────────────────────────────────────────────────────────────
+
+const ENTITIES: Record<string, string> = {
+  amp: "&",
+  lt: "<",
+  gt: ">",
+  quot: '"',
+  apos: "'",
+  nbsp: " ",
+  ndash: "-",
+  mdash: "-",
+  hellip: "...",
+  rsquo: "'",
+  lsquo: "'",
+  rdquo: '"',
+  ldquo: '"',
+};
+
+export function decodeEntities(s: string): string {
+  return s.replace(/&(#x?[0-9a-f]+|[a-z]+);/gi, (match, code: string) => {
+    if (code[0] === "#") {
+      const n = code[1].toLowerCase() === "x" ? parseInt(code.slice(2), 16) : parseInt(code.slice(1), 10);
+      return Number.isFinite(n) && n > 0 && n < 0x110000 ? String.fromCodePoint(n) : match;
+    }
+    return ENTITIES[code.toLowerCase()] ?? match;
+  });
+}
+
+function absoluteUrl(href: string, baseUrl: string): string | null {
+  try {
+    const u = new URL(decodeEntities(href.trim()), baseUrl);
+    return u.protocol === "http:" || u.protocol === "https:" ? u.toString() : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Converts HTML to readable text, keeping link targets so the model can find calendar pages. */
+export function htmlToText(html: string, baseUrl: string): string {
+  let s = html
+    .replace(/<!--[\s\S]*?-->/g, " ")
+    .replace(/<(script|style|noscript|svg|iframe|template)\b[\s\S]*?<\/\1>/gi, " ")
+    .replace(/<head\b[\s\S]*?<\/head>/gi, (head) => {
+      const title = head.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
+      return title ? `\n${title[1]}\n` : " ";
+    });
+
+  s = s.replace(/<a\b[^>]*href\s*=\s*["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi, (_m, href: string, inner: string) => {
+    const text = inner.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+    const url = absoluteUrl(href, baseUrl);
+    if (!url) return ` ${text} `;
+    return text ? ` ${text} (${url}) ` : ` (${url}) `;
+  });
+
+  s = s
+    .replace(/<(br|hr)\b[^>]*>/gi, "\n")
+    .replace(/<\/?(p|div|section|article|header|footer|main|li|ul|ol|tr|table|h[1-6]|dt|dd|time|aside|nav)\b[^>]*>/gi, "\n")
+    .replace(/<\/?(td|th)\b[^>]*>/gi, " | ")
+    .replace(/<[^>]+>/g, " ");
+
+  const lines: string[] = [];
+  for (const raw of decodeEntities(s).split("\n")) {
+    const line = raw.replace(/[ \t\f\v\r]+/g, " ").trim();
+    if (line && line !== lines[lines.length - 1]) lines.push(line);
+  }
+  return lines.join("\n");
+}
+
+type JsonValue = string | number | boolean | null | JsonValue[] | { [key: string]: JsonValue };
+
+function textOf(v: JsonValue | undefined): string {
+  if (v == null) return "";
+  if (typeof v === "string" || typeof v === "number") return String(v);
+  if (Array.isArray(v)) return v.map(textOf).filter(Boolean).join(", ");
+  if (typeof v === "object") return textOf(v.name ?? v.price ?? v.url);
+  return "";
+}
+
+/** Pulls schema.org Event objects out of JSON-LD blocks, one compact line each. */
+export function extractJsonLdEvents(html: string): string[] {
+  const lines: string[] = [];
+  const blocks = html.matchAll(/<script[^>]*type\s*=\s*["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi);
+  const visit = (node: JsonValue | undefined) => {
+    if (!node || typeof node !== "object") return;
+    if (Array.isArray(node)) return node.forEach(visit);
+    const type = textOf(node["@type"]);
+    if (/event/i.test(type) && node.name && node.startDate) {
+      const parts = [
+        `name: ${textOf(node.name)}`,
+        `start: ${textOf(node.startDate)}`,
+        node.endDate ? `end: ${textOf(node.endDate)}` : "",
+        node.performer ? `performer: ${textOf(node.performer)}` : "",
+        node.offers ? `price: ${textOf(node.offers)}` : "",
+        node.url ? `url: ${textOf(node.url)}` : "",
+      ].filter(Boolean);
+      if (lines.length < 200) lines.push(parts.join(" | "));
+    }
+    for (const value of Object.values(node)) if (value && typeof value === "object") visit(value);
+  };
+  for (const block of blocks) {
+    try {
+      visit(JSON.parse(block[1].trim()) as JsonValue);
+    } catch {
+      // Ignore malformed JSON-LD.
+    }
+  }
+  return lines;
+}
+
+/** Text the model reads: structured event data first, then the visible page. */
+export function pageToText(html: string, baseUrl: string): string {
+  const structured = extractJsonLdEvents(html);
+  const text = htmlToText(html, baseUrl);
+  return structured.length > 0
+    ? `Structured event data found on this page:\n${structured.join("\n")}\n\n---\n\n${text}`
+    : text;
+}
+
+// ── Sub-page URLs ──────────────────────────────────────────────────────────────
+
+function normalizeUrl(u: string): string {
+  try {
+    const parsed = new URL(u);
+    return parsed.hostname.toLowerCase().replace(/^www\./, "") + parsed.pathname.replace(/\/+$/, "");
+  } catch {
+    return u;
+  }
+}
+
+/** Resolves model-suggested calendar links to absolute, unique URLs, excluding the page itself. */
+export function resolveSubUrls(rawUrls: string[], sourceUrl: string, max = 3): string[] {
+  const sourceNorm = normalizeUrl(sourceUrl);
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const raw of rawUrls) {
+    const url = absoluteUrl(raw, sourceUrl);
+    if (!url) continue;
+    const norm = normalizeUrl(url);
+    if (norm === sourceNorm || seen.has(norm)) continue;
+    seen.add(norm);
+    out.push(url);
+    if (out.length >= max) break;
+  }
+  return out;
+}
+
+// ── Prompts and tools ──────────────────────────────────────────────────────────
+
+const yearRule = `
+When a date has no year, use the current year if that month and day is on or after today; otherwise use next year. Always return dates as YYYY-MM-DD.`;
+
+const classificationRules = `
+Event type rules:
+- If the name or description mentions "jam", "open jam" or "live jam", use "jam_session", never "live_band".
+- Use "live_band" only when a specific band or artist plays a set.
+- Use "open_mic" only when performers sign up to play short sets. Comedy or stand-up open mics are not music events: exclude them.
+- Use "dj" only when a DJ is spinning or mixing.`;
+
+const musicOnlyRule = `
+CRITICAL: Only extract MUSIC events. Exclude comedy, stand-up, theater, musicals and Broadway shows, spoken word, poetry, trivia, karaoke without live music, film screenings, classes, family days, private events and parties with no named music. When unsure, exclude the event.`;
+
+export function homepageSystemPrompt(today: string): string {
+  return `Today is ${today} in New York City. Extract upcoming music events from this venue page AND identify links to its calendar, events or shows pages. Return empty arrays if none are found. Only include events on or after ${today}.${yearRule}${musicOnlyRule}${classificationRules}`;
+}
+
+export function subUrlsSystemPrompt(today: string): string {
+  return `Today is ${today} in New York City. Extract all upcoming music events from these venue calendar pages. Return an empty array if none are found. Only include events on or after ${today}.${yearRule}${musicOnlyRule}${classificationRules}`;
+}
+
+export const extractEventsTool = {
+  type: "function" as const,
+  function: {
+    name: "extract_events",
+    description: "Extract all upcoming music events from the venue page",
+    parameters: {
+      type: "object",
+      required: ["events"],
+      properties: {
+        events: {
+          type: "array",
+          items: {
+            type: "object",
+            required: ["event_name", "date", "event_type", "price_type", "is_music_event"],
+            properties: {
+              event_name: { type: "string" },
+              artist_name: { type: ["string", "null"] },
+              date: { type: "string", description: "YYYY-MM-DD" },
+              time_start: { type: ["string", "null"], description: "HH:MM 24-hour format" },
+              time_end: { type: ["string", "null"], description: "HH:MM 24-hour format" },
+              price_type: { type: "string", enum: ["free", "cover", "ticketed"] },
+              price_amount: { type: ["number", "null"] },
+              description: { type: ["string", "null"] },
+              event_type: { type: "string", enum: ["live_band", "dj", "open_mic", "jam_session"] },
+              is_music_event: {
+                type: "boolean",
+                description:
+                  "True ONLY for a genuine music event (live band, DJ, music open mic, jam session). False for comedy, theater, musicals, trivia, karaoke without live music, film, spoken word or anything else.",
+              },
+            },
+          },
+        },
+      },
+    },
+  },
+};
+
+export const identifyCalendarUrlsTool = {
+  type: "function" as const,
+  function: {
+    name: "identify_calendar_urls",
+    description:
+      "Identify up to 5 links on the page that lead to calendar, events or shows pages. Skip menus, drinks, about, private events and anything not about music events.",
+    parameters: {
+      type: "object",
+      required: ["urls"],
+      properties: {
+        urls: {
+          type: "array",
+          maxItems: 5,
+          items: { type: "string", description: "Absolute or relative URL of a calendar, events or shows page" },
+        },
+      },
+    },
+  },
+};
+
+// ── Event cleanup ──────────────────────────────────────────────────────────────
+
+const time = z
+  .string()
+  .regex(/^\d{1,2}:\d{2}(:\d{2})?$/)
+  .transform((t) => {
+    const [h, m] = t.split(":");
+    return `${h.padStart(2, "0")}:${m}`;
+  });
+
+export const ExtractedEventSchema = z.object({
+  event_name: z.string().trim().min(1).max(200),
+  artist_name: z.string().trim().max(200).nullish(),
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  time_start: time.nullish(),
+  time_end: time.nullish(),
+  price_type: z.enum(["free", "cover", "ticketed"]),
+  price_amount: z.number().min(0).max(10000).nullish(),
+  description: z.string().max(1000).nullish(),
+  event_type: z.enum(["live_band", "dj", "open_mic", "jam_session"]),
+  is_music_event: z.boolean(),
+});
+
+export type ExtractedEvent = z.infer<typeof ExtractedEventSchema>;
+
+export function normalizeName(s: string): string {
+  return s.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+}
+
+/**
+ * Keeps valid music events dated from today to MAX_DAYS_AHEAD days out,
+ * one per date and normalized name.
+ */
+export function cleanEvents(raw: unknown[], today: string): ExtractedEvent[] {
+  const last = addDays(today, MAX_DAYS_AHEAD);
+  const seen = new Set<string>();
+  const out: ExtractedEvent[] = [];
+  for (const item of raw) {
+    const parsed = ExtractedEventSchema.safeParse(item);
+    if (!parsed.success) continue;
+    const e = parsed.data;
+    if (!e.is_music_event) continue;
+    if (e.date < today || e.date > last) continue;
+    const key = `${e.date}|${normalizeName(e.event_name)}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(e);
+  }
+  return out;
+}

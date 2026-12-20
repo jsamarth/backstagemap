@@ -1,0 +1,427 @@
+// The scrape pipeline behind /api/cron/scrape. One invocation scrapes a small batch of
+// venues that are due, writes their events, and removes listings that went stale.
+
+import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import OpenAI from "openai";
+import {
+  FAIL_THRESHOLD,
+  STALE_EVENT_DAYS,
+  addDays,
+  cleanEvents,
+  dueVenuesFilter,
+  extractEventsTool,
+  homepageSystemPrompt,
+  identifyCalendarUrlsTool,
+  nycToday,
+  pageToText,
+  resolveSubUrls,
+  subUrlsSystemPrompt,
+  type ExtractedEvent,
+} from "./scrapeRules.js";
+
+const MODEL = "gpt-4o-mini";
+const USER_AGENT = "Mozilla/5.0 (compatible; BackstageMapBot/1.0; +https://www.backstagemap.com)";
+const MIN_PAGE_CHARS = 1200; // Shorter plain-fetch pages are usually JavaScript shells.
+const MAX_MODEL_CHARS = 60_000;
+const VENUE_TIMEOUT_MS = 150_000;
+
+export function serviceClient(): SupabaseClient {
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL ?? process.env.SUPABASE_URL ?? process.env.VITE_SUPABASE_URL;
+  const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!url || !key) throw new Error("Supabase URL or service role key is not set");
+  return createClient(url, key, { auth: { persistSession: false } });
+}
+
+function openaiClient(): OpenAI {
+  const apiKey = process.env.OPENAI_API_KEY;
+  if (!apiKey) throw new Error("OPENAI_API_KEY is not set");
+  return new OpenAI({ apiKey });
+}
+
+async function fetchWithTimeout(url: string, init: RequestInit, ms: number): Promise<Response> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), ms);
+  try {
+    return await fetch(url, { ...init, signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(`${label} timed out after ${ms / 1000}s`)), ms);
+    promise.then(
+      (v) => {
+        clearTimeout(timer);
+        resolve(v);
+      },
+      (e) => {
+        clearTimeout(timer);
+        reject(e);
+      },
+    );
+  });
+}
+
+type PageText = { text: string; provider: "fetch" | "firecrawl" };
+
+/**
+ * Reads a page as text. Tries a plain fetch first (free), and only uses Firecrawl
+ * for pages that need JavaScript, which keeps Firecrawl credits for where they matter.
+ */
+export async function getPageText(url: string): Promise<PageText> {
+  let fetchProblem = "";
+  let thinText = "";
+  try {
+    const res = await fetchWithTimeout(
+      url,
+      { headers: { "user-agent": USER_AGENT, accept: "text/html,application/xhtml+xml" }, redirect: "follow" },
+      15_000,
+    );
+    const type = res.headers.get("content-type") ?? "";
+    if (res.ok && type.includes("html")) {
+      const text = pageToText(await res.text(), res.url || url);
+      if (text.length >= MIN_PAGE_CHARS) return { text, provider: "fetch" };
+      thinText = text;
+      fetchProblem = `thin page (${text.length} chars)`;
+    } else {
+      fetchProblem = `HTTP ${res.status} ${type}`.trim();
+    }
+  } catch (err) {
+    fetchProblem = (err as Error).message;
+  }
+
+  const key = process.env.FIRECRAWL_API_KEY;
+  if (key) {
+    try {
+      const res = await fetchWithTimeout(
+        "https://api.firecrawl.dev/v1/scrape",
+        {
+          method: "POST",
+          headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+          body: JSON.stringify({ url, formats: ["markdown"], onlyMainContent: false }),
+        },
+        60_000,
+      );
+      const data = (await res.json().catch(() => ({}))) as { success?: boolean; error?: string; data?: { markdown?: string } };
+      const markdown = data.data?.markdown ?? "";
+      if (res.ok && data.success && markdown.trim()) return { text: markdown, provider: "firecrawl" };
+      fetchProblem += `; Firecrawl ${res.status}: ${data.error ?? "no content"}`;
+    } catch (err) {
+      fetchProblem += `; Firecrawl: ${(err as Error).message}`;
+    }
+  }
+
+  if (thinText.length >= 300) return { text: thinText, provider: "fetch" };
+  throw new Error(`Could not read ${url}: ${fetchProblem}`);
+}
+
+function argsOf(call: OpenAI.Chat.Completions.ChatCompletionMessageFunctionToolCall): Record<string, unknown> {
+  try {
+    return JSON.parse(call.function.arguments) as Record<string, unknown>;
+  } catch {
+    return {};
+  }
+}
+
+async function analyzeHomepage(openai: OpenAI, text: string, today: string) {
+  const completion = await openai.chat.completions.create({
+    model: MODEL,
+    temperature: 0,
+    messages: [
+      { role: "system", content: homepageSystemPrompt(today) },
+      { role: "user", content: text.slice(0, MAX_MODEL_CHARS) },
+    ],
+    tools: [extractEventsTool, identifyCalendarUrlsTool],
+    tool_choice: "auto",
+  });
+  let events: unknown[] = [];
+  let urls: string[] = [];
+  for (const call of completion.choices[0]?.message?.tool_calls ?? []) {
+    if (call.type !== "function") continue;
+    const args = argsOf(call);
+    if (call.function.name === "extract_events" && Array.isArray(args.events)) events = args.events;
+    if (call.function.name === "identify_calendar_urls" && Array.isArray(args.urls)) {
+      urls = args.urls.filter((u): u is string => typeof u === "string");
+    }
+  }
+  return { events, urls };
+}
+
+async function analyzeCalendar(openai: OpenAI, text: string, today: string): Promise<unknown[]> {
+  const completion = await openai.chat.completions.create({
+    model: MODEL,
+    temperature: 0,
+    messages: [
+      { role: "system", content: subUrlsSystemPrompt(today) },
+      { role: "user", content: text.slice(0, MAX_MODEL_CHARS) },
+    ],
+    tools: [extractEventsTool],
+    tool_choice: { type: "function", function: { name: "extract_events" } },
+  });
+  const call = completion.choices[0]?.message?.tool_calls?.[0];
+  if (!call || call.type !== "function") return [];
+  const args = argsOf(call);
+  return Array.isArray(args.events) ? args.events : [];
+}
+
+export type DueVenue = {
+  id: string;
+  name: string;
+  website_url: string;
+  scrape_status: string;
+  scrape_fail_count: number | null;
+  last_scraped_at: string | null;
+};
+
+export type VenueResult = {
+  venueId: string;
+  name: string;
+  status: "extracted" | "no_events" | "error";
+  events: number;
+  removed: number;
+  provider?: string;
+  error?: string;
+};
+
+async function upsertEvents(
+  supabase: SupabaseClient,
+  venueId: string,
+  events: ExtractedEvent[],
+  sourceUrl: string,
+  parsedAt: string,
+) {
+  if (events.length === 0) return;
+  const rows = events.map((e) => ({
+    venue_id: venueId,
+    event_name: e.event_name,
+    artist_name: e.artist_name ?? null,
+    date: e.date,
+    time_start: e.time_start ?? null,
+    time_end: e.time_end ?? null,
+    price_type: e.price_type,
+    price_amount: e.price_amount ?? null,
+    description: e.description ?? null,
+    event_type: e.event_type,
+    source_url: sourceUrl,
+    parsed_at: parsedAt,
+  }));
+  const { error } = await supabase.from("events").upsert(rows, { onConflict: "venue_id,date,event_name" });
+  if (error) throw new Error(`Event upsert failed: ${error.message}`);
+}
+
+/** Deletes this venue's future events that the latest scrape did not confirm. */
+async function removeUnconfirmed(supabase: SupabaseClient, venueId: string, today: string, before: string) {
+  const { data, error } = await supabase
+    .from("events")
+    .delete()
+    .eq("venue_id", venueId)
+    .gte("date", today)
+    .or(`parsed_at.is.null,parsed_at.lt."${before}"`)
+    .select("id");
+  if (error) throw new Error(`Stale event cleanup failed: ${error.message}`);
+  return data?.length ?? 0;
+}
+
+export async function processVenue(
+  supabase: SupabaseClient,
+  openai: OpenAI,
+  venue: DueVenue,
+  today: string,
+): Promise<VenueResult> {
+  const startedAt = new Date().toISOString();
+  const home = await getPageText(venue.website_url);
+  const homeResult = await analyzeHomepage(openai, home.text, today);
+  const homeEvents = cleanEvents(homeResult.events, today);
+  await upsertEvents(supabase, venue.id, homeEvents, venue.website_url, new Date().toISOString());
+
+  // Follow up to 3 calendar pages the model pointed to.
+  const subUrls = resolveSubUrls(homeResult.urls, venue.website_url);
+  let calendarEvents: ExtractedEvent[] = [];
+  let calendarSource = venue.website_url;
+  if (subUrls.length > 0) {
+    const pages = await Promise.allSettled(subUrls.map((u) => getPageText(u)));
+    const parts: string[] = [];
+    pages.forEach((p, i) => {
+      if (p.status === "fulfilled") {
+        if (parts.length === 0) calendarSource = subUrls[i];
+        parts.push(`## Source: ${subUrls[i]}\n\n${p.value.text}`);
+      }
+    });
+    if (parts.length > 0) {
+      const raw = await analyzeCalendar(openai, parts.join("\n\n---\n\n"), today);
+      const homeKeys = new Set(homeEvents.map((e) => `${e.date}|${e.event_name}`));
+      calendarEvents = cleanEvents(raw, today).filter((e) => !homeKeys.has(`${e.date}|${e.event_name}`));
+      await upsertEvents(supabase, venue.id, calendarEvents, calendarSource, new Date().toISOString());
+    }
+  }
+
+  const total = homeEvents.length + calendarEvents.length;
+  // Only prune when this scrape found shows, or when a venue came up empty twice in a row,
+  // so one bad read never wipes a venue's listings.
+  const removed =
+    total > 0 || venue.scrape_status === "no_events" ? await removeUnconfirmed(supabase, venue.id, today, startedAt) : 0;
+
+  const status = total > 0 ? "extracted" : "no_events";
+  await supabase
+    .from("venues")
+    .update({
+      scrape_status: status,
+      extracted_at: new Date().toISOString(),
+      scraped_url: venue.website_url,
+      scrape_provider: home.provider,
+      scrape_error: null,
+      scrape_fail_count: 0,
+      sub_urls: subUrls,
+    })
+    .eq("id", venue.id);
+
+  return { venueId: venue.id, name: venue.name, status, events: total, removed, provider: home.provider };
+}
+
+/**
+ * Reads and parses one venue without writing anything. Used to check the pipeline on a
+ * preview deployment before it goes live.
+ */
+export async function previewVenue(venueId?: string) {
+  const supabase = serviceClient();
+  const openai = openaiClient();
+  const today = nycToday();
+  let query = supabase.from("venues").select("id, name, website_url").not("website_url", "is", null).limit(1);
+  query = venueId ? query.eq("id", venueId) : query.eq("scrape_status", "extracted").order("extracted_at", { ascending: false });
+  const { data, error } = await query;
+  if (error) throw new Error(`Venue query failed: ${error.message}`);
+  const venue = data?.[0] as { id: string; name: string; website_url: string } | undefined;
+  if (!venue) throw new Error("No venue found");
+
+  const began = Date.now();
+  const home = await getPageText(venue.website_url);
+  const homeResult = await analyzeHomepage(openai, home.text, today);
+  const subUrls = resolveSubUrls(homeResult.urls, venue.website_url);
+  let calendar: ExtractedEvent[] = [];
+  if (subUrls.length > 0) {
+    const pages = await Promise.allSettled(subUrls.map((u) => getPageText(u)));
+    const text = pages
+      .map((p, i) => (p.status === "fulfilled" ? `## Source: ${subUrls[i]}\n\n${p.value.text}` : ""))
+      .filter(Boolean)
+      .join("\n\n---\n\n");
+    if (text) calendar = cleanEvents(await analyzeCalendar(openai, text, today), today);
+  }
+  return {
+    venue,
+    today,
+    provider: home.provider,
+    pageChars: home.text.length,
+    subUrls,
+    homepageEvents: cleanEvents(homeResult.events, today),
+    calendarEvents: calendar,
+    seconds: Math.round((Date.now() - began) / 1000),
+  };
+}
+
+async function recordFailure(supabase: SupabaseClient, venue: DueVenue, message: string) {
+  const failCount = (venue.scrape_fail_count ?? 0) + 1;
+  const update: Record<string, unknown> = { scrape_error: message.slice(0, 1000), scrape_fail_count: failCount };
+  if (failCount >= FAIL_THRESHOLD) update.scrape_status = "failed";
+  await supabase.from("venues").update(update).eq("id", venue.id);
+}
+
+/**
+ * Global cleanup: drops past events, and future events that no scrape has confirmed in
+ * STALE_EVENT_DAYS. The second step only runs while the pipeline is healthy, so an outage
+ * never empties the map on its own.
+ */
+export async function pruneEvents(supabase: SupabaseClient, now: Date) {
+  const today = nycToday(now);
+  const { data: past } = await supabase.from("events").delete().lt("date", addDays(today, -1)).select("id");
+
+  const recent = new Date(now.getTime() - 48 * 3_600_000).toISOString();
+  const { count: healthyVenues } = await supabase
+    .from("venues")
+    .select("id", { count: "exact", head: true })
+    .gte("extracted_at", recent);
+
+  let stale = 0;
+  if ((healthyVenues ?? 0) > 0) {
+    const cutoff = new Date(now.getTime() - STALE_EVENT_DAYS * 86_400_000).toISOString();
+    const { data } = await supabase
+      .from("events")
+      .delete()
+      .gte("date", today)
+      .or(`parsed_at.is.null,parsed_at.lt."${cutoff}"`)
+      .select("id");
+    stale = data?.length ?? 0;
+  }
+  return { past: past?.length ?? 0, stale };
+}
+
+export type BatchOptions = { limit: number; concurrency: number; budgetMs: number };
+
+export async function runScrapeBatch({ limit, concurrency, budgetMs }: BatchOptions) {
+  const began = Date.now();
+  const now = new Date();
+  const today = nycToday(now);
+  const supabase = serviceClient();
+  const openai = openaiClient();
+
+  const pruned = await pruneEvents(supabase, now);
+
+  const { data: due, error } = await supabase
+    .from("venues")
+    .select("id, name, website_url, scrape_status, scrape_fail_count, last_scraped_at")
+    .or(dueVenuesFilter(now))
+    .not("website_url", "is", null)
+    .not("website_url", "ilike", "%facebook.com%")
+    .not("website_url", "ilike", "%instagram.com%")
+    .order("last_scraped_at", { ascending: true, nullsFirst: true })
+    .limit(limit);
+  if (error) throw new Error(`Venue query failed: ${error.message}`);
+  const venues = (due ?? []) as DueVenue[];
+
+  // Claim the batch first so an overlapping run picks different venues.
+  if (venues.length > 0) {
+    await supabase
+      .from("venues")
+      .update({ last_scraped_at: now.toISOString() })
+      .in("id", venues.map((v) => v.id));
+  }
+
+  const results: VenueResult[] = [];
+  const queue = [...venues];
+  const worker = async () => {
+    while (queue.length > 0 && Date.now() - began < budgetMs) {
+      const venue = queue.shift()!;
+      try {
+        results.push(await withTimeout(processVenue(supabase, openai, venue, today), VENUE_TIMEOUT_MS, venue.name));
+      } catch (err) {
+        const message = (err as Error).message;
+        await recordFailure(supabase, venue, message);
+        results.push({ venueId: venue.id, name: venue.name, status: "error", events: 0, removed: 0, error: message });
+      }
+      await supabase.from("scrape_logs").insert({
+        venue_id: venue.id,
+        workflow: "venue_pipeline",
+        status: results[results.length - 1].status === "error" ? "failure" : "success",
+        error: results[results.length - 1].error ?? null,
+      });
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(concurrency, venues.length) }, worker));
+
+  // Venues claimed but not reached in time get their old timestamp back, so they stay first in line.
+  for (const venue of queue) {
+    await supabase.from("venues").update({ last_scraped_at: venue.last_scraped_at }).eq("id", venue.id);
+  }
+
+  return {
+    today,
+    pruned,
+    picked: venues.length,
+    processed: results.length,
+    events: results.reduce((n, r) => n + r.events, 0),
+    errors: results.filter((r) => r.status === "error").length,
+    seconds: Math.round((Date.now() - began) / 1000),
+    results,
+  };
+}

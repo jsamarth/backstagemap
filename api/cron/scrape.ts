@@ -1,0 +1,40 @@
+import type { VercelRequest, VercelResponse } from "@vercel/node";
+import { previewVenue, runScrapeBatch } from "../_lib/pipeline.js";
+
+// Hobby plans cap functions at 300 seconds. The batch stops starting new venues
+// at 200 seconds so the slowest one still finishes in time.
+export const config = { maxDuration: 300 };
+
+const DEFAULT_LIMIT = 6;
+
+export default async function handler(req: VercelRequest, res: VercelResponse) {
+  // Preview deployments sit behind Vercel's login, so a read-only dry run is allowed there
+  // without the cron secret. It scrapes one venue and writes nothing.
+  if (process.env.VERCEL_ENV === "preview" && req.query.dryRun === "1") {
+    try {
+      const venueId = typeof req.query.venueId === "string" ? req.query.venueId : undefined;
+      return res.status(200).json(await previewVenue(venueId));
+    } catch (err) {
+      return res.status(500).json({ error: (err as Error).message });
+    }
+  }
+
+  const secret = process.env.CRON_SECRET;
+  if (!secret || req.headers.authorization !== `Bearer ${secret}`) {
+    return res.status(401).json({ error: "Unauthorized" });
+  }
+
+  const requested = Number(req.query.limit);
+  const limit = Number.isFinite(requested) && requested > 0 ? Math.min(requested, 12) : DEFAULT_LIMIT;
+
+  try {
+    const summary = await runScrapeBatch({ limit, concurrency: 3, budgetMs: 200_000 });
+    console.log(
+      `[cron/scrape] picked=${summary.picked} processed=${summary.processed} events=${summary.events} errors=${summary.errors} pruned=${JSON.stringify(summary.pruned)} seconds=${summary.seconds}`,
+    );
+    return res.status(200).json(summary);
+  } catch (err) {
+    console.error("[cron/scrape] failed", err);
+    return res.status(500).json({ error: (err as Error).message });
+  }
+}

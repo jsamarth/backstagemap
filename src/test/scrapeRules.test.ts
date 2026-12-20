@@ -1,0 +1,134 @@
+import { describe, expect, it } from "vitest";
+import {
+  addDays,
+  cleanEvents,
+  dueVenuesFilter,
+  extractJsonLdEvents,
+  homepageSystemPrompt,
+  htmlToText,
+  nycToday,
+  pageToText,
+  resolveSubUrls,
+} from "../../api/_lib/scrapeRules";
+
+const music = {
+  event_name: "Late Set: The Cords",
+  artist_name: "The Cords",
+  date: "2026-12-21",
+  time_start: "9:30",
+  time_end: null,
+  price_type: "cover",
+  price_amount: 10,
+  description: null,
+  event_type: "live_band",
+  is_music_event: true,
+};
+
+describe("nycToday", () => {
+  it("uses New York time, not UTC", () => {
+    // 11:30 pm in New York on Dec 20 is already Dec 21 in UTC.
+    expect(nycToday(new Date("2026-12-21T04:30:00Z"))).toBe("2026-12-20");
+    expect(nycToday(new Date("2026-12-21T05:30:00Z"))).toBe("2026-12-21");
+  });
+});
+
+describe("addDays", () => {
+  it("crosses month and year boundaries", () => {
+    expect(addDays("2026-12-30", 3)).toBe("2027-01-02");
+    expect(addDays("2026-03-01", -1)).toBe("2026-02-28");
+  });
+});
+
+describe("cleanEvents", () => {
+  it("keeps music events and pads times", () => {
+    const [e] = cleanEvents([music], "2026-12-20");
+    expect(e.event_name).toBe("Late Set: The Cords");
+    expect(e.time_start).toBe("09:30");
+  });
+
+  it("drops non-music, past, far-future and invalid events", () => {
+    const out = cleanEvents(
+      [
+        { ...music, event_name: "Comedy Night", is_music_event: false },
+        { ...music, date: "2026-12-19" },
+        { ...music, date: "2027-12-21" },
+        { ...music, price_type: "donation" },
+        { event_name: "No date" },
+      ],
+      "2026-12-20",
+    );
+    expect(out).toEqual([]);
+  });
+
+  it("removes near-duplicates on the same date", () => {
+    const out = cleanEvents([music, { ...music, event_name: "late set - the cords!" }], "2026-12-20");
+    expect(out).toHaveLength(1);
+  });
+});
+
+describe("dueVenuesFilter", () => {
+  it("uses a different wait per venue status, with quoted timestamps", () => {
+    const f = dueVenuesFilter(new Date("2026-12-20T12:00:00Z"));
+    expect(f).toContain('scrape_status.in.(not_started,html_scraped,extracted),or(last_scraped_at.is.null,last_scraped_at.lt."2026-12-18T12:00:00.000Z")');
+    expect(f).toContain('scrape_status.eq.no_events,or(last_scraped_at.is.null,last_scraped_at.lt."2026-12-13T12:00:00.000Z")');
+    expect(f).toContain('scrape_status.eq.failed,or(last_scraped_at.is.null,last_scraped_at.lt."2026-11-20T12:00:00.000Z")');
+  });
+});
+
+describe("htmlToText", () => {
+  const html = `<html><head><title>Pete's Candy Store</title><style>.x{}</style></head>
+    <body><nav><a href="/calendar">Calendar</a> <a href="mailto:x@y.z">Email</a></nav>
+    <script>var junk = 1;</script>
+    <h2>Tonight</h2><p>Open mic &amp; jam&nbsp;at 8pm</p><p>Open mic &amp; jam&nbsp;at 8pm</p></body></html>`;
+
+  it("keeps readable text and absolute links, drops scripts and styles", () => {
+    const text = htmlToText(html, "https://petescandystore.com/");
+    expect(text).toContain("Pete's Candy Store");
+    expect(text).toContain("Calendar (https://petescandystore.com/calendar)");
+    expect(text).toContain("Open mic & jam at 8pm");
+    expect(text).not.toContain("junk");
+    expect(text).not.toContain(".x{}");
+    expect(text).not.toContain("mailto");
+    // Repeated consecutive lines collapse into one.
+    expect(text.match(/Open mic & jam at 8pm/g)).toHaveLength(1);
+  });
+});
+
+describe("extractJsonLdEvents", () => {
+  it("finds schema.org events, including nested graphs", () => {
+    const html = `<script type="application/ld+json">{"@context":"https://schema.org","@graph":[
+      {"@type":"MusicEvent","name":"Jazz Trio","startDate":"2026-12-22T20:00","offers":{"price":"15"},"performer":{"name":"Ana Lee"}},
+      {"@type":"Organization","name":"Not an event"}]}</script>
+      <script type="application/ld+json">{ broken json</script>`;
+    const lines = extractJsonLdEvents(html);
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toContain("name: Jazz Trio");
+    expect(lines[0]).toContain("start: 2026-12-22T20:00");
+    expect(lines[0]).toContain("performer: Ana Lee");
+    expect(lines[0]).toContain("price: 15");
+  });
+
+  it("puts structured data ahead of page text", () => {
+    const html = `<script type="application/ld+json">{"@type":"Event","name":"DJ Night","startDate":"2026-12-23"}</script><p>Hello</p>`;
+    expect(pageToText(html, "https://example.com").startsWith("Structured event data")).toBe(true);
+  });
+});
+
+describe("resolveSubUrls", () => {
+  it("resolves, dedupes, skips the page itself and caps the count", () => {
+    const urls = resolveSubUrls(
+      ["/events", "https://www.example.com/events/", "/", "/shows", "/calendar", "/extra", "javascript:void(0)"],
+      "https://example.com/",
+    );
+    expect(urls).toEqual(["https://example.com/events", "https://example.com/shows", "https://example.com/calendar"]);
+  });
+});
+
+describe("prompts", () => {
+  it("states today's date and the missing-year rule", () => {
+    const p = homepageSystemPrompt("2026-12-20");
+    expect(p).toContain("Today is 2026-12-20 in New York City");
+    expect(p).toContain("otherwise use next year");
+    expect(p).toContain("Broadway");
+  });
+});

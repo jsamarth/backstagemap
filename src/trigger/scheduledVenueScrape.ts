@@ -36,10 +36,10 @@ async function runVenueScrape(payload: RunVenueScrapePayload): Promise<RunVenueS
   return { processed, skipped }
 }
 
-// Every 30 minutes
+// No longer on a schedule: the Vercel cron at /api/cron/scrape is the one scheduled pipeline.
+// Two schedulers writing the same venue statuses fought each other, so this stays manual-only.
 export const scheduledVenueScrape = schedules.task({
   id: 'scheduled-venue-scrape',
-  cron: '*/30 * * * *',
   retry: { maxAttempts: 1 },
   run: async () => runVenueScrape({ limit: 1 }),
 })
