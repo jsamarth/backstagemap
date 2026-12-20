@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import type { EventWithVenue, EventTypeKey } from "@/types";
 import { EVENT_TYPE_LABELS, EVENT_TYPE_COLORS, EVENT_TYPE_HEX } from "@/types";
 import { format } from "date-fns";
+import { shareOrCopy } from "@/lib/share";
 
 interface VenueEventsPanelProps {
   events: EventWithVenue[];
@@ -53,13 +54,12 @@ function Content({
   }, [copied]);
 
   const handleShare = async () => {
-    const url = window.location.href;
-    try {
-      await navigator.clipboard.writeText(url);
-      setCopied(true);
-    } catch {
-      // clipboard access denied — no feedback needed
-    }
+    const result = await shareOrCopy({
+      title: `${venueName}: upcoming live music`,
+      text: `Upcoming shows at ${venueName}, on BackstageMap.`,
+      url: window.location.href,
+    });
+    if (result === "copied") setCopied(true);
   };
 
   return (

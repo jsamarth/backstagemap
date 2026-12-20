@@ -3,6 +3,7 @@
 
 export const SITE_URL = "https://www.backstagemap.com";
 const SITE_NAME = "BackstageMap";
+export const OG_IMAGE = `${SITE_URL}/og-image.png`;
 
 export interface SeoVenue {
   id: string;
@@ -108,9 +109,21 @@ function priceText(e: Pick<SeoEvent, "price_type" | "price_amount">): string {
   return e.price_type === "cover" ? "Cover charge" : "Ticketed";
 }
 
-/** ISO 8601 local datetime for NYC (offset omitted; Google accepts this with a place). */
-function isoStart(e: Pick<SeoEvent, "date" | "time_start">): string {
-  return e.time_start ? `${e.date}T${e.time_start.slice(0, 5)}` : e.date;
+/** New York's UTC offset on a given date, such as "-05:00" in winter or "-04:00" in summer. */
+export function nycOffset(date: string): string {
+  const [y, m, d] = date.split("-").map(Number);
+  // Noon UTC is safely inside the same New York calendar day.
+  const name = new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", timeZoneName: "shortOffset" })
+    .formatToParts(new Date(Date.UTC(y, m - 1, d, 12)))
+    .find((p) => p.type === "timeZoneName")?.value;
+  const match = name?.match(/GMT([+-])(\d{1,2})(?::(\d{2}))?/);
+  if (!match) return "-05:00";
+  return `${match[1]}${match[2].padStart(2, "0")}:${match[3] ?? "00"}`;
+}
+
+/** ISO 8601 start with New York's offset, or just the date when no time is known. */
+function isoDateTime(date: string, time: string | null): string {
+  return time ? `${date}T${time.slice(0, 5)}${nycOffset(date)}` : date;
 }
 
 function placeLd(v: SeoVenue) {
@@ -133,14 +146,18 @@ function eventLd(e: SeoEvent) {
     "@context": "https://schema.org",
     "@type": "MusicEvent",
     name: e.event_name,
-    startDate: isoStart(e),
+    startDate: isoDateTime(e.date, e.time_start),
+    image: [OG_IMAGE],
     eventStatus: "https://schema.org/EventScheduled",
     eventAttendanceMode: "https://schema.org/OfflineEventAttendanceMode",
     url: eventUrl(e),
   };
-  if (e.time_end) ld.endDate = `${e.date}T${e.time_end.slice(0, 5)}`;
+  if (e.time_end) ld.endDate = isoDateTime(e.date, e.time_end);
   if (e.description) ld.description = truncate(e.description, 500);
-  if (e.venues) ld.location = placeLd(e.venues);
+  if (e.venues) {
+    ld.location = placeLd(e.venues);
+    ld.organizer = { "@type": "Organization", name: e.venues.name, url: e.venues.website_url ?? venueUrl(e.venues) };
+  }
   if (e.artist_name) ld.performer = { "@type": "PerformingGroup", name: e.artist_name };
   if (e.price_type === "free" || e.price_amount != null) {
     ld.offers = {

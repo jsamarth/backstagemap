@@ -5,6 +5,7 @@ import type { EventWithVenue, EventTypeKey } from "@/types";
 import { EVENT_TYPE_LABELS, EVENT_TYPE_COLORS, formatNeighborhood, PRICE_TYPE_LABELS } from "@/types";
 import { format } from "date-fns";
 import { useEventAnalytics } from "@/hooks/useEventAnalytics";
+import { shareOrCopy } from "@/lib/share";
 
 interface EventDetailPanelProps {
   event: EventWithVenue;
@@ -127,13 +128,14 @@ function PanelContent({
   }, [copied]);
 
   const handleShare = async () => {
-    const url = window.location.href;
-    try {
-      await navigator.clipboard.writeText(url);
-      setCopied(true);
-    } catch {
-      // clipboard access denied (e.g. private browsing) — no feedback needed
-    }
+    const when = format(new Date(event.date + "T12:00:00"), "EEE, MMM d");
+    const time = formatTime(event.time_start);
+    const result = await shareOrCopy({
+      title: `${event.event_name} at ${event.venues.name}`,
+      text: `${event.event_name} at ${event.venues.name}, ${when}${time ? ` at ${time}` : ""}. Found on BackstageMap.`,
+      url: window.location.href,
+    });
+    if (result === "copied") setCopied(true);
   };
 
   return (

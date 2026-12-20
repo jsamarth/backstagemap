@@ -3,6 +3,7 @@ import {
   buildEventMeta,
   buildSitemap,
   buildVenueMeta,
+  nycOffset,
   renderHtml,
   type SeoEvent,
   type SeoVenue,
@@ -56,9 +57,18 @@ describe("buildEventMeta", () => {
   it("emits MusicEvent structured data with a free offer and location", () => {
     const ld = buildEventMeta(event).jsonLd as Record<string, Record<string, unknown> & string>;
     expect(ld["@type"]).toBe("MusicEvent");
-    expect(ld.startDate).toBe("2026-12-05T19:30");
+    expect(ld.startDate).toBe("2026-12-05T19:30-05:00");
+    expect(ld.image).toEqual(["https://www.backstagemap.com/og-image.png"]);
+    expect(ld.organizer.name).toBe("Pete's Candy Store");
     expect(ld.offers.price).toBe(0);
     expect(ld.location.name).toBe("Pete's Candy Store");
+  });
+});
+
+describe("nycOffset", () => {
+  it("follows daylight saving time", () => {
+    expect(nycOffset("2026-12-05")).toBe("-05:00");
+    expect(nycOffset("2026-07-04")).toBe("-04:00");
   });
 });
 
