@@ -379,17 +379,26 @@ export async function runScrapeBatch({ limit, concurrency, budgetMs }: BatchOpti
 
   const pruned = await pruneEvents(supabase, now);
 
-  const { data: due, error } = await supabase
-    .from("venues")
-    .select("id, name, website_url, scrape_status, scrape_fail_count, last_scraped_at")
-    .or(dueVenuesFilter(now))
-    .not("website_url", "is", null)
-    .not("website_url", "ilike", "%facebook.com%")
-    .not("website_url", "ilike", "%instagram.com%")
-    .order("last_scraped_at", { ascending: true, nullsFirst: true })
-    .limit(limit);
-  if (error) throw new Error(`Venue query failed: ${error.message}`);
-  const venues = (due ?? []) as DueVenue[];
+  // Venues that have produced listings before go first, then everything else that is due.
+  const dueQuery = (provenOnly: boolean, max: number) => {
+    let q = supabase
+      .from("venues")
+      .select("id, name, website_url, scrape_status, scrape_fail_count, last_scraped_at")
+      .or(dueVenuesFilter(now))
+      .not("website_url", "is", null)
+      .not("website_url", "ilike", "%facebook.com%")
+      .not("website_url", "ilike", "%instagram.com%");
+    q = provenOnly ? q.not("extracted_at", "is", null) : q.is("extracted_at", null);
+    return q.order("last_scraped_at", { ascending: true, nullsFirst: true }).limit(max);
+  };
+  const proven = await dueQuery(true, limit);
+  if (proven.error) throw new Error(`Venue query failed: ${proven.error.message}`);
+  const venues = (proven.data ?? []) as DueVenue[];
+  if (venues.length < limit) {
+    const rest = await dueQuery(false, limit - venues.length);
+    if (rest.error) throw new Error(`Venue query failed: ${rest.error.message}`);
+    venues.push(...((rest.data ?? []) as DueVenue[]));
+  }
 
   // Claim the batch first so an overlapping run picks different venues.
   if (venues.length > 0) {
