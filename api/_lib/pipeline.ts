@@ -96,7 +96,7 @@ export async function getPageText(url: string): Promise<PageText> {
   if (key) {
     try {
       const res = await fetchWithTimeout(
-        "https://api.firecrawl.dev/v1/scrape",
+        "https://api.firecrawl.dev/v2/scrape",
         {
           method: "POST",
           headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },

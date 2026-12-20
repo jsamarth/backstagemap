@@ -60,7 +60,7 @@ async function tryApify(url: string, singlePage = false): Promise<string> {
 }
 
 async function tryFirecrawl(url: string): Promise<string> {
-  const crawlRes = await fetch('https://api.firecrawl.dev/v1/crawl', {
+  const crawlRes = await fetch('https://api.firecrawl.dev/v2/crawl', {
     method: 'POST',
     headers: { Authorization: `Bearer ${FIRECRAWL_KEY}`, 'Content-Type': 'application/json' },
     body: JSON.stringify({ url, limit: 20, scrapeOptions: { formats: ['markdown'], onlyMainContent: false } }),
@@ -72,7 +72,7 @@ async function tryFirecrawl(url: string): Promise<string> {
   let markdown = ''
   for (let poll = 0; poll < MAX_POLLS; poll++) {
     await new Promise(r => setTimeout(r, POLL_INTERVAL))
-    const status = await fetch(`https://api.firecrawl.dev/v1/crawl/${crawlId}`, {
+    const status = await fetch(`https://api.firecrawl.dev/v2/crawl/${crawlId}`, {
       headers: { Authorization: `Bearer ${FIRECRAWL_KEY}` },
     }).then(r => r.json())
     if (status.status === 'completed') {
@@ -88,7 +88,7 @@ async function tryFirecrawl(url: string): Promise<string> {
 
 // Synchronous single-page scrape (no polling loop needed)
 async function tryFirecrawlSingle(url: string): Promise<string> {
-  const scrapeRes = await fetch('https://api.firecrawl.dev/v1/scrape', {
+  const scrapeRes = await fetch('https://api.firecrawl.dev/v2/scrape', {
     method: 'POST',
     headers: { Authorization: `Bearer ${FIRECRAWL_KEY}`, 'Content-Type': 'application/json' },
     body: JSON.stringify({ url, formats: ['markdown'], onlyMainContent: false }),
