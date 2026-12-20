@@ -6,6 +6,8 @@ import {
   extractJsonLdEvents,
   homepageSystemPrompt,
   htmlToText,
+  isGrounded,
+  normalizeName,
   nycToday,
   pageToText,
   resolveSubUrls,
@@ -63,6 +65,20 @@ describe("cleanEvents", () => {
   it("removes near-duplicates on the same date", () => {
     const out = cleanEvents([music, { ...music, event_name: "late set - the cords!" }], "2026-12-20");
     expect(out).toHaveLength(1);
+  });
+});
+
+describe("grounding", () => {
+  const page = "Sun Dec 21 · 9:30pm · LATE SET: The Cords (Brooklyn garage rock) $10\nMon · Café Tacvba tribute";
+  it("keeps events whose name or artist appears in the page", () => {
+    expect(cleanEvents([music], "2026-12-20", page)).toHaveLength(1);
+    expect(isGrounded({ event_name: "Late show", artist_name: "The Cords" }, normalizeName(page))).toBe(true);
+    expect(isGrounded({ event_name: "Cafe Tacvba Tribute", artist_name: null }, normalizeName(page))).toBe(true);
+  });
+  it("drops invented events", () => {
+    const invented = { ...music, event_name: "DJ Set with DJ Spinmaster", artist_name: null };
+    expect(cleanEvents([invented], "2026-12-20", page)).toEqual([]);
+    expect(isGrounded({ event_name: "Live Band Night", artist_name: "The Jazz Collective" }, normalizeName(page))).toBe(false);
   });
 });
 

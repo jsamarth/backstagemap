@@ -236,7 +236,7 @@ export async function processVenue(
   const startedAt = new Date().toISOString();
   const home = await getPageText(venue.website_url);
   const homeResult = await analyzeHomepage(openai, home.text, today);
-  const homeEvents = cleanEvents(homeResult.events, today);
+  const homeEvents = cleanEvents(homeResult.events, today, home.text);
   await upsertEvents(supabase, venue.id, homeEvents, venue.website_url, new Date().toISOString());
 
   // Follow up to 3 calendar pages the model pointed to.
@@ -253,9 +253,10 @@ export async function processVenue(
       }
     });
     if (parts.length > 0) {
-      const raw = await analyzeCalendar(openai, parts.join("\n\n---\n\n"), today);
+      const calendarText = parts.join("\n\n---\n\n");
+      const raw = await analyzeCalendar(openai, calendarText, today);
       const homeKeys = new Set(homeEvents.map((e) => `${e.date}|${e.event_name}`));
-      calendarEvents = cleanEvents(raw, today).filter((e) => !homeKeys.has(`${e.date}|${e.event_name}`));
+      calendarEvents = cleanEvents(raw, today, calendarText).filter((e) => !homeKeys.has(`${e.date}|${e.event_name}`));
       await upsertEvents(supabase, venue.id, calendarEvents, calendarSource, new Date().toISOString());
     }
   }
@@ -303,13 +304,18 @@ export async function previewVenue(venueId?: string) {
   const homeResult = await analyzeHomepage(openai, home.text, today);
   const subUrls = resolveSubUrls(homeResult.urls, venue.website_url);
   let calendar: ExtractedEvent[] = [];
+  let droppedAsUngrounded = 0;
   if (subUrls.length > 0) {
     const pages = await Promise.allSettled(subUrls.map((u) => getPageText(u)));
     const text = pages
       .map((p, i) => (p.status === "fulfilled" ? `## Source: ${subUrls[i]}\n\n${p.value.text}` : ""))
       .filter(Boolean)
       .join("\n\n---\n\n");
-    if (text) calendar = cleanEvents(await analyzeCalendar(openai, text, today), today);
+    if (text) {
+      const raw = await analyzeCalendar(openai, text, today);
+      calendar = cleanEvents(raw, today, text);
+      droppedAsUngrounded = cleanEvents(raw, today).length - calendar.length;
+    }
   }
   return {
     venue,
@@ -318,8 +324,10 @@ export async function previewVenue(venueId?: string) {
     pageChars: home.text.length,
     warning: home.warning ?? null,
     subUrls,
-    homepageEvents: cleanEvents(homeResult.events, today),
+    homepageEvents: cleanEvents(homeResult.events, today, home.text),
     calendarEvents: calendar,
+    droppedAsUngrounded:
+      droppedAsUngrounded + cleanEvents(homeResult.events, today).length - cleanEvents(homeResult.events, today, home.text).length,
     seconds: Math.round((Date.now() - began) / 1000),
   };
 }

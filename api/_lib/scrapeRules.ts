@@ -203,15 +203,18 @@ Event type rules:
 - Use "open_mic" only when performers sign up to play short sets. Comedy or stand-up open mics are not music events: exclude them.
 - Use "dj" only when a DJ is spinning or mixing.`;
 
+const groundingRule = `
+CRITICAL: Only extract events that are explicitly listed in the text, with the name as written there. Never invent, guess or fill in example events. If the text lists no specific dated events, return an empty events array.`;
+
 const musicOnlyRule = `
 CRITICAL: Only extract MUSIC events. Exclude comedy, stand-up, theater, musicals and Broadway shows, spoken word, poetry, trivia, karaoke without live music, film screenings, classes, family days, private events and parties with no named music. When unsure, exclude the event.`;
 
 export function homepageSystemPrompt(today: string): string {
-  return `Today is ${today} in New York City. Extract upcoming music events from this venue page AND identify links to its calendar, events or shows pages. Return empty arrays if none are found. Only include events on or after ${today}.${yearRule}${musicOnlyRule}${classificationRules}`;
+  return `Today is ${today} in New York City. Extract upcoming music events from this venue page AND identify links to its calendar, events or shows pages. Return empty arrays if none are found. Only include events on or after ${today}.${groundingRule}${yearRule}${musicOnlyRule}${classificationRules}`;
 }
 
 export function subUrlsSystemPrompt(today: string): string {
-  return `Today is ${today} in New York City. Extract all upcoming music events from these venue calendar pages. Return an empty array if none are found. Only include events on or after ${today}.${yearRule}${musicOnlyRule}${classificationRules}`;
+  return `Today is ${today} in New York City. Extract all upcoming music events from these venue calendar pages. Return an empty array if none are found. Only include events on or after ${today}.${groundingRule}${yearRule}${musicOnlyRule}${classificationRules}`;
 }
 
 export const extractEventsTool = {
@@ -297,15 +300,37 @@ export const ExtractedEventSchema = z.object({
 export type ExtractedEvent = z.infer<typeof ExtractedEventSchema>;
 
 export function normalizeName(s: string): string {
-  return s.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+  return s
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
 }
 
 /**
- * Keeps valid music events dated from today to MAX_DAYS_AHEAD days out,
- * one per date and normalized name.
+ * True when the event's name (or its artist) can be found in the page text. Models
+ * sometimes invent plausible events for pages with little content; this drops them.
  */
-export function cleanEvents(raw: unknown[], today: string): ExtractedEvent[] {
+export function isGrounded(e: Pick<ExtractedEvent, "event_name" | "artist_name">, normalizedText: string): boolean {
+  const haystack = ` ${normalizedText} `;
+  for (const candidate of [e.event_name, e.artist_name]) {
+    if (!candidate) continue;
+    const name = normalizeName(candidate);
+    if (name.length >= 3 && haystack.includes(` ${name} `)) return true;
+    const words = name.split(" ").filter((w) => w.length >= 3);
+    if (words.length >= 2 && words.filter((w) => haystack.includes(` ${w} `)).length / words.length >= 0.75) return true;
+  }
+  return false;
+}
+
+/**
+ * Keeps valid music events dated from today to MAX_DAYS_AHEAD days out, one per date
+ * and normalized name. When the source text is given, events not found in it are dropped.
+ */
+export function cleanEvents(raw: unknown[], today: string, sourceText?: string): ExtractedEvent[] {
   const last = addDays(today, MAX_DAYS_AHEAD);
+  const normalizedSource = sourceText === undefined ? null : normalizeName(sourceText);
   const seen = new Set<string>();
   const out: ExtractedEvent[] = [];
   for (const item of raw) {
@@ -314,6 +339,7 @@ export function cleanEvents(raw: unknown[], today: string): ExtractedEvent[] {
     const e = parsed.data;
     if (!e.is_music_event) continue;
     if (e.date < today || e.date > last) continue;
+    if (normalizedSource !== null && !isGrounded(e, normalizedSource)) continue;
     const key = `${e.date}|${normalizeName(e.event_name)}`;
     if (seen.has(key)) continue;
     seen.add(key);
