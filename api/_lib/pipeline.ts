@@ -64,7 +64,7 @@ function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise
   });
 }
 
-type PageText = { text: string; provider: "fetch" | "firecrawl" };
+type PageText = { text: string; provider: "fetch" | "firecrawl"; warning?: string };
 
 /**
  * Reads a page as text. Tries a plain fetch first (free), and only uses Firecrawl
@@ -113,7 +113,10 @@ export async function getPageText(url: string): Promise<PageText> {
     }
   }
 
-  if (thinText.length >= 300) return { text: thinText, provider: "fetch" };
+  if (thinText.length >= 300) {
+    console.warn(`[pipeline] using thin page for ${url}: ${fetchProblem}`);
+    return { text: thinText, provider: "fetch", warning: fetchProblem };
+  }
   throw new Error(`Could not read ${url}: ${fetchProblem}`);
 }
 
@@ -313,6 +316,7 @@ export async function previewVenue(venueId?: string) {
     today,
     provider: home.provider,
     pageChars: home.text.length,
+    warning: home.warning ?? null,
     subUrls,
     homepageEvents: cleanEvents(homeResult.events, today),
     calendarEvents: calendar,
