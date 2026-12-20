@@ -1,18 +1,22 @@
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import type { EventWithVenue, FilterState } from "@/types";
+import { nycToday } from "@/lib/dates";
 
 export function useEvents(filters: FilterState) {
   return useQuery({
-    queryKey: ["events", { date: filters.date, eventTypes: filters.eventTypes, priceTypes: filters.priceTypes, timeOfDay: filters.timeOfDay, neighborhoods: filters.neighborhoods }],
+    queryKey: ["events", { date: filters.date, dateEnd: filters.dateEnd, eventTypes: filters.eventTypes, priceTypes: filters.priceTypes, timeOfDay: filters.timeOfDay, neighborhoods: filters.neighborhoods }],
     queryFn: async (): Promise<EventWithVenue[]> => {
       let query = supabase
         .from("events")
         .select("*, venues(*), event_analytics(*)")
-        .gte("date", new Date().toLocaleDateString("en-CA"))
-        .order("date", { ascending: true });
+        .gte("date", nycToday())
+        .order("date", { ascending: true })
+        .order("time_start", { ascending: true, nullsFirst: false });
 
-      if (filters.date) {
+      if (filters.date && filters.dateEnd) {
+        query = query.gte("date", filters.date).lte("date", filters.dateEnd);
+      } else if (filters.date) {
         query = query.eq("date", filters.date);
       }
 

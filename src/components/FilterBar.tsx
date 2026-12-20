@@ -6,7 +6,7 @@ import { Calendar as CalendarPicker } from "@/components/ui/calendar";
 import type { FilterState, FilterEventTypeKey, PriceTypeKey } from "@/types";
 import { FILTER_TYPE_LABELS, FILTER_TYPE_COLORS, PRICE_TYPE_LABELS, formatNeighborhood } from "@/types";
 import { useNeighborhoods } from "@/hooks/useNeighborhoods";
-import { format, addDays, nextSaturday, nextSunday } from "date-fns";
+import { format } from "date-fns";
 
 interface FilterBarProps {
   filters: FilterState;
@@ -17,19 +17,28 @@ interface FilterBarProps {
 }
 
 export function FilterBar({ filters, onChange, onSavedClick, savedCount, onFeedbackClick }: FilterBarProps) {
-  const today = new Date();
   const { data: neighborhoods = [], isLoading: neighborhoodsLoading } = useNeighborhoods();
+  // The date chips under the bar show the date filter, so it is not counted here.
   const activeCount =
-    (filters.date ? 1 : 0) +
     filters.neighborhoods.length +
     filters.eventTypes.length +
     filters.priceTypes.length +
     filters.timeOfDay.length;
 
   const clearAll = () =>
-    onChange({ ...filters, date: null, neighborhoods: [], eventTypes: [], priceTypes: [], timeOfDay: [] });
+    onChange({ ...filters, neighborhoods: [], eventTypes: [], priceTypes: [], timeOfDay: [] });
 
-  const setDate = (d: string | null) => onChange({ ...filters, date: d });
+  const setDate = (d: string | null) => onChange({ ...filters, date: d, dateEnd: null });
+
+  const dateLabel = (() => {
+    if (!filters.date) return null;
+    const start = new Date(filters.date + "T12:00:00");
+    if (!filters.dateEnd) return format(start, "MMM d");
+    const end = new Date(filters.dateEnd + "T12:00:00");
+    return start.getMonth() === end.getMonth()
+      ? `${format(start, "MMM d")}–${format(end, "d")}`
+      : `${format(start, "MMM d")} – ${format(end, "MMM d")}`;
+  })();
 
   const toggleArray = <T extends string>(arr: T[], val: T): T[] =>
     arr.includes(val) ? arr.filter((v) => v !== val) : [...arr, val];
@@ -69,17 +78,10 @@ export function FilterBar({ filters, onChange, onSavedClick, savedCount, onFeedb
         <PopoverTrigger asChild>
           <Button variant="ghost" size="sm" className={`rounded-full gap-1.5 text-xs font-body ${filters.date ? "bg-primary/20 text-primary" : "text-muted-foreground"}`}>
             <Calendar className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">{filters.date ? format(new Date(filters.date + "T12:00:00"), "MMM d") : "Date"}</span>
-            {filters.date && <span className="sm:hidden">{format(new Date(filters.date + "T12:00:00"), "MMM d")}</span>}
+            <span className="hidden sm:inline">{dateLabel ?? "Date"}</span>
           </Button>
         </PopoverTrigger>
         <PopoverContent className="w-auto p-0 bg-card border-border" align="start">
-          <div className="flex gap-1 p-2 border-b border-border">
-            <Button variant="ghost" size="sm" className="text-xs rounded-full" onClick={() => setDate(format(today, "yyyy-MM-dd"))}>Today</Button>
-            <Button variant="ghost" size="sm" className="text-xs rounded-full" onClick={() => setDate(format(addDays(today, 1), "yyyy-MM-dd"))}>Tomorrow</Button>
-            <Button variant="ghost" size="sm" className="text-xs rounded-full" onClick={() => setDate(format(nextSaturday(today), "yyyy-MM-dd"))}>Sat</Button>
-            <Button variant="ghost" size="sm" className="text-xs rounded-full" onClick={() => setDate(format(nextSunday(today), "yyyy-MM-dd"))}>Sun</Button>
-          </div>
           <CalendarPicker mode="single" selected={filters.date ? new Date(filters.date + "T12:00:00") : undefined} onSelect={(d) => setDate(d ? format(d, "yyyy-MM-dd") : null)} />
           {filters.date && (
             <div className="p-2 border-t border-border">

@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import type { EventWithVenue } from "@/types";
+import { nycToday } from "@/lib/dates";
 
 export function useEventDeepLink(
   eventId: string | null,
@@ -29,7 +30,7 @@ export function useEventDeepLink(
         .from("events")
         .select("*, venues(*)")
         .eq("venue_id", venueId!)
-        .gte("date", new Date().toLocaleDateString("en-CA"))
+        .gte("date", nycToday())
         .order("date", { ascending: true });
       if (error) throw error;
       return (data as EventWithVenue[]) ?? null;

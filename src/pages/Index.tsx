@@ -13,18 +13,23 @@ import { SavedEventsPanel } from "@/components/SavedEventsPanel";
 import { WelcomeModal } from "@/components/WelcomeModal";
 import { FeedbackModal } from "@/components/FeedbackModal";
 import { VenueSearchBar } from "@/components/VenueSearchBar";
+import { DateChips, ListMapSwitch } from "@/components/DateChips";
+import { EmptyState, EventListPanel } from "@/components/EventListPanel";
+import { activePreset, nycToday, presetRange, weekendLabel, type DatePreset } from "@/lib/dates";
 import { useEvents } from "@/hooks/useEvents";
 import { useBookmarks } from "@/hooks/useBookmarks";
 import type { FilterState, EventWithVenue } from "@/types";
 
-const defaultFilters: FilterState = {
-  date: null,
+// Opens on tonight's shows: the question most visitors arrive with.
+const defaultFilters = (): FilterState => ({
+  date: nycToday(),
+  dateEnd: null,
   neighborhoods: [],
   eventTypes: [],
   priceTypes: [],
   timeOfDay: [],
   venueIds: [],
-};
+});
 
 export default function Index() {
   // slugs are cosmetic in the URL; only IDs are used for lookups
@@ -36,8 +41,13 @@ export default function Index() {
   const { toast } = useToast();
 
   const flyToKeyRef = useRef<string | null>(null);
+  // A shared link opened on first load sets the date filter to match it; later in-app
+  // navigation (tapping pins, which also changes the URL) must not.
+  const initialLinkRef = useRef({ eventId, venueId, handled: false });
 
+  const today = nycToday();
   const [filters, setFilters] = useState<FilterState>(defaultFilters);
+  const [listOpen, setListOpen] = useState(true);
   const [selectedVenueEvents, setSelectedVenueEvents] = useState<EventWithVenue[] | null>(null);
   const [selectedEvent, setSelectedEvent] = useState<EventWithVenue | null>(null);
   const [savedOpen, setSavedOpen] = useState(false);
@@ -61,6 +71,12 @@ export default function Index() {
   // Open EventDetailPanel when deep link resolves
   useEffect(() => {
     if (!deepLinkedEvent) return;
+    const initial = initialLinkRef.current;
+    if (!initial.handled && initial.eventId === deepLinkedEvent.id) {
+      initial.handled = true;
+      setFilters((f) => ({ ...f, date: deepLinkedEvent.date, dateEnd: null }));
+      setListOpen(false);
+    }
     setSelectedEvent(deepLinkedEvent);
     // Guard: only fly once per unique event (prevents re-fire on background refetches)
     if (flyToKeyRef.current !== deepLinkedEvent.id) {
@@ -75,6 +91,12 @@ export default function Index() {
   // Open VenueEventsPanel when deep link resolves
   useEffect(() => {
     if (!deepLinkedVenueEvents?.length) return;
+    const initial = initialLinkRef.current;
+    if (!initial.handled && initial.venueId === deepLinkedVenueEvents[0].venue_id) {
+      initial.handled = true;
+      setFilters((f) => ({ ...f, date: null, dateEnd: null }));
+      setListOpen(false);
+    }
     setSelectedVenueEvents(deepLinkedVenueEvents);
     // Guard: only fly once per unique venue (prevents re-fire on background refetches)
     const venueId = deepLinkedVenueEvents[0].venue_id;
@@ -129,6 +151,15 @@ export default function Index() {
     setSelectedEvent(event);
   };
 
+  const preset = activePreset(filters.date, filters.dateEnd, today);
+  const weekendName = weekendLabel(today);
+  const hasOtherFilters =
+    filters.neighborhoods.length + filters.eventTypes.length + filters.priceTypes.length + filters.timeOfDay.length + filters.venueIds.length > 0;
+  const handlePreset = (p: DatePreset) => setFilters((f) => ({ ...f, ...presetRange(p, today) }));
+  const handleClearFilters = () =>
+    setFilters((f) => ({ ...f, neighborhoods: [], eventTypes: [], priceTypes: [], timeOfDay: [], venueIds: [] }));
+  const showMapEmptyState = !listOpen && !isLoading && filteredEvents.length === 0;
+
   const handleBackToVenue = () => {
     if (!selectedVenueEvents) return;
     const v = selectedVenueEvents[0].venues;
@@ -149,12 +180,14 @@ export default function Index() {
       {/* Logo */}
       <LogoMark />
 
-      {/* Venue search */}
-      <VenueSearchBar
-        events={events}
-        selectedIds={filters.venueIds}
-        onChange={(ids) => setFilters((f) => ({ ...f, venueIds: ids }))}
-      />
+      {/* Venue search (on phones it sits over the map, so it hides while the list is open) */}
+      <div className={listOpen ? "hidden sm:block" : undefined}>
+        <VenueSearchBar
+          events={events}
+          selectedIds={filters.venueIds}
+          onChange={(ids) => setFilters((f) => ({ ...f, venueIds: ids }))}
+        />
+      </div>
 
       {/* Filter bar */}
       <FilterBar
@@ -165,8 +198,57 @@ export default function Index() {
         onFeedbackClick={() => setFeedbackOpen(true)}
       />
 
+      {/* Tonight / Tomorrow / Weekend / Any date, and the list-or-map toggle */}
+      <DateChips
+        filters={filters}
+        onChange={setFilters}
+        today={today}
+        listOpen={listOpen}
+        onToggleList={() => setListOpen((o) => !o)}
+        count={filteredEvents.length}
+        isLoading={isLoading}
+      />
+
+      <ListMapSwitch
+        listOpen={listOpen}
+        onToggleList={() => setListOpen((o) => !o)}
+        count={filteredEvents.length}
+        isLoading={isLoading}
+      />
+
       {/* Legend */}
-      <EventLegend />
+      {!listOpen && <EventLegend />}
+
+      {/* List of shows, sorted by start time */}
+      {listOpen && (
+        <EventListPanel
+          events={filteredEvents}
+          isLoading={isLoading}
+          date={filters.date}
+          preset={preset}
+          weekendName={weekendName}
+          hasOtherFilters={hasOtherFilters}
+          onPreset={handlePreset}
+          onClearFilters={handleClearFilters}
+          onSelectEvent={(e) => {
+            handleSelectEvent(e);
+            setFlyToVenue({ lng: e.venues.longitude, lat: e.venues.latitude });
+          }}
+        />
+      )}
+
+      {/* Nothing matches on the map */}
+      {showMapEmptyState && (
+        <div className="absolute top-[8.5rem] left-1/2 -translate-x-1/2 z-10 w-[calc(100%-2rem)] max-w-sm rounded-2xl border border-border bg-card/95 backdrop-blur-md shadow-lg">
+          <EmptyState
+            preset={preset}
+            weekendName={weekendName}
+            hasOtherFilters={hasOtherFilters}
+            onPreset={handlePreset}
+            onClearFilters={handleClearFilters}
+          />
+        </div>
+      )}
 
       {/* Venue events list panel */}
       {selectedVenueEvents && !selectedEvent && (
@@ -215,7 +297,7 @@ export default function Index() {
       <FeedbackModal open={feedbackOpen} onOpenChange={setFeedbackOpen} />
 
       {/* Loading state */}
-      {(isLoading || deepLinkLoading) && (
+      {!listOpen && (isLoading || deepLinkLoading) && (
         <div className="absolute top-20 left-1/2 -translate-x-1/2 z-10 bg-card/90 backdrop-blur-md rounded-full px-4 py-2 border border-border">
           <p className="text-xs text-muted-foreground font-body animate-pulse">Loading events…</p>
         </div>

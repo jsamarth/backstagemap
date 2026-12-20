@@ -62,7 +62,10 @@ export const PRICE_TYPE_LABELS: Record<PriceTypeKey, string> = {
 };
 
 export interface FilterState {
+  /** Start date (YYYY-MM-DD), or null for any upcoming date. */
   date: string | null;
+  /** End date for a range such as a weekend; null means just `date`. */
+  dateEnd: string | null;
   neighborhoods: string[];
   eventTypes: FilterEventTypeKey[];
   priceTypes: PriceTypeKey[];
