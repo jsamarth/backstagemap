@@ -82,7 +82,8 @@ export function EventListPanel({ events, isLoading, date, onSelectEvent, ...empt
       ) : sorted.length === 0 ? (
         <EmptyState {...empty} />
       ) : (
-        <ul className="p-3 space-y-2">
+        // Bottom padding on phones keeps the last show clear of the floating Map button.
+        <ul className="p-3 pb-[calc(5.5rem+env(safe-area-inset-bottom,0px))] md:pb-3 space-y-2">
           {sorted.map((event, i) => {
             const type = event.event_type as EventTypeKey;
             const time = formatTime(event.time_start);
