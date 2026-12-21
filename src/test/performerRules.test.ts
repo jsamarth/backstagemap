@@ -175,8 +175,14 @@ describe("hideDecision", () => {
     expect(hideDecision({ category: "unsure", modelReason: null, eventText: "Jeff Arcuri", performers: [comedian] })).toMatch(/Jeff Arcuri/);
   });
 
-  it("never hides what the model calls music", () => {
-    expect(hideDecision({ category: "music", modelReason: null, eventText: "Jeff Arcuri", performers: [comedian] })).toBeNull();
+  it("hides a bare comedian listing even when the model guesses music", () => {
+    expect(hideDecision({ category: "music", modelReason: null, eventText: "Jeff Arcuri", performers: [comedian] })).toMatch(/Jeff Arcuri/);
+  });
+
+  it("keeps a comedian's show when the listing mentions music", () => {
+    expect(
+      hideDecision({ category: "music", modelReason: null, eventText: "Jeff Arcuri with a live band", performers: [comedian] }),
+    ).toBeNull();
   });
 
   it("keeps an unsure show when only some performers are confirmed comedians", () => {

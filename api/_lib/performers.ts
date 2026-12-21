@@ -206,13 +206,13 @@ const EXTRACT_PROMPT = `You read NYC event listings and pick out who performs.
 For each event, return:
 - performers: the names of the musicians, bands, DJs or other acts performing, copied exactly as written in the listing. Leave out instruments and roles ("Cello", "Vocals and Guitar"), series and party names ("Family Bowl", "Open Mic", "Candlelight Concert"), venue names, presenters ("Elsewhere Presents" means only the act after it counts), and placeholders like "special guests", "TBA" or "and friends". An artist being covered or paid tribute to is not a performer: "Candlelight: Tribute to Bad Bunny" and "Music of David Bowie for Kids" have no named performer, and "Zoso The Ultimate Led Zeppelin Experience" is performed by "Zoso". Never add a name that isn't in the listing. Use [] when no act is named.
 - category: what kind of event it is.
-  - "music": any concert, DJ set, open mic, jam session, music festival, tribute or cover show, kids' music show, dance party, New Year's Eve party or other event with music. Use this whenever music is part of the event, and when the listing names no performer.
+  - "music": any concert, DJ set, open mic, jam session, music festival, tribute or cover show, kids' music show, dance party, New Year's Eve party or other event with music. Use this whenever music is part of the event, and when the listing describes a music event without naming the performer.
   - "comedy": stand-up, improv or a comedian's tour. Use what you know about well-known performers: a famous stand-up comedian's show is comedy.
   - "talk": a lecture, panel, reading or podcast taping.
   - "film": a film or TV screening.
   - "theater": a play or other stage show that isn't a concert.
   - "trivia": trivia, bingo or a quiz night.
-  - "unsure": anything else, or when you can't tell.
+  - "unsure": anything else, or when you can't tell. If the listing is only a name you don't recognize, choose "unsure".
 - category_reason: a few words explaining the category when it isn't "music", otherwise null.`;
 
 const KNOWN_CATEGORIES = new Set(["music", "comedy", "talk", "film", "theater", "trivia", "unsure"]);

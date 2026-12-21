@@ -78,6 +78,13 @@ export function describesNonMusician(text: string | null | undefined): boolean {
 const NON_MUSIC_EVENT_WORDS =
   /\b(comedy|comedian|comedians|stand up|standup|improv|podcast|trivia|lecture|film screening|screening|magician|magic show)\b/;
 
+const MUSIC_EVENT_WORDS = /\b(concert|live music|album release|record release|gig|jam|set|sets|orchestra|quartet|trio|symphony|recital)\b/;
+
+/** The listing itself mentions music (a band, a DJ set, a concert). */
+export function eventTextSaysMusic(text: string): boolean {
+  return describesMusician(text) || MUSIC_EVENT_WORDS.test(normalizeName(text));
+}
+
 /** The listing itself says it's comedy, a podcast, a talk and so on. */
 export function eventTextSaysNonMusic(text: string): boolean {
   return NON_MUSIC_EVENT_WORDS.test(normalizeName(text));
@@ -372,10 +379,12 @@ export function combine(input: {
 }
 
 /**
- * Hide a show only with clear evidence. Never when the model calls it music or any
- * performer is a confirmed musician. When the model calls it comedy, a talk and so on,
- * a source saying a performer isn't a musician, or the listing saying so, is enough.
- * When the model is unsure, every named performer must be confirmed as something else.
+ * Hide a show only with clear evidence, and never when a performer is a confirmed musician.
+ * - The model calls it comedy, a talk and so on: a source saying a performer isn't a
+ *   musician, or the listing saying so, is enough.
+ * - Otherwise (the model says music or is unsure, often just guessing from a bare name):
+ *   every named performer must be confirmed as something else, and the listing must not
+ *   mention music.
  */
 export function hideDecision(input: {
   category: string;
@@ -384,16 +393,15 @@ export function hideDecision(input: {
   performers: { name: string; kind: PerformerKind; evidence: string | null }[];
 }): string | null {
   const { category, modelReason, eventText, performers } = input;
-  if (category === "music") return null;
   if (performers.some((p) => p.kind === "musician")) return null;
   const others = performers.filter((p) => p.kind === "not_musician");
   const evidence = others.map((p) => `${p.name} (${p.evidence})`).join(", ");
+  const modelSaysOther = !["music", "unsure"].includes(category);
 
-  if (category === "unsure") {
-    if (others.length === 0 || others.length !== performers.length) return null;
-    return `Not a music show. Evidence: ${evidence}`.slice(0, 300);
+  if (modelSaysOther) {
+    if (others.length === 0 && !eventTextSaysNonMusic(eventText)) return null;
+    return `Not a music show: ${modelReason ?? category}. Evidence: ${evidence || "listing text"}`.slice(0, 300);
   }
-  const textSays = eventTextSaysNonMusic(eventText);
-  if (others.length === 0 && !textSays) return null;
-  return `Not a music show: ${modelReason ?? category}. Evidence: ${evidence || "listing text"}`.slice(0, 300);
+  if (others.length === 0 || others.length !== performers.length || eventTextSaysMusic(eventText)) return null;
+  return `Not a music show. Evidence: ${evidence}`.slice(0, 300);
 }
