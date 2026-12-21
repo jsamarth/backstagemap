@@ -150,20 +150,20 @@ describe("hideDecision", () => {
   const comedian = { name: "Jeff Arcuri", kind: "not_musician" as const, evidence: "Wikidata: American stand-up comedian" };
 
   it("hides a comedian's show when the model agrees", () => {
-    const reason = hideDecision({ modelSaysNotMusic: true, modelReason: "stand-up comedy", eventText: "Jeff Arcuri", performers: [comedian] });
+    const reason = hideDecision({ category: "comedy", modelReason: "stand-up comedy", eventText: "Jeff Arcuri", performers: [comedian] });
     expect(reason).toMatch(/stand-up comedy/);
   });
 
   it("keeps the show when the model alone thinks it isn't music", () => {
     expect(
-      hideDecision({ modelSaysNotMusic: true, modelReason: "theater", eventText: "Letterkenny Live", performers: [] }),
+      hideDecision({ category: "theater", modelReason: "theater", eventText: "Letterkenny Live", performers: [] }),
     ).toBeNull();
   });
 
   it("keeps a mixed bill with a confirmed musician", () => {
     expect(
       hideDecision({
-        modelSaysNotMusic: true,
+        category: "comedy",
         modelReason: "comedy",
         eventText: "Comedy and music night",
         performers: [comedian, { name: "Lotus", kind: "musician", evidence: "MusicBrainz" }],
@@ -171,9 +171,28 @@ describe("hideDecision", () => {
     ).toBeNull();
   });
 
+  it("hides when the model is unsure but every performer is a confirmed comedian", () => {
+    expect(hideDecision({ category: "unsure", modelReason: null, eventText: "Jeff Arcuri", performers: [comedian] })).toMatch(/Jeff Arcuri/);
+  });
+
+  it("never hides what the model calls music", () => {
+    expect(hideDecision({ category: "music", modelReason: null, eventText: "Jeff Arcuri", performers: [comedian] })).toBeNull();
+  });
+
+  it("keeps an unsure show when only some performers are confirmed comedians", () => {
+    expect(
+      hideDecision({
+        category: "unsure",
+        modelReason: null,
+        eventText: "Jeff Arcuri and Ripe",
+        performers: [comedian, { name: "Ripe", kind: "unknown", evidence: null }],
+      }),
+    ).toBeNull();
+  });
+
   it("uses the listing text as evidence", () => {
     expect(
-      hideDecision({ modelSaysNotMusic: true, modelReason: "stand-up comedy", eventText: "Brooklyn Comedy Night", performers: [] }),
+      hideDecision({ category: "comedy", modelReason: "stand-up comedy", eventText: "Brooklyn Comedy Night", performers: [] }),
     ).not.toBeNull();
   });
 });

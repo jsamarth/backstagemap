@@ -197,8 +197,8 @@ export interface EventRow {
 
 export interface Extracted {
   performers: string[];
-  notMusic: boolean;
-  notMusicReason: string | null;
+  category: string;
+  reason: string | null;
 }
 
 const EXTRACT_PROMPT = `You read NYC event listings and pick out who performs.
@@ -215,7 +215,7 @@ For each event, return:
   - "unsure": anything else, or when you can't tell.
 - category_reason: a few words explaining the category when it isn't "music", otherwise null.`;
 
-const NON_MUSIC_CATEGORIES = new Set(["comedy", "talk", "film", "theater", "trivia"]);
+const KNOWN_CATEGORIES = new Set(["music", "comedy", "talk", "film", "theater", "trivia", "unsure"]);
 
 const extractTool: OpenAI.Chat.Completions.ChatCompletionTool = {
   type: "function",
@@ -285,12 +285,8 @@ export async function extractPerformers(events: EventRow[]): Promise<Map<string,
         .filter((p) => isUsableName(p) && isNameInText(p, text))
         .filter((p) => !seen.has(nameKey(p)) && !!seen.add(nameKey(p)))
         .slice(0, MAX_PERFORMERS_PER_EVENT);
-      const notMusic = NON_MUSIC_CATEGORIES.has(String(item.category));
-      out.set(e.id, {
-        performers,
-        notMusic,
-        notMusicReason: notMusic ? (item.category_reason ?? String(item.category)) : null,
-      });
+      const category = KNOWN_CATEGORIES.has(String(item.category)) ? String(item.category) : "unsure";
+      out.set(e.id, { performers, category, reason: category === "music" ? null : (item.category_reason ?? null) });
     }
   }
   return out;
@@ -475,8 +471,8 @@ export async function runPerformerBatch(opts: { maxEvents: number; maxLookups: n
     }
 
     const hidden_reason = hideDecision({
-      modelSaysNotMusic: ex.notMusic,
-      modelReason: ex.notMusicReason,
+      category: ex.category,
+      modelReason: ex.reason,
       eventText: eventText(e),
       performers: rows.map((r) => ({ name: r.name, kind: r.kind, evidence: r.evidence })),
     });
@@ -491,7 +487,7 @@ export async function runPerformerBatch(opts: { maxEvents: number; maxLookups: n
 }
 
 /** Read-only run for preview deployments: what would happen for these names or upcoming events. */
-export async function previewPerformers(opts: { names?: string[]; events?: number }) {
+export async function previewPerformers(opts: { names?: string[]; events?: number; match?: string }) {
   const started = Date.now();
   if (opts.names?.length) {
     const results = [];
@@ -499,12 +495,12 @@ export async function previewPerformers(opts: { names?: string[]; events?: numbe
     return { spotify: spotifyEnabled(), results, seconds: Math.round((Date.now() - started) / 1000) };
   }
   const supabase = serviceClient();
-  const { data } = await supabase
+  let query = supabase
     .from("events")
     .select("id, event_name, artist_name, description")
-    .gte("date", nycToday(new Date(started)))
-    .order("date", { ascending: true })
-    .limit(Math.min(opts.events ?? 10, 25));
+    .gte("date", nycToday(new Date(started)));
+  if (opts.match) query = query.ilike("event_name", `%${opts.match.replace(/[%_,()]/g, "")}%`);
+  const { data } = await query.order("date", { ascending: true }).limit(Math.min(opts.events ?? 10, 25));
   const events = (data ?? []) as EventRow[];
   const extracted = await extractPerformers(events);
   const cache = new Map<string, Lookup>();
@@ -520,12 +516,12 @@ export async function previewPerformers(opts: { names?: string[]; events?: numbe
     }
     results.push({
       event: e.event_name,
-      notMusic: ex?.notMusic ?? null,
-      notMusicReason: ex?.notMusicReason ?? null,
+      category: ex?.category ?? null,
+      reason: ex?.reason ?? null,
       hide: ex
         ? hideDecision({
-            modelSaysNotMusic: ex.notMusic,
-            modelReason: ex.notMusicReason,
+            category: ex.category,
+            modelReason: ex.reason,
             eventText: eventText(e),
             performers: lookups.map((l) => ({ name: l.name, kind: l.kind, evidence: l.evidence })),
           })

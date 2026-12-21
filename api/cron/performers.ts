@@ -13,7 +13,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     try {
       const names = typeof req.query.names === "string" ? req.query.names.split(",").map((n) => n.trim()).filter(Boolean) : undefined;
       const events = Number(req.query.events) || undefined;
-      return res.status(200).json(await previewPerformers({ names, events }));
+      const match = typeof req.query.match === "string" ? req.query.match : undefined;
+      return res.status(200).json(await previewPerformers({ names, events, match }));
     } catch (err) {
       return res.status(500).json({ error: (err as Error).message });
     }

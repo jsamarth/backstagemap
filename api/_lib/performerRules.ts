@@ -372,22 +372,28 @@ export function combine(input: {
 }
 
 /**
- * Hide a show only with clear evidence: the model judged it not music, no performer is a
- * confirmed musician, and either a source says a performer isn't one or the listing says
- * comedy, podcast and so on.
+ * Hide a show only with clear evidence. Never when the model calls it music or any
+ * performer is a confirmed musician. When the model calls it comedy, a talk and so on,
+ * a source saying a performer isn't a musician, or the listing saying so, is enough.
+ * When the model is unsure, every named performer must be confirmed as something else.
  */
 export function hideDecision(input: {
-  modelSaysNotMusic: boolean;
+  category: string;
   modelReason: string | null;
   eventText: string;
   performers: { name: string; kind: PerformerKind; evidence: string | null }[];
 }): string | null {
-  const { modelSaysNotMusic, modelReason, eventText, performers } = input;
-  if (!modelSaysNotMusic) return null;
+  const { category, modelReason, eventText, performers } = input;
+  if (category === "music") return null;
   if (performers.some((p) => p.kind === "musician")) return null;
   const others = performers.filter((p) => p.kind === "not_musician");
+  const evidence = others.map((p) => `${p.name} (${p.evidence})`).join(", ");
+
+  if (category === "unsure") {
+    if (others.length === 0 || others.length !== performers.length) return null;
+    return `Not a music show. Evidence: ${evidence}`.slice(0, 300);
+  }
   const textSays = eventTextSaysNonMusic(eventText);
   if (others.length === 0 && !textSays) return null;
-  const why = others.length > 0 ? others.map((p) => `${p.name} (${p.evidence})`).join(", ") : "listing text";
-  return `Not a music show: ${modelReason ?? "not music"}. Evidence: ${why}`.slice(0, 300);
+  return `Not a music show: ${modelReason ?? category}. Evidence: ${evidence || "listing text"}`.slice(0, 300);
 }
