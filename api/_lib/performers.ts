@@ -34,7 +34,7 @@ import {
 const MODEL = "gpt-4o-mini";
 // Wikidata and MusicBrainz both ask for a descriptive user agent with a contact URL.
 const UA = "BackstageMap/1.0 (https://www.backstagemap.com)";
-const FETCH_TIMEOUT_MS = 10_000;
+const FETCH_TIMEOUT_MS = 15_000;
 const MAX_PERFORMERS_PER_EVENT = 6;
 const EXTRACT_BATCH = 20;
 
@@ -159,10 +159,11 @@ export async function lookupPerformer(name: string): Promise<Lookup> {
 
   let wd = await attempt("wikidata", () => lookupWikidata(name));
 
-  // MusicBrainz: use Wikidata's ID when it has one, otherwise search by name.
+  // MusicBrainz only when Wikidata found no music match: Wikidata already carries the
+  // Spotify, Bandcamp and other links, and MusicBrainz often turns away Vercel's shared IPs.
   let mb: MbCandidate | null = null;
   let mbLinks: (PerformerLinks & { wikidataId: string | null }) | null = null;
-  const mbId = wd?.musicbrainzId ?? (await attempt("musicbrainz search", () => searchMusicBrainz(name)))?.id ?? null;
+  const mbId = wd?.music ? null : (await attempt("musicbrainz search", () => searchMusicBrainz(name)))?.id ?? null;
   if (mbId) {
     const full = await attempt("musicbrainz", () => musicBrainzById(mbId));
     if (full) {
@@ -203,15 +204,24 @@ export interface Extracted {
 const EXTRACT_PROMPT = `You read NYC event listings and pick out who performs.
 
 For each event, return:
-- performers: the names of the musicians, bands, DJs or other acts performing, copied exactly as written in the listing. Leave out instruments and roles ("Cello", "Vocals and Guitar"), series and party names ("Family Bowl", "Open Mic", "Candlelight Concert"), venue names, presenters ("Elsewhere Presents" means only the act after it counts), and placeholders like "special guests", "TBA" or "and friends". For a tribute act, give the act's own name, not the artist it covers ("Zoso" for "Zoso The Ultimate Led Zeppelin Experience"). Never add a name that isn't in the listing. Use [] when no act is named.
-- not_music: true only when the event is clearly not a music performance: stand-up comedy, a comedian's tour, a podcast taping, a talk, a film screening, trivia or a play. Use what you know about well-known performers: a famous stand-up comedian's show is not music. A mixed bill with any music, an open mic that includes music, a DJ night or a party with music is music. If unsure, false.
-- not_music_reason: a few words when not_music is true (for example "stand-up comedy"), otherwise null.`;
+- performers: the names of the musicians, bands, DJs or other acts performing, copied exactly as written in the listing. Leave out instruments and roles ("Cello", "Vocals and Guitar"), series and party names ("Family Bowl", "Open Mic", "Candlelight Concert"), venue names, presenters ("Elsewhere Presents" means only the act after it counts), and placeholders like "special guests", "TBA" or "and friends". An artist being covered or paid tribute to is not a performer: "Candlelight: Tribute to Bad Bunny" and "Music of David Bowie for Kids" have no named performer, and "Zoso The Ultimate Led Zeppelin Experience" is performed by "Zoso". Never add a name that isn't in the listing. Use [] when no act is named.
+- category: what kind of event it is.
+  - "music": any concert, DJ set, open mic, jam session, music festival, tribute or cover show, kids' music show, dance party, New Year's Eve party or other event with music. Use this whenever music is part of the event, and when the listing names no performer.
+  - "comedy": stand-up, improv or a comedian's tour. Use what you know about well-known performers: a famous stand-up comedian's show is comedy.
+  - "talk": a lecture, panel, reading or podcast taping.
+  - "film": a film or TV screening.
+  - "theater": a play or other stage show that isn't a concert.
+  - "trivia": trivia, bingo or a quiz night.
+  - "unsure": anything else, or when you can't tell.
+- category_reason: a few words explaining the category when it isn't "music", otherwise null.`;
+
+const NON_MUSIC_CATEGORIES = new Set(["comedy", "talk", "film", "theater", "trivia"]);
 
 const extractTool: OpenAI.Chat.Completions.ChatCompletionTool = {
   type: "function",
   function: {
     name: "record_performers",
-    description: "Record the performers of each event",
+    description: "Record the performers and category of each event",
     parameters: {
       type: "object",
       properties: {
@@ -222,10 +232,10 @@ const extractTool: OpenAI.Chat.Completions.ChatCompletionTool = {
             properties: {
               i: { type: "integer" },
               performers: { type: "array", items: { type: "string" } },
-              not_music: { type: "boolean" },
-              not_music_reason: { type: ["string", "null"] },
+              category: { type: "string", enum: ["music", "comedy", "talk", "film", "theater", "trivia", "unsure"] },
+              category_reason: { type: ["string", "null"] },
             },
-            required: ["i", "performers", "not_music", "not_music_reason"],
+            required: ["i", "performers", "category", "category_reason"],
           },
         },
       },
@@ -259,7 +269,7 @@ export async function extractPerformers(events: EventRow[]): Promise<Map<string,
     });
     const call = completion.choices[0]?.message?.tool_calls?.[0];
     if (!call || call.type !== "function") continue;
-    let parsed: { events?: { i: number; performers?: string[]; not_music?: boolean; not_music_reason?: string | null }[] };
+    let parsed: { events?: { i: number; performers?: string[]; category?: string; category_reason?: string | null }[] };
     try {
       parsed = JSON.parse(call.function.arguments);
     } catch {
@@ -275,10 +285,11 @@ export async function extractPerformers(events: EventRow[]): Promise<Map<string,
         .filter((p) => isUsableName(p) && isNameInText(p, text))
         .filter((p) => !seen.has(nameKey(p)) && !!seen.add(nameKey(p)))
         .slice(0, MAX_PERFORMERS_PER_EVENT);
+      const notMusic = NON_MUSIC_CATEGORIES.has(String(item.category));
       out.set(e.id, {
         performers,
-        notMusic: !!item.not_music,
-        notMusicReason: item.not_music ? (item.not_music_reason ?? null) : null,
+        notMusic,
+        notMusicReason: notMusic ? (item.category_reason ?? String(item.category)) : null,
       });
     }
   }
