@@ -1,0 +1,523 @@
+/**
+ * Performer job: finds who plays each upcoming show, looks them up on Wikidata,
+ * MusicBrainz and (when keys are set) Spotify, stores their links, and hides a show
+ * only when there is clear evidence it isn't music.
+ */
+import type { SupabaseClient } from "@supabase/supabase-js";
+import OpenAI from "openai";
+import { serviceClient } from "./pipeline.js";
+import { nycToday } from "./scrapeRules.js";
+import {
+  combine,
+  hideDecision,
+  isNameInText,
+  isUsableName,
+  linksFromMusicBrainz,
+  nameKey,
+  pickMusicBrainz,
+  pickSpotify,
+  pickWikidata,
+  readMusicBrainz,
+  readWikidata,
+  type MbArtist,
+  type MbCandidate,
+  type MbRelation,
+  type PerformerKind,
+  type PerformerLinks,
+  type PerformerResult,
+  type SpArtist,
+  type SpCandidate,
+  type WdCandidate,
+  type WdEntity,
+} from "./performerRules.js";
+
+const MODEL = "gpt-4o-mini";
+// Wikidata and MusicBrainz both ask for a descriptive user agent with a contact URL.
+const UA = "BackstageMap/1.0 (https://www.backstagemap.com)";
+const FETCH_TIMEOUT_MS = 10_000;
+const MAX_PERFORMERS_PER_EVENT = 6;
+const EXTRACT_BATCH = 20;
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+async function getJson<T>(url: string, init: RequestInit = {}): Promise<T> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
+  try {
+    const res = await fetch(url, {
+      ...init,
+      headers: { "User-Agent": UA, Accept: "application/json", ...(init.headers ?? {}) },
+      signal: controller.signal,
+    });
+    if (!res.ok) throw new Error(`${new URL(url).hostname} ${res.status}`);
+    return (await res.json()) as T;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+// ---------- Wikidata ----------
+
+async function wikidataEntities(ids: string[]): Promise<WdEntity[]> {
+  if (ids.length === 0) return [];
+  const url =
+    "https://www.wikidata.org/w/api.php?action=wbgetentities&format=json&languages=en&sitefilter=enwiki" +
+    `&props=labels|aliases|descriptions|claims|sitelinks&ids=${ids.map(encodeURIComponent).join("|")}`;
+  const data = await getJson<{ entities?: Record<string, WdEntity> }>(url);
+  return Object.values(data.entities ?? {}).filter((e) => e && e.id);
+}
+
+async function lookupWikidata(name: string): Promise<WdCandidate | null> {
+  const url =
+    "https://www.wikidata.org/w/api.php?action=wbsearchentities&format=json&language=en&uselang=en&type=item&limit=7" +
+    `&search=${encodeURIComponent(name)}`;
+  const data = await getJson<{ search?: { id: string }[] }>(url);
+  const ids = (data.search ?? []).map((s) => s.id).slice(0, 7);
+  return pickWikidata(name, await wikidataEntities(ids));
+}
+
+// ---------- MusicBrainz (1 request per second) ----------
+
+let mbNextSlot = 0;
+async function mbGet<T>(url: string): Promise<T> {
+  const slot = Math.max(Date.now(), mbNextSlot);
+  mbNextSlot = slot + 1100;
+  await sleep(slot - Date.now());
+  return getJson<T>(url);
+}
+
+async function searchMusicBrainz(name: string): Promise<MbCandidate | null> {
+  const q = encodeURIComponent(`artist:"${name.replace(/"/g, "")}"`);
+  const data = await mbGet<{ artists?: MbArtist[] }>(`https://musicbrainz.org/ws/2/artist/?query=${q}&fmt=json&limit=5`);
+  return pickMusicBrainz(name, data.artists ?? []);
+}
+
+async function musicBrainzById(id: string): Promise<{ artist: MbArtist; relations: MbRelation[] }> {
+  const data = await mbGet<MbArtist & { relations?: MbRelation[] }>(
+    `https://musicbrainz.org/ws/2/artist/${encodeURIComponent(id)}?inc=url-rels+tags&fmt=json`,
+  );
+  return { artist: data, relations: data.relations ?? [] };
+}
+
+// ---------- Spotify (only when keys are set) ----------
+
+export function spotifyEnabled(): boolean {
+  return !!(process.env.SPOTIFY_CLIENT_ID && process.env.SPOTIFY_CLIENT_SECRET);
+}
+
+let spotifyToken: { value: string; expires: number } | null = null;
+async function spotifyAccessToken(): Promise<string> {
+  if (spotifyToken && spotifyToken.expires > Date.now() + 30_000) return spotifyToken.value;
+  const basic = Buffer.from(`${process.env.SPOTIFY_CLIENT_ID}:${process.env.SPOTIFY_CLIENT_SECRET}`).toString("base64");
+  const data = await getJson<{ access_token: string; expires_in: number }>("https://accounts.spotify.com/api/token", {
+    method: "POST",
+    headers: { Authorization: `Basic ${basic}`, "Content-Type": "application/x-www-form-urlencoded" },
+    body: "grant_type=client_credentials",
+  });
+  spotifyToken = { value: data.access_token, expires: Date.now() + data.expires_in * 1000 };
+  return data.access_token;
+}
+
+async function searchSpotify(name: string): Promise<SpCandidate | null> {
+  const token = await spotifyAccessToken();
+  // The Personal tier caps search at 10 results.
+  const data = await getJson<{ artists?: { items?: SpArtist[] } }>(
+    `https://api.spotify.com/v1/search?type=artist&limit=10&q=${encodeURIComponent(name)}`,
+    { headers: { Authorization: `Bearer ${token}` } },
+  );
+  return pickSpotify(name, data.artists?.items ?? []);
+}
+
+// ---------- One performer ----------
+
+export interface Lookup extends PerformerResult {
+  name: string;
+  errors: string[];
+  spotifyChecked: boolean;
+}
+
+/** Look one name up everywhere. Source failures are recorded, not thrown. */
+export async function lookupPerformer(name: string): Promise<Lookup> {
+  const errors: string[] = [];
+  const attempt = async <T>(label: string, fn: () => Promise<T>): Promise<T | null> => {
+    try {
+      return await fn();
+    } catch (err) {
+      errors.push(`${label}: ${(err as Error).message}`);
+      return null;
+    }
+  };
+
+  let wd = await attempt("wikidata", () => lookupWikidata(name));
+
+  // MusicBrainz: use Wikidata's ID when it has one, otherwise search by name.
+  let mb: MbCandidate | null = null;
+  let mbLinks: (PerformerLinks & { wikidataId: string | null }) | null = null;
+  const mbId = wd?.musicbrainzId ?? (await attempt("musicbrainz search", () => searchMusicBrainz(name)))?.id ?? null;
+  if (mbId) {
+    const full = await attempt("musicbrainz", () => musicBrainzById(mbId));
+    if (full) {
+      mb = readMusicBrainz(full.artist);
+      mbLinks = linksFromMusicBrainz(full.relations);
+    }
+  }
+
+  // MusicBrainz knew the Wikidata item but the name search didn't settle on it.
+  if (!wd && mbLinks?.wikidataId) {
+    const [entity] = (await attempt("wikidata by id", () => wikidataEntities([mbLinks!.wikidataId!]))) ?? [];
+    if (entity) wd = readWikidata(entity);
+  }
+
+  let sp: SpCandidate | null = null;
+  const knownSpotify = wd?.links.spotify_url ?? mbLinks?.spotify_url ?? null;
+  const spotifyChecked = spotifyEnabled();
+  if (spotifyChecked && !knownSpotify) sp = await attempt("spotify", () => searchSpotify(name));
+
+  return { name, errors, spotifyChecked, ...combine({ wd, mb, mbLinks, sp }) };
+}
+
+// ---------- Finding performer names ----------
+
+export interface EventRow {
+  id: string;
+  event_name: string;
+  artist_name: string | null;
+  description: string | null;
+}
+
+export interface Extracted {
+  performers: string[];
+  notMusic: boolean;
+  notMusicReason: string | null;
+}
+
+const EXTRACT_PROMPT = `You read NYC event listings and pick out who performs.
+
+For each event, return:
+- performers: the names of the musicians, bands, DJs or other acts performing, copied exactly as written in the listing. Leave out instruments and roles ("Cello", "Vocals and Guitar"), series and party names ("Family Bowl", "Open Mic", "Candlelight Concert"), venue names, presenters ("Elsewhere Presents" means only the act after it counts), and placeholders like "special guests", "TBA" or "and friends". For a tribute act, give the act's own name, not the artist it covers ("Zoso" for "Zoso The Ultimate Led Zeppelin Experience"). Never add a name that isn't in the listing. Use [] when no act is named.
+- not_music: true only when the event is clearly not a music performance: stand-up comedy, a comedian's tour, a podcast taping, a talk, a film screening, trivia or a play. Use what you know about well-known performers: a famous stand-up comedian's show is not music. A mixed bill with any music, an open mic that includes music, a DJ night or a party with music is music. If unsure, false.
+- not_music_reason: a few words when not_music is true (for example "stand-up comedy"), otherwise null.`;
+
+const extractTool: OpenAI.Chat.Completions.ChatCompletionTool = {
+  type: "function",
+  function: {
+    name: "record_performers",
+    description: "Record the performers of each event",
+    parameters: {
+      type: "object",
+      properties: {
+        events: {
+          type: "array",
+          items: {
+            type: "object",
+            properties: {
+              i: { type: "integer" },
+              performers: { type: "array", items: { type: "string" } },
+              not_music: { type: "boolean" },
+              not_music_reason: { type: ["string", "null"] },
+            },
+            required: ["i", "performers", "not_music", "not_music_reason"],
+          },
+        },
+      },
+      required: ["events"],
+    },
+  },
+};
+
+export function eventText(e: EventRow): string {
+  return [e.event_name, e.artist_name, e.description?.slice(0, 400)].filter(Boolean).join(" | ");
+}
+
+export async function extractPerformers(events: EventRow[]): Promise<Map<string, Extracted>> {
+  const out = new Map<string, Extracted>();
+  if (events.length === 0) return out;
+  if (!process.env.OPENAI_API_KEY) throw new Error("OPENAI_API_KEY is not set");
+  const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
+
+  for (let start = 0; start < events.length; start += EXTRACT_BATCH) {
+    const batch = events.slice(start, start + EXTRACT_BATCH);
+    const listing = batch.map((e, i) => `${i}. ${eventText(e)}`).join("\n");
+    const completion = await openai.chat.completions.create({
+      model: MODEL,
+      temperature: 0,
+      messages: [
+        { role: "system", content: EXTRACT_PROMPT },
+        { role: "user", content: listing },
+      ],
+      tools: [extractTool],
+      tool_choice: { type: "function", function: { name: "record_performers" } },
+    });
+    const call = completion.choices[0]?.message?.tool_calls?.[0];
+    if (!call || call.type !== "function") continue;
+    let parsed: { events?: { i: number; performers?: string[]; not_music?: boolean; not_music_reason?: string | null }[] };
+    try {
+      parsed = JSON.parse(call.function.arguments);
+    } catch {
+      continue;
+    }
+    for (const item of parsed.events ?? []) {
+      const e = batch[item.i];
+      if (!e) continue;
+      const text = eventText(e);
+      const seen = new Set<string>();
+      const performers = (item.performers ?? [])
+        .map((p) => String(p).trim())
+        .filter((p) => isUsableName(p) && isNameInText(p, text))
+        .filter((p) => !seen.has(nameKey(p)) && !!seen.add(nameKey(p)))
+        .slice(0, MAX_PERFORMERS_PER_EVENT);
+      out.set(e.id, {
+        performers,
+        notMusic: !!item.not_music,
+        notMusicReason: item.not_music ? (item.not_music_reason ?? null) : null,
+      });
+    }
+  }
+  return out;
+}
+
+// ---------- The batch ----------
+
+interface PerformerRow {
+  id: string;
+  name: string;
+  name_key: string;
+  kind: PerformerKind;
+  evidence: string | null;
+  checked_at: string | null;
+}
+
+function performerUpdate(l: Lookup, now: string) {
+  return {
+    kind: l.kind,
+    description: l.description,
+    evidence: l.evidence,
+    spotify_url: l.spotify_url,
+    wikipedia_url: l.wikipedia_url,
+    bandcamp_url: l.bandcamp_url,
+    youtube_url: l.youtube_url,
+    apple_music_url: l.apple_music_url,
+    soundcloud_url: l.soundcloud_url,
+    website_url: l.website_url,
+    musicbrainz_id: l.musicbrainz_id,
+    wikidata_id: l.wikidata_id,
+    spotify_id: l.spotify_id,
+    checked_at: now,
+    ...(l.spotifyChecked ? { spotify_checked_at: now } : {}),
+  };
+}
+
+/** True once the performers migration has been applied. */
+export async function performersReady(supabase: SupabaseClient): Promise<boolean> {
+  const { error } = await supabase.from("performers").select("id").limit(1);
+  return !error;
+}
+
+async function spotifyBackfill(supabase: SupabaseClient, limit: number, now: string) {
+  if (!spotifyEnabled() || limit <= 0) return 0;
+  const { data } = await supabase
+    .from("performers")
+    .select("id, name, kind")
+    .neq("kind", "not_musician")
+    .is("spotify_url", null)
+    .is("spotify_checked_at", null)
+    .not("checked_at", "is", null)
+    .limit(limit);
+  let found = 0;
+  for (const p of data ?? []) {
+    let sp: SpCandidate | null = null;
+    try {
+      sp = await searchSpotify(p.name);
+    } catch (err) {
+      console.warn(`[performers] spotify backfill failed for ${p.name}: ${(err as Error).message}`);
+      break; // Bad keys or rate limit: try again next run.
+    }
+    const update: Record<string, unknown> = { spotify_checked_at: now };
+    if (sp && !sp.comedy) {
+      found++;
+      Object.assign(update, { spotify_url: sp.url, spotify_id: sp.id, kind: "musician" });
+    }
+    await supabase.from("performers").update(update).eq("id", p.id);
+  }
+  return found;
+}
+
+export interface PerformerBatchSummary {
+  skipped?: string;
+  events: number;
+  performersLookedUp: number;
+  musicians: number;
+  notMusicians: number;
+  hidden: { event: string; reason: string }[];
+  spotifyBackfilled: number;
+  errors: number;
+  seconds: number;
+}
+
+export async function runPerformerBatch(opts: { maxEvents: number; maxLookups: number; budgetMs: number }) {
+  const started = Date.now();
+  const now = new Date(started).toISOString();
+  const supabase = serviceClient();
+  const summary: PerformerBatchSummary = {
+    events: 0,
+    performersLookedUp: 0,
+    musicians: 0,
+    notMusicians: 0,
+    hidden: [],
+    spotifyBackfilled: 0,
+    errors: 0,
+    seconds: 0,
+  };
+
+  if (!(await performersReady(supabase))) {
+    return { ...summary, skipped: "performers tables missing: apply supabase/migrations/20261221000000_performers.sql" };
+  }
+
+  const { data: events, error } = await supabase
+    .from("events")
+    .select("id, event_name, artist_name, description")
+    .gte("date", nycToday(new Date(started)))
+    .is("performers_checked_at", null)
+    .is("hidden_reason", null)
+    .order("date", { ascending: true })
+    .limit(opts.maxEvents);
+  if (error) throw new Error(`events query failed: ${error.message}`);
+
+  const extracted = await extractPerformers((events ?? []) as EventRow[]);
+
+  // Load every performer these events mention in one query.
+  const allNames = new Map<string, string>();
+  for (const ex of extracted.values()) for (const n of ex.performers) if (!allNames.has(nameKey(n))) allNames.set(nameKey(n), n);
+  const known = new Map<string, PerformerRow>();
+  const keys = [...allNames.keys()];
+  for (let i = 0; i < keys.length; i += 100) {
+    const { data } = await supabase
+      .from("performers")
+      .select("id, name, name_key, kind, evidence, checked_at")
+      .in("name_key", keys.slice(i, i + 100));
+    for (const p of (data ?? []) as PerformerRow[]) known.set(p.name_key, p);
+  }
+
+  for (const e of (events ?? []) as EventRow[]) {
+    if (Date.now() - started > opts.budgetMs) break;
+    const ex = extracted.get(e.id);
+    if (!ex) continue; // The model skipped it; it stays unchecked and is retried next run.
+
+    // Make sure every performer has a row, and look up the new ones.
+    const rows: PerformerRow[] = [];
+    let outOfLookups = false;
+    for (const name of ex.performers) {
+      const key = nameKey(name);
+      let row = known.get(key);
+      if (!row) {
+        const { data, error: insertError } = await supabase
+          .from("performers")
+          .upsert({ name, name_key: key }, { onConflict: "name_key" })
+          .select("id, name, name_key, kind, evidence, checked_at")
+          .single();
+        if (insertError || !data) {
+          summary.errors++;
+          continue;
+        }
+        row = data as PerformerRow;
+        known.set(key, row);
+      }
+      if (!row.checked_at) {
+        if (summary.performersLookedUp >= opts.maxLookups) {
+          outOfLookups = true;
+          break;
+        }
+        const l = await lookupPerformer(row.name);
+        summary.performersLookedUp++;
+        if (l.errors.length) {
+          summary.errors++;
+          console.warn(`[performers] ${row.name}: ${l.errors.join("; ")}`);
+        }
+        await supabase.from("performers").update(performerUpdate(l, now)).eq("id", row.id);
+        row = { ...row, kind: l.kind, evidence: l.evidence, checked_at: now };
+        known.set(key, row);
+      }
+      if (row.kind === "musician") summary.musicians++;
+      if (row.kind === "not_musician") summary.notMusicians++;
+      rows.push(row);
+    }
+    if (outOfLookups) break; // Finish this event next run.
+
+    if (rows.length > 0) {
+      await supabase
+        .from("event_performers")
+        .upsert(rows.map((r, position) => ({ event_id: e.id, performer_id: r.id, position })), {
+          onConflict: "event_id,performer_id",
+        });
+    }
+
+    const hidden_reason = hideDecision({
+      modelSaysNotMusic: ex.notMusic,
+      modelReason: ex.notMusicReason,
+      eventText: eventText(e),
+      performers: rows.map((r) => ({ name: r.name, kind: r.kind, evidence: r.evidence })),
+    });
+    if (hidden_reason) summary.hidden.push({ event: e.event_name, reason: hidden_reason });
+    await supabase.from("events").update({ performers_checked_at: now, hidden_reason }).eq("id", e.id);
+    summary.events++;
+  }
+
+  summary.spotifyBackfilled = await spotifyBackfill(supabase, opts.maxLookups - summary.performersLookedUp, now);
+  summary.seconds = Math.round((Date.now() - started) / 1000);
+  return summary;
+}
+
+/** Read-only run for preview deployments: what would happen for these names or upcoming events. */
+export async function previewPerformers(opts: { names?: string[]; events?: number }) {
+  const started = Date.now();
+  if (opts.names?.length) {
+    const results = [];
+    for (const n of opts.names.slice(0, 8)) results.push(await lookupPerformer(n));
+    return { spotify: spotifyEnabled(), results, seconds: Math.round((Date.now() - started) / 1000) };
+  }
+  const supabase = serviceClient();
+  const { data } = await supabase
+    .from("events")
+    .select("id, event_name, artist_name, description")
+    .gte("date", nycToday(new Date(started)))
+    .order("date", { ascending: true })
+    .limit(Math.min(opts.events ?? 10, 25));
+  const events = (data ?? []) as EventRow[];
+  const extracted = await extractPerformers(events);
+  const cache = new Map<string, Lookup>();
+  const results = [];
+  for (const e of events) {
+    if (Date.now() - started > 200_000) break;
+    const ex = extracted.get(e.id);
+    const lookups: Lookup[] = [];
+    for (const n of ex?.performers ?? []) {
+      const key = nameKey(n);
+      if (!cache.has(key)) cache.set(key, await lookupPerformer(n));
+      lookups.push(cache.get(key)!);
+    }
+    results.push({
+      event: e.event_name,
+      notMusic: ex?.notMusic ?? null,
+      notMusicReason: ex?.notMusicReason ?? null,
+      hide: ex
+        ? hideDecision({
+            modelSaysNotMusic: ex.notMusic,
+            modelReason: ex.notMusicReason,
+            eventText: eventText(e),
+            performers: lookups.map((l) => ({ name: l.name, kind: l.kind, evidence: l.evidence })),
+          })
+        : null,
+      performers: lookups.map((l) => ({
+        name: l.name,
+        kind: l.kind,
+        description: l.description,
+        evidence: l.evidence,
+        links: Object.fromEntries(
+          Object.entries(l).filter(([k, v]) => k.endsWith("_url") && v),
+        ),
+        errors: l.errors,
+      })),
+    });
+  }
+  return { spotify: spotifyEnabled(), results, seconds: Math.round((Date.now() - started) / 1000) };
+}

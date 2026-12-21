@@ -1,0 +1,171 @@
+import { describe, expect, it } from "vitest";
+import {
+  combine,
+  describesMusician,
+  describesNonMusician,
+  hideDecision,
+  isNameInText,
+  isUsableName,
+  linksFromMusicBrainz,
+  pickMusicBrainz,
+  pickSpotify,
+  pickWikidata,
+  type WdEntity,
+} from "../../api/_lib/performerRules";
+
+const wd = (id: string, label: string, description: string, claims: Record<string, unknown[]> = {}, enwiki?: string): WdEntity => ({
+  id,
+  labels: { en: { value: label } },
+  descriptions: { en: { value: description } },
+  claims: Object.fromEntries(
+    Object.entries(claims).map(([p, vals]) => [p, vals.map((v) => ({ mainsnak: { datavalue: { value: v } } }))]),
+  ),
+  sitelinks: enwiki ? { enwiki: { title: enwiki } } : {},
+});
+const human = { P31: [{ id: "Q5" }] };
+
+describe("names", () => {
+  it("drops placeholders and keeps real names", () => {
+    expect(isUsableName("Special Guests")).toBe(false);
+    expect(isUsableName("TBA")).toBe(false);
+    expect(isUsableName("Camila Meza")).toBe(true);
+  });
+
+  it("only accepts names copied from the listing", () => {
+    const text = "Joshua Roman, Cello, Camila Meza, Vocals and Guitar | Carnegie Hall";
+    expect(isNameInText("Camila Meza", text)).toBe(true);
+    expect(isNameInText("Yo-Yo Ma", text)).toBe(false);
+    expect(isNameInText("Roman", "Romantic piano night")).toBe(false);
+  });
+});
+
+describe("descriptions", () => {
+  it("tells musicians from comedians", () => {
+    expect(describesMusician("American jazz cellist")).toBe(true);
+    expect(describesNonMusician("American stand-up comedian")).toBe(true);
+    expect(describesNonMusician("American comedian and musician")).toBe(false);
+    expect(describesNonMusician("American singer-songwriter")).toBe(false);
+  });
+});
+
+describe("pickWikidata", () => {
+  it("finds the musician among same-name items", () => {
+    const items = [
+      wd("Q1", "Sandcastle", "structure made of sand"),
+      wd("Q2", "Sandcastle", "Brooklyn indie rock band", { P1902: ["abc123"] }, "Sandcastle (band)"),
+    ];
+    const pick = pickWikidata("Sandcastle", items);
+    expect(pick?.id).toBe("Q2");
+    expect(pick?.links.spotify_url).toBe("https://open.spotify.com/artist/abc123");
+    expect(pick?.links.wikipedia_url).toBe("https://en.wikipedia.org/wiki/Sandcastle_(band)");
+  });
+
+  it("reports a lone comedian as not a musician", () => {
+    const pick = pickWikidata("Jeff Arcuri", [wd("Q9", "Jeff Arcuri", "American stand-up comedian", human)]);
+    expect(pick?.nonMusic).toBe(true);
+    expect(pick?.music).toBe(false);
+  });
+
+  it("refuses to guess between two musicians with the same name", () => {
+    const items = [
+      wd("Q3", "John Smith", "English folk singer", human),
+      wd("Q4", "John Smith", "Australian jazz guitarist", human),
+    ];
+    expect(pickWikidata("John Smith", items)).toBeNull();
+  });
+
+  it("does not call a common name a comedian when several people share it", () => {
+    const items = [wd("Q5", "Chris Brown", "American comedian", human), wd("Q6", "Chris Brown", "British politician", human)];
+    expect(pickWikidata("Chris Brown", items)).toBeNull();
+  });
+});
+
+describe("MusicBrainz", () => {
+  it("prefers the US act when names collide", () => {
+    const pick = pickMusicBrainz("Lotus", [
+      { id: "a", name: "Lotus", score: 100, country: "GB" },
+      { id: "b", name: "Lotus", score: 100, country: "US", disambiguation: "jam band" },
+    ]);
+    expect(pick?.id).toBe("b");
+  });
+
+  it("flags comedy from tags", () => {
+    const pick = pickMusicBrainz("Jeff Arcuri", [{ id: "c", name: "Jeff Arcuri", score: 100, tags: [{ name: "stand-up comedy" }] }]);
+    expect(pick?.comedy).toBe(true);
+  });
+
+  it("reads links from URL relationships", () => {
+    const links = linksFromMusicBrainz([
+      { type: "free streaming", url: { resource: "https://open.spotify.com/artist/XYZ" } },
+      { type: "bandcamp", url: { resource: "https://lotus.bandcamp.com/" } },
+      { type: "wikidata", url: { resource: "https://www.wikidata.org/wiki/Q42" } },
+      { type: "official homepage", url: { resource: "https://lotusvibes.com/" } },
+    ]);
+    expect(links.spotify_url).toBe("https://open.spotify.com/artist/XYZ");
+    expect(links.bandcamp_url).toBe("https://lotus.bandcamp.com/");
+    expect(links.wikidataId).toBe("Q42");
+    expect(links.website_url).toBe("https://lotusvibes.com/");
+  });
+});
+
+describe("Spotify", () => {
+  it("only links a single exact match", () => {
+    expect(pickSpotify("Silverada", [{ id: "1", name: "Silverada" }])?.id).toBe("1");
+    expect(pickSpotify("Lotus", [{ id: "1", name: "Lotus" }, { id: "2", name: "Lotus" }])).toBeNull();
+  });
+});
+
+describe("combine", () => {
+  it("keeps a comedian with an album as not a musician and drops their links", () => {
+    const r = combine({
+      wd: pickWikidata("Jeff Arcuri", [wd("Q9", "Jeff Arcuri", "American stand-up comedian", human)]),
+      mb: null,
+      mbLinks: null,
+      sp: { id: "s1", url: "https://open.spotify.com/artist/s1", comedy: false },
+    });
+    expect(r.kind).toBe("not_musician");
+    expect(r.spotify_url).toBeNull();
+  });
+
+  it("treats a lone Spotify match as a musician", () => {
+    const r = combine({ wd: null, mb: null, mbLinks: null, sp: { id: "s2", url: "https://open.spotify.com/artist/s2", comedy: false } });
+    expect(r.kind).toBe("musician");
+    expect(r.spotify_url).toBe("https://open.spotify.com/artist/s2");
+  });
+
+  it("leaves unknown acts unknown", () => {
+    expect(combine({ wd: null, mb: null, mbLinks: null, sp: null }).kind).toBe("unknown");
+  });
+});
+
+describe("hideDecision", () => {
+  const comedian = { name: "Jeff Arcuri", kind: "not_musician" as const, evidence: "Wikidata: American stand-up comedian" };
+
+  it("hides a comedian's show when the model agrees", () => {
+    const reason = hideDecision({ modelSaysNotMusic: true, modelReason: "stand-up comedy", eventText: "Jeff Arcuri", performers: [comedian] });
+    expect(reason).toMatch(/stand-up comedy/);
+  });
+
+  it("keeps the show when the model alone thinks it isn't music", () => {
+    expect(
+      hideDecision({ modelSaysNotMusic: true, modelReason: "theater", eventText: "Letterkenny Live", performers: [] }),
+    ).toBeNull();
+  });
+
+  it("keeps a mixed bill with a confirmed musician", () => {
+    expect(
+      hideDecision({
+        modelSaysNotMusic: true,
+        modelReason: "comedy",
+        eventText: "Comedy and music night",
+        performers: [comedian, { name: "Lotus", kind: "musician", evidence: "MusicBrainz" }],
+      }),
+    ).toBeNull();
+  });
+
+  it("uses the listing text as evidence", () => {
+    expect(
+      hideDecision({ modelSaysNotMusic: true, modelReason: "stand-up comedy", eventText: "Brooklyn Comedy Night", performers: [] }),
+    ).not.toBeNull();
+  });
+});
