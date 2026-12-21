@@ -1,5 +1,7 @@
 import type { VercelRequest, VercelResponse } from "@vercel/node";
+import { waitUntil } from "@vercel/functions";
 import { previewVenue, runScrapeBatch } from "../_lib/pipeline.js";
+import { scheduleCaller } from "../_lib/scheduleAuth.js";
 
 // Hobby plans cap functions at 300 seconds. The batch stops starting new venues
 // at 200 seconds so the slowest one still finishes in time.
@@ -28,20 +30,27 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     }
   }
 
-  const secret = process.env.CRON_SECRET;
-  if (!secret || req.headers.authorization !== `Bearer ${secret}`) {
-    return res.status(401).json({ error: "Unauthorized" });
-  }
+  const caller = await scheduleCaller(req.headers.authorization);
+  if (!caller) return res.status(401).json({ error: "Unauthorized" });
 
   const requested = Number(req.query.limit);
   const limit = Number.isFinite(requested) && requested > 0 ? Math.min(requested, 12) : DEFAULT_LIMIT;
 
-  try {
+  const run = async () => {
     const summary = await runScrapeBatch({ limit, concurrency: 3, budgetMs: 200_000 });
     console.log(
-      `[cron/scrape] picked=${summary.picked} processed=${summary.processed} events=${summary.events} errors=${summary.errors} pruned=${JSON.stringify(summary.pruned)} seconds=${summary.seconds}`,
+      `[cron/scrape] via=${caller} picked=${summary.picked} processed=${summary.processed} events=${summary.events} errors=${summary.errors} pruned=${JSON.stringify(summary.pruned)} seconds=${summary.seconds}`,
     );
-    return res.status(200).json(summary);
+    return summary;
+  };
+
+  // GitHub's runner shouldn't sit waiting for minutes: answer now, keep working in the background.
+  if (caller === "github") {
+    waitUntil(run().catch((err) => console.error("[cron/scrape] failed", err)));
+    return res.status(202).json({ started: true });
+  }
+  try {
+    return res.status(200).json(await run());
   } catch (err) {
     console.error("[cron/scrape] failed", err);
     return res.status(500).json({ error: (err as Error).message });

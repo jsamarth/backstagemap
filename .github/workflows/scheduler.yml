@@ -1,0 +1,32 @@
+name: Scheduled jobs
+
+# Starts the venue scraper and the performer lookup every 30 minutes. Vercel's own
+# scheduler stays configured in vercel.json; this is the backup that doesn't depend on it.
+# GitHub signs a short-lived token for each run, and the site only accepts tokens from
+# this workflow on main, so no secret needs to be stored here.
+on:
+  schedule:
+    - cron: "7,37 * * * *"
+  workflow_dispatch:
+
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  start:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Start the scraper and the performer lookup
+        run: |
+          token=$(curl -sS -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+            "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=backstagemap-scheduler" | jq -r .value)
+          failed=0
+          for path in /api/cron/scrape /api/cron/performers; do
+            status=$(curl -sS -o out.json -w '%{http_code}' --max-time 60 \
+              -H "Authorization: Bearer $token" "https://www.backstagemap.com$path")
+            echo "$path -> HTTP $status: $(cat out.json)"
+            [ "$status" = "202" ] || failed=1
+          done
+          exit $failed

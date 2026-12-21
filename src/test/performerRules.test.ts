@@ -202,3 +202,26 @@ describe("hideDecision", () => {
     ).not.toBeNull();
   });
 });
+
+import { isTrustedGithubClaims } from "../../api/_lib/scheduleAuth";
+
+describe("isTrustedGithubClaims", () => {
+  const good = {
+    repository: "jsamarth/backstagemap",
+    ref: "refs/heads/main",
+    workflow_ref: "jsamarth/backstagemap/.github/workflows/scheduler.yml@refs/heads/main",
+    event_name: "schedule",
+  };
+
+  it("accepts the scheduler workflow on main", () => {
+    expect(isTrustedGithubClaims(good)).toBe(true);
+    expect(isTrustedGithubClaims({ ...good, event_name: "workflow_dispatch" })).toBe(true);
+  });
+
+  it("rejects forks, other branches, other workflows and pull requests", () => {
+    expect(isTrustedGithubClaims({ ...good, repository: "someone/backstagemap" })).toBe(false);
+    expect(isTrustedGithubClaims({ ...good, ref: "refs/heads/feature" })).toBe(false);
+    expect(isTrustedGithubClaims({ ...good, workflow_ref: "jsamarth/backstagemap/.github/workflows/other.yml@refs/heads/main" })).toBe(false);
+    expect(isTrustedGithubClaims({ ...good, event_name: "pull_request" })).toBe(false);
+  });
+});
