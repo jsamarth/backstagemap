@@ -18,8 +18,6 @@ const supabase = createClient(
 );
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const EVENT_FIELDS =
-  "id, event_name, artist_name, date, time_start, time_end, description, event_type, price_type, price_amount, source_url";
 const VENUE_FIELDS = "id, name, address, neighborhood, latitude, longitude, website_url";
 
 let cachedTemplate: string | null = null;
@@ -45,10 +43,10 @@ function todayNyc(): string {
 async function eventPage(id: string): Promise<PageMeta | null> {
   const { data } = await supabase
     .from("events")
-    .select(`${EVENT_FIELDS}, venues(${VENUE_FIELDS})`)
+    .select(`*, venues(${VENUE_FIELDS})`)
     .eq("id", id)
     .maybeSingle();
-  return data ? buildEventMeta(data as unknown as SeoEvent) : null;
+  return data && !data.hidden_reason ? buildEventMeta(data as unknown as SeoEvent) : null;
 }
 
 async function venuePage(id: string): Promise<PageMeta | null> {
@@ -56,12 +54,13 @@ async function venuePage(id: string): Promise<PageMeta | null> {
   if (!venue) return null;
   const { data: events } = await supabase
     .from("events")
-    .select(EVENT_FIELDS)
+    .select("*")
     .eq("venue_id", id)
     .gte("date", todayNyc())
     .order("date", { ascending: true })
     .limit(30);
-  return buildVenueMeta(venue, ((events ?? []) as unknown as SeoEvent[]).map((e) => ({ ...e, venues: venue })));
+  const shown = (events ?? []).filter((e) => !(e as { hidden_reason?: string | null }).hidden_reason);
+  return buildVenueMeta(venue, (shown as unknown as SeoEvent[]).map((e) => ({ ...e, venues: venue })));
 }
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {

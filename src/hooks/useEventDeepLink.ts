@@ -17,7 +17,8 @@ export function useEventDeepLink(
         .eq("id", eventId!)
         .maybeSingle();
       if (error) throw error;
-      return (data as EventWithVenue) ?? null;
+      const event = (data as EventWithVenue) ?? null;
+      return event && !event.hidden_reason ? event : null;
     },
     enabled: !!eventId,
   });
@@ -33,7 +34,7 @@ export function useEventDeepLink(
         .gte("date", nycToday())
         .order("date", { ascending: true });
       if (error) throw error;
-      return (data as EventWithVenue[]) ?? null;
+      return data ? (data as EventWithVenue[]).filter((e) => !e.hidden_reason) : null;
     },
     enabled: !!venueId,
   });

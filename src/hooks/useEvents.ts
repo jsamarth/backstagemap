@@ -34,7 +34,9 @@ export function useEvents(filters: FilterState) {
       const { data, error } = await query;
       if (error) throw error;
 
-      let results = (data as EventWithVenue[]) || [];
+      // Shows the performer job found aren't music (e.g. a comedian's tour). Before the
+      // performers migration the column doesn't exist, so nothing is hidden.
+      let results = ((data as EventWithVenue[]) || []).filter((e) => !e.hidden_reason);
 
       // Filter out low-accuracy events: hide if downvotes >= 2 AND downvotes - upvotes >= 2
       results = results.filter((e) => {

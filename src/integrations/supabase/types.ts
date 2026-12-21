@@ -106,6 +106,39 @@ export type Database = {
           },
         ]
       }
+      event_performers: {
+        Row: {
+          event_id: string
+          performer_id: string
+          position: number
+        }
+        Insert: {
+          event_id: string
+          performer_id: string
+          position?: number
+        }
+        Update: {
+          event_id?: string
+          performer_id?: string
+          position?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "event_performers_event_id_fkey"
+            columns: ["event_id"]
+            isOneToOne: false
+            referencedRelation: "events"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "event_performers_performer_id_fkey"
+            columns: ["performer_id"]
+            isOneToOne: false
+            referencedRelation: "performers"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       events: {
         Row: {
           artist_name: string | null
@@ -114,8 +147,10 @@ export type Database = {
           description: string | null
           event_name: string
           event_type: Database["public"]["Enums"]["event_type"]
+          hidden_reason: string | null
           id: string
           parsed_at: string | null
+          performers_checked_at: string | null
           price_amount: number | null
           price_type: Database["public"]["Enums"]["price_type"]
           recurring: boolean
@@ -131,8 +166,10 @@ export type Database = {
           description?: string | null
           event_name: string
           event_type: Database["public"]["Enums"]["event_type"]
+          hidden_reason?: string | null
           id?: string
           parsed_at?: string | null
+          performers_checked_at?: string | null
           price_amount?: number | null
           price_type?: Database["public"]["Enums"]["price_type"]
           recurring?: boolean
@@ -148,8 +185,10 @@ export type Database = {
           description?: string | null
           event_name?: string
           event_type?: Database["public"]["Enums"]["event_type"]
+          hidden_reason?: string | null
           id?: string
           parsed_at?: string | null
+          performers_checked_at?: string | null
           price_amount?: number | null
           price_type?: Database["public"]["Enums"]["price_type"]
           recurring?: boolean
@@ -189,6 +228,72 @@ export type Database = {
           id?: string
           name?: string | null
           thoughts?: string
+        }
+        Relationships: []
+      }
+      performers: {
+        Row: {
+          apple_music_url: string | null
+          bandcamp_url: string | null
+          checked_at: string | null
+          created_at: string
+          description: string | null
+          evidence: string | null
+          id: string
+          kind: string
+          musicbrainz_id: string | null
+          name: string
+          name_key: string
+          soundcloud_url: string | null
+          spotify_checked_at: string | null
+          spotify_id: string | null
+          spotify_url: string | null
+          website_url: string | null
+          wikidata_id: string | null
+          wikipedia_url: string | null
+          youtube_url: string | null
+        }
+        Insert: {
+          apple_music_url?: string | null
+          bandcamp_url?: string | null
+          checked_at?: string | null
+          created_at?: string
+          description?: string | null
+          evidence?: string | null
+          id?: string
+          kind?: string
+          musicbrainz_id?: string | null
+          name: string
+          name_key: string
+          soundcloud_url?: string | null
+          spotify_checked_at?: string | null
+          spotify_id?: string | null
+          spotify_url?: string | null
+          website_url?: string | null
+          wikidata_id?: string | null
+          wikipedia_url?: string | null
+          youtube_url?: string | null
+        }
+        Update: {
+          apple_music_url?: string | null
+          bandcamp_url?: string | null
+          checked_at?: string | null
+          created_at?: string
+          description?: string | null
+          evidence?: string | null
+          id?: string
+          kind?: string
+          musicbrainz_id?: string | null
+          name?: string
+          name_key?: string
+          soundcloud_url?: string | null
+          spotify_checked_at?: string | null
+          spotify_id?: string | null
+          spotify_url?: string | null
+          website_url?: string | null
+          wikidata_id?: string | null
+          wikipedia_url?: string | null
+          youtube_url?: string | null
         }
         Relationships: []
       }

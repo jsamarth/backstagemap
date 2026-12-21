@@ -151,10 +151,13 @@ export interface WdCandidate {
 export function readWikidata(e: WdEntity): WdCandidate {
   const description = e.descriptions?.en?.value ?? null;
   const occupations = claimItemIds(e, "P106");
+  const saysMusic = describesMusician(description) || occupations.some((o) => MUSIC_OCCUPATIONS.has(o));
+  const saysOther = describesNonMusician(description) || occupations.some((o) => NON_MUSIC_OCCUPATIONS.has(o));
+  // Comedians who release albums have Spotify and MusicBrainz IDs too, so those IDs only
+  // count as music when nothing says the person is something else.
   const hasMusicIds = MUSIC_ID_PROPS.some((p) => claimValues(e, p).length > 0);
-  const music = describesMusician(description) || occupations.some((o) => MUSIC_OCCUPATIONS.has(o)) || hasMusicIds;
-  const nonMusic =
-    !music && (describesNonMusician(description) || occupations.some((o) => NON_MUSIC_OCCUPATIONS.has(o)));
+  const music = saysMusic || (hasMusicIds && !saysOther);
+  const nonMusic = !saysMusic && saysOther;
 
   const spotifyId = claimString(e, "P1902");
   const bandcamp = claimString(e, "P3283");

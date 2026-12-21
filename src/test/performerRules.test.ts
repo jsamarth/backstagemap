@@ -66,6 +66,14 @@ describe("pickWikidata", () => {
     expect(pick?.music).toBe(false);
   });
 
+  it("does not count a comedian's album IDs as music", () => {
+    const pick = pickWikidata("Jerry Seinfeld", [
+      wd("Q10", "Jerry Seinfeld", "American comedian and actor", { ...human, P434: ["mb-1"], P1902: ["sp-1"] }),
+    ]);
+    expect(pick?.music).toBe(false);
+    expect(pick?.nonMusic).toBe(true);
+  });
+
   it("refuses to guess between two musicians with the same name", () => {
     const items = [
       wd("Q3", "John Smith", "English folk singer", human),

@@ -6,6 +6,7 @@ import { EVENT_TYPE_LABELS, EVENT_TYPE_COLORS, formatNeighborhood, PRICE_TYPE_LA
 import { format } from "date-fns";
 import { useEventAnalytics } from "@/hooks/useEventAnalytics";
 import { shareOrCopy } from "@/lib/share";
+import { PerformerLinks } from "@/components/PerformerLinks";
 
 interface EventDetailPanelProps {
   event: EventWithVenue;
@@ -232,6 +233,8 @@ function PanelContent({
       {event.description && (
         <p className="text-sm text-muted-foreground font-body leading-relaxed">{event.description}</p>
       )}
+
+      <PerformerLinks eventId={event.id} />
 
       {/* Actions */}
       <div className="flex gap-2 pt-2">

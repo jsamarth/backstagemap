@@ -80,10 +80,19 @@ async function lookupWikidata(name: string): Promise<WdCandidate | null> {
 
 let mbNextSlot = 0;
 async function mbGet<T>(url: string): Promise<T> {
-  const slot = Math.max(Date.now(), mbNextSlot);
-  mbNextSlot = slot + 1100;
-  await sleep(slot - Date.now());
-  return getJson<T>(url);
+  // MusicBrainz answers 503 when an IP goes over its rate, and Vercel's IPs are shared,
+  // so wait our turn and retry a couple of times with a longer gap.
+  for (let attempt = 0; ; attempt++) {
+    const slot = Math.max(Date.now(), mbNextSlot);
+    mbNextSlot = slot + 1100 + attempt * 1500;
+    await sleep(slot - Date.now());
+    try {
+      return await getJson<T>(url);
+    } catch (err) {
+      const msg = (err as Error).message;
+      if (attempt >= 2 || !/ 503$| 502$|fetch failed|aborted/.test(msg)) throw err;
+    }
+  }
 }
 
 async function searchMusicBrainz(name: string): Promise<MbCandidate | null> {
@@ -357,6 +366,7 @@ export interface PerformerBatchSummary {
 export async function runPerformerBatch(opts: { maxEvents: number; maxLookups: number; budgetMs: number }) {
   const started = Date.now();
   const now = new Date(started).toISOString();
+  const recheckBefore = new Date(started - 7 * 86_400_000).toISOString();
   const supabase = serviceClient();
   const summary: PerformerBatchSummary = {
     events: 0,
@@ -422,7 +432,9 @@ export async function runPerformerBatch(opts: { maxEvents: number; maxLookups: n
         row = data as PerformerRow;
         known.set(key, row);
       }
-      if (!row.checked_at) {
+      // New names, plus unknown ones checked over a week ago (a lookup may have failed,
+      // or the act may have a page now).
+      if (!row.checked_at || (row.kind === "unknown" && row.checked_at < recheckBefore)) {
         if (summary.performersLookedUp >= opts.maxLookups) {
           outOfLookups = true;
           break;
