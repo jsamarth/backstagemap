@@ -3,6 +3,8 @@
 
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import OpenAI from "openai";
+import { FirecrawlBudgetError, reserveFirecrawlCall } from "./firecrawlBudget.js";
+import { prioritizeVenues } from "./musicVenues.js";
 import {
   FAIL_THRESHOLD,
   STALE_EVENT_DAYS,
@@ -68,8 +70,9 @@ type PageText = { text: string; provider: "fetch" | "firecrawl"; warning?: strin
 /**
  * Reads a page as text. Tries a plain fetch first (free), and only uses Firecrawl
  * for pages that need JavaScript, which keeps Firecrawl credits for where they matter.
+ * Throws FirecrawlBudgetError when a page needs Firecrawl and today's allowance is spent.
  */
-export async function getPageText(url: string): Promise<PageText> {
+export async function getPageText(supabase: SupabaseClient, url: string): Promise<PageText> {
   let fetchProblem = "";
   let thinText = "";
   try {
@@ -93,6 +96,9 @@ export async function getPageText(url: string): Promise<PageText> {
 
   const key = process.env.FIRECRAWL_API_KEY;
   if (key) {
+    if (!(await reserveFirecrawlCall(supabase))) {
+      throw new FirecrawlBudgetError(`${url} needs Firecrawl, but today's allowance is spent`);
+    }
     try {
       const res = await fetchWithTimeout(
         "https://api.firecrawl.dev/v2/scrape",
@@ -175,12 +181,13 @@ export type DueVenue = {
   scrape_status: string;
   scrape_fail_count: number | null;
   last_scraped_at: string | null;
+  extracted_at: string | null;
 };
 
 export type VenueResult = {
   venueId: string;
   name: string;
-  status: "extracted" | "no_events" | "error";
+  status: "extracted" | "no_events" | "error" | "deferred";
   events: number;
   removed: number;
   provider?: string;
@@ -233,7 +240,7 @@ export async function processVenue(
   today: string,
 ): Promise<VenueResult> {
   const startedAt = new Date().toISOString();
-  const home = await getPageText(venue.website_url);
+  const home = await getPageText(supabase, venue.website_url);
   const homeResult = await analyzeHomepage(openai, home.text, today);
   const homeEvents = cleanEvents(homeResult.events, today, home.text);
   await upsertEvents(supabase, venue.id, homeEvents, venue.website_url, new Date().toISOString());
@@ -242,13 +249,16 @@ export async function processVenue(
   const subUrls = resolveSubUrls(homeResult.urls, venue.website_url);
   let calendarEvents: ExtractedEvent[] = [];
   let calendarSource = venue.website_url;
+  let calendarSkipped = false;
   if (subUrls.length > 0) {
-    const pages = await Promise.allSettled(subUrls.map((u) => getPageText(u)));
+    const pages = await Promise.allSettled(subUrls.map((u) => getPageText(supabase, u)));
     const parts: string[] = [];
     pages.forEach((p, i) => {
       if (p.status === "fulfilled") {
         if (parts.length === 0) calendarSource = subUrls[i];
         parts.push(`## Source: ${subUrls[i]}\n\n${p.value.text}`);
+      } else if (p.reason instanceof FirecrawlBudgetError) {
+        calendarSkipped = true;
       }
     });
     if (parts.length > 0) {
@@ -261,10 +271,14 @@ export async function processVenue(
   }
 
   const total = homeEvents.length + calendarEvents.length;
+  // An unread calendar says nothing about the venue's shows, so don't mark it empty.
+  if (total === 0 && calendarSkipped) {
+    throw new FirecrawlBudgetError("A calendar page needs Firecrawl, but today's allowance is spent");
+  }
   // Only prune when this scrape found shows, or when a venue came up empty twice in a row,
   // so one bad read never wipes a venue's listings.
   const removed =
-    total > 0 || venue.scrape_status === "no_events" ? await removeUnconfirmed(supabase, venue.id, today, startedAt) : 0;
+    !calendarSkipped && (total > 0 || venue.scrape_status === "no_events") ? await removeUnconfirmed(supabase, venue.id, today, startedAt) : 0;
 
   const status = total > 0 ? "extracted" : "no_events";
   await supabase
@@ -284,7 +298,7 @@ export async function processVenue(
 }
 
 /**
- * Reads and parses one venue without writing anything. Used to check the pipeline on a
+ * Reads and parses one venue without changing it or its shows. Used to check the pipeline on a
  * preview deployment before it goes live.
  */
 export async function previewVenue(venueId?: string) {
@@ -299,13 +313,13 @@ export async function previewVenue(venueId?: string) {
   if (!venue) throw new Error("No venue found");
 
   const began = Date.now();
-  const home = await getPageText(venue.website_url);
+  const home = await getPageText(supabase, venue.website_url);
   const homeResult = await analyzeHomepage(openai, home.text, today);
   const subUrls = resolveSubUrls(homeResult.urls, venue.website_url);
   let calendar: ExtractedEvent[] = [];
   let droppedAsUngrounded = 0;
   if (subUrls.length > 0) {
-    const pages = await Promise.allSettled(subUrls.map((u) => getPageText(u)));
+    const pages = await Promise.allSettled(subUrls.map((u) => getPageText(supabase, u)));
     const text = pages
       .map((p, i) => (p.status === "fulfilled" ? `## Source: ${subUrls[i]}\n\n${p.value.text}` : ""))
       .filter(Boolean)
@@ -378,26 +392,17 @@ export async function runScrapeBatch({ limit, concurrency, budgetMs }: BatchOpti
 
   const pruned = await pruneEvents(supabase, now);
 
-  // Venues that have produced listings before go first, then everything else that is due.
-  const dueQuery = (provenOnly: boolean, max: number) => {
-    let q = supabase
-      .from("venues")
-      .select("id, name, website_url, scrape_status, scrape_fail_count, last_scraped_at")
-      .or(dueVenuesFilter(now))
-      .not("website_url", "is", null)
-      .not("website_url", "ilike", "%facebook.com%")
-      .not("website_url", "ilike", "%instagram.com%");
-    q = provenOnly ? q.not("extracted_at", "is", null) : q.is("extracted_at", null);
-    return q.order("last_scraped_at", { ascending: true, nullsFirst: true }).limit(max);
-  };
-  const proven = await dueQuery(true, limit);
-  if (proven.error) throw new Error(`Venue query failed: ${proven.error.message}`);
-  const venues = (proven.data ?? []) as DueVenue[];
-  if (venues.length < limit) {
-    const rest = await dueQuery(false, limit - venues.length);
-    if (rest.error) throw new Error(`Venue query failed: ${rest.error.message}`);
-    venues.push(...((rest.data ?? []) as DueVenue[]));
-  }
+  // Everything that is due, sorted here because the database can't tell music venues from bars.
+  const due = await supabase
+    .from("venues")
+    .select("id, name, website_url, scrape_status, scrape_fail_count, last_scraped_at, extracted_at")
+    .or(dueVenuesFilter(now))
+    .not("website_url", "is", null)
+    .not("website_url", "ilike", "%facebook.com%")
+    .not("website_url", "ilike", "%instagram.com%")
+    .order("last_scraped_at", { ascending: true, nullsFirst: true });
+  if (due.error) throw new Error(`Venue query failed: ${due.error.message}`);
+  const venues = prioritizeVenues((due.data ?? []) as DueVenue[]).slice(0, limit);
 
   // Claim the batch first so an overlapping run picks different venues.
   if (venues.length > 0) {
@@ -416,13 +421,17 @@ export async function runScrapeBatch({ limit, concurrency, budgetMs }: BatchOpti
         results.push(await withTimeout(processVenue(supabase, openai, venue, today), VENUE_TIMEOUT_MS, venue.name));
       } catch (err) {
         const message = (err as Error).message;
-        await recordFailure(supabase, venue, message);
-        results.push({ venueId: venue.id, name: venue.name, status: "error", events: 0, removed: 0, error: message });
+        // Out of Firecrawl allowance isn't a failure: the venue keeps its shows and status,
+        // and comes up again after its usual wait.
+        const deferred = err instanceof FirecrawlBudgetError;
+        if (!deferred) await recordFailure(supabase, venue, message);
+        const status = deferred ? "deferred" : "error";
+        results.push({ venueId: venue.id, name: venue.name, status, events: 0, removed: 0, error: message });
       }
       await supabase.from("scrape_logs").insert({
         venue_id: venue.id,
         workflow: "venue_pipeline",
-        status: results[results.length - 1].status === "error" ? "failure" : "success",
+        status: results[results.length - 1].error ? "failure" : "success",
         error: results[results.length - 1].error ?? null,
       });
     }
@@ -441,6 +450,7 @@ export async function runScrapeBatch({ limit, concurrency, budgetMs }: BatchOpti
     processed: results.length,
     events: results.reduce((n, r) => n + r.events, 0),
     errors: results.filter((r) => r.status === "error").length,
+    deferred: results.filter((r) => r.status === "deferred").length,
     seconds: Math.round((Date.now() - began) / 1000),
     results,
   };
