@@ -1,6 +1,7 @@
 import type { VercelRequest, VercelResponse } from "@vercel/node";
 import { waitUntil } from "@vercel/functions";
-import { previewVenue, runScrapeBatch } from "../_lib/pipeline.js";
+import { coverageReport } from "../_lib/coverage.js";
+import { previewVenue, runScrapeBatch, serviceClient } from "../_lib/pipeline.js";
 import { scheduleCaller } from "../_lib/scheduleAuth.js";
 
 // Hobby plans cap functions at 300 seconds. The batch stops starting new venues
@@ -25,6 +26,16 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const n = Math.min(Math.max(Number(req.query.limit) || 2, 1), 6);
     try {
       return res.status(200).json(await runScrapeBatch({ limit: n, concurrency: 3, budgetMs: 200_000, venueId }));
+    } catch (err) {
+      return res.status(500).json({ error: (err as Error).message });
+    }
+  }
+  // ?report=1 changes nothing: it counts venues with shows. ?report=lost lists the ones that have none now.
+  if (process.env.VERCEL_ENV === "preview" && req.query.report) {
+    try {
+      const { list, ...summary } = await coverageReport(serviceClient());
+      const lost = list.filter((v) => v.upcoming === 0 && (v.past > 0 || v.music));
+      return res.status(200).json(req.query.report === "lost" ? lost : summary);
     } catch (err) {
       return res.status(500).json({ error: (err as Error).message });
     }
