@@ -203,7 +203,7 @@ export function viewcyTimesToNewYork(text: string): string {
 
 const VIEWCY_SHOW =
   /\[\*\*(.+?)\*\*\]\(https:\/\/www\.viewcy\.com\/event\/[^)]*\)\s*([\s\S]*?)\s*\b((?:Sun|Mon|Tue|Wed|Thu|Fri|Sat),\s+[A-Z][a-z]{2}\s+\d{1,2},?\s+\d{4}\s+\d{1,2}:\d{2}\s?(?:AM|PM)(?:\s*-\s*\d{1,2}:\d{2}\s?(?:AM|PM))?)/g;
-const VIEWCY_MAX_SHOWS = 50;
+const VIEWCY_MAX_SHOWS = 40;
 
 /**
  * Rewrites a Viewcy calendar as one short entry per show, date first. The widget prints each
@@ -213,12 +213,17 @@ const VIEWCY_MAX_SHOWS = 50;
 export function compactViewcy(text: string): string {
   const shows = [...text.matchAll(VIEWCY_SHOW)].slice(0, VIEWCY_MAX_SHOWS);
   if (shows.length === 0) return text;
-  // Door times and prices tend to come last in a description, so keep both ends.
-  const shorten = (s: string) => (s.length > 500 ? `${s.slice(0, 300)} … ${s.slice(-200)}` : s);
+  // Long descriptions get copied out in full, and the model then stops before the last shows.
+  const shorten = (s: string) => (s.length > 160 ? `${s.slice(0, 160).replace(/\s+\S*$/, "")}…` : s);
+  // Music times and prices tend to come at the end of a description.
+  const notes = (s: string) =>
+    s.length > 160 ? (s.slice(160).match(/[^.]*(?:\$\d|\b\d{1,2}(?::\d\d)?\s?[ap]m\b)[^.]*/gi) ?? []).join(". ").trim().slice(-200) : "";
   const intro = text.slice(0, shows[0].index).replace(/!\[[^\]]*\]\([^)]*\)/g, "");
-  const entries = shows.map(
-    ([, title, about, when]) => `Date: ${when}\nShow: ${title}\nAbout: ${shorten(about.replace(/\s+/g, " "))}`,
-  );
+  const entries = shows.map(([, title, body, when]) => {
+    const about = body.replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/\s+/g, " ").trim();
+    const extra = notes(about);
+    return `Date: ${when}\nShow: ${title}\nAbout: ${shorten(about)}${extra ? `\nTimes and prices: ${extra}` : ""}`;
+  });
   return `${intro.trim()}\n\nUpcoming shows, each with its own date:\n\n${entries.join("\n\n")}`;
 }
 

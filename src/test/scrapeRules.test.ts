@@ -175,9 +175,11 @@ describe("compactViewcy", () => {
     expect(out).not.toContain("image.jpg");
   });
 
-  it("keeps the end of a long description, where times and prices are", () => {
+  it("shortens a long description but keeps its times and prices", () => {
     const about = `${"Long story. ".repeat(100)}Live music 10pm to 2am. $25 at the door.`;
-    expect(compactViewcy(show("New Year's Eve", about, "Thu, Dec 31, 2026 8:00 PM - 2:00 AM"))).toContain("$25 at the door.");
+    const out = compactViewcy(show("New Year's Eve", about, "Thu, Dec 31, 2026 8:00 PM - 2:00 AM"));
+    expect(out).toContain("Times and prices: Live music 10pm to 2am.  $25 at the door");
+    expect(out.length).toBeLessThan(500);
   });
 
   it("leaves other pages alone", () => {
