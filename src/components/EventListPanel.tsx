@@ -50,14 +50,29 @@ export function EmptyState({ preset, weekendName, hasOtherFilters, onPreset, onC
   );
 }
 
+export function LoadError({ onRetry }: { onRetry: () => void }) {
+  return (
+    <div role="alert" className="text-center space-y-3 py-6 px-4">
+      <p className="text-sm font-body text-foreground">
+        We couldn't load the shows. Check your connection, or try again in a minute.
+      </p>
+      <Button size="sm" variant="outline" className="rounded-full text-xs" onClick={onRetry}>
+        Try again
+      </Button>
+    </div>
+  );
+}
+
 interface EventListPanelProps extends EmptyStateProps {
   events: EventWithVenue[];
   isLoading: boolean;
+  loadFailed: boolean;
+  onRetry: () => void;
   date: string | null;
   onSelectEvent: (event: EventWithVenue) => void;
 }
 
-export function EventListPanel({ events, isLoading, date, onSelectEvent, ...empty }: EventListPanelProps) {
+export function EventListPanel({ events, isLoading, loadFailed, onRetry, date, onSelectEvent, ...empty }: EventListPanelProps) {
   const sorted = sortEvents(events);
   const multiDay = new Set(sorted.map((e) => e.date)).size > 1;
 
@@ -68,7 +83,7 @@ export function EventListPanel({ events, isLoading, date, onSelectEvent, ...empt
     >
       <div className="px-4 pt-4 pb-2 sticky top-0 bg-card/95 backdrop-blur-md z-10 border-b border-border">
         <h2 className="font-display font-bold text-base">
-          {isLoading ? "Loading shows…" : headline(sorted.length, empty.preset, date, empty.weekendName)}
+          {isLoading ? "Loading shows…" : loadFailed ? "Shows didn't load" : headline(sorted.length, empty.preset, date, empty.weekendName)}
         </h2>
         <p className="text-[11px] text-muted-foreground font-body">Listings can change. Check with the venue before you go.</p>
       </div>
@@ -79,6 +94,8 @@ export function EventListPanel({ events, isLoading, date, onSelectEvent, ...empt
             <div key={i} className="h-16 rounded-lg bg-muted animate-pulse" />
           ))}
         </div>
+      ) : loadFailed ? (
+        <LoadError onRetry={onRetry} />
       ) : sorted.length === 0 ? (
         <EmptyState {...empty} />
       ) : (

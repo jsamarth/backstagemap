@@ -9,6 +9,7 @@ import {
   FAIL_THRESHOLD,
   STALE_EVENT_DAYS,
   cleanEvents,
+  compactViewcy,
   dueVenuesFilter,
   extractEventsTool,
   homepageSystemPrompt,
@@ -86,7 +87,7 @@ async function renderPage(supabase: SupabaseClient, url: string): Promise<string
   );
   const data = (await res.json().catch(() => ({}))) as { success?: boolean; error?: string; data?: { markdown?: string } };
   const markdown = data.data?.markdown ?? "";
-  if (res.ok && data.success && markdown.trim()) return viewcyTimesToNewYork(markdown);
+  if (res.ok && data.success && markdown.trim()) return compactViewcy(viewcyTimesToNewYork(markdown));
   throw new Error(`Firecrawl ${res.status}: ${data.error ?? "no content"}`);
 }
 

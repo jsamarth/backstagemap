@@ -11,10 +11,10 @@ interface DateChipsProps {
   listOpen: boolean;
   onToggleList: () => void;
   count: number;
-  isLoading: boolean;
+  hideCount: boolean;
 }
 
-export function DateChips({ filters, onChange, today, listOpen, onToggleList, count, isLoading }: DateChipsProps) {
+export function DateChips({ filters, onChange, today, listOpen, onToggleList, count, hideCount }: DateChipsProps) {
   const active = activePreset(filters.date, filters.dateEnd, today);
   const presets: { key: DatePreset; label: string }[] = [
     { key: "tonight", label: "Tonight" },
@@ -50,7 +50,7 @@ export function DateChips({ filters, onChange, today, listOpen, onToggleList, co
         className="hidden md:flex shrink-0 items-center gap-1.5 rounded-full border border-border bg-card/90 backdrop-blur-md px-3 py-1.5 text-xs font-body text-foreground shadow-lg hover:bg-accent transition-colors"
       >
         <List className="w-3.5 h-3.5" />
-        {listOpen ? "Hide list" : `Show list${isLoading ? "" : ` · ${count}`}`}
+        {listOpen ? "Hide list" : `Show list${hideCount ? "" : ` · ${count}`}`}
       </button>
     </div>
   );
@@ -61,8 +61,8 @@ export function ListMapSwitch({
   listOpen,
   onToggleList,
   count,
-  isLoading,
-}: Pick<DateChipsProps, "listOpen" | "onToggleList" | "count" | "isLoading">) {
+  hideCount,
+}: Pick<DateChipsProps, "listOpen" | "onToggleList" | "count" | "hideCount">) {
   return (
     <button
       type="button"
@@ -73,7 +73,7 @@ export function ListMapSwitch({
       )}
     >
       {listOpen ? <MapIcon className="w-4 h-4" /> : <List className="w-4 h-4" />}
-      {listOpen ? "Map" : `List${isLoading ? "" : ` · ${count}`}`}
+      {listOpen ? "Map" : `List${hideCount ? "" : ` · ${count}`}`}
     </button>
   );
 }
