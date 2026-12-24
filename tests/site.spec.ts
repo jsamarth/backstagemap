@@ -55,15 +55,32 @@ test("welcomes a first-time visitor", async ({ page }) => {
   await expect(list(page)).toBeVisible();
 });
 
-test("opens on tonight's shows and leaves out hidden, disputed and past ones", async ({ page }) => {
+test("opens on tonight's shows and leaves out hidden and past ones", async ({ page }) => {
   await openSite(page);
-  await expect(list(page).getByRole("heading")).toHaveText("4 shows tonight");
+  await expect(list(page).getByRole("heading")).toHaveText("5 shows tonight");
   await expect(list(page).getByRole("listitem")).toContainText([
     "Sample Open Mic",
     "Sample Headliner",
     "Sample Quartet",
+    "Wrong Listing",
     "Sample Late Set",
   ]);
+});
+
+test("keeps a show listed however many \"not accurate\" votes it gets", async ({ page }) => {
+  await openSite(page);
+  await expect(list(page).getByText("Wrong Listing")).toBeVisible();
+});
+
+test("says so when shows can't be loaded, and recovers", async ({ page }) => {
+  await page.route("**/rest/v1/events*", (route) => route.fulfill({ status: 503, json: { message: "down" } }));
+  await openSite(page);
+  await expect(list(page).getByRole("alert")).toContainText("couldn't load the shows", { timeout: 20_000 });
+  await expect(page.getByText(/0 shows|No shows listed/)).toHaveCount(0);
+
+  await page.unroute("**/rest/v1/events*");
+  await page.getByRole("button", { name: "Try again" }).click();
+  await expect(list(page).getByText("Sample Quartet")).toBeVisible();
 });
 
 test("date chips change the list", async ({ page }) => {
@@ -72,14 +89,14 @@ test("date chips change the list", async ({ page }) => {
   await expect(list(page).getByText("Tomorrow Session")).toBeVisible();
   await expect(list(page).getByText("Sample Quartet")).toHaveCount(0);
   await page.getByRole("button", { name: "Any date", exact: true }).click();
-  await expect(list(page).getByRole("heading")).toHaveText("18 upcoming shows");
+  await expect(list(page).getByRole("heading")).toHaveText("19 upcoming shows");
 });
 
 const filterCases = [
   { icon: "map-pin", option: "Bushwick", shows: ["Sample Headliner"] },
   { icon: "clock", option: "Late Night (11pm+)", shows: ["Sample Late Set"] },
   { icon: "music", option: "Open mic / jam", shows: ["Sample Open Mic"] },
-  { icon: "dollar-sign", option: "Free", shows: ["Sample Open Mic", "Sample Quartet"] },
+  { icon: "dollar-sign", option: "Free", shows: ["Sample Open Mic", "Sample Quartet", "Wrong Listing"] },
 ];
 for (const { icon, option, shows } of filterCases) {
   test(`filters by ${option}`, async ({ page }) => {

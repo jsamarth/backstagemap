@@ -9,7 +9,7 @@ export function useEvents(filters: FilterState) {
     queryFn: async (): Promise<EventWithVenue[]> => {
       let query = supabase
         .from("events")
-        .select("*, venues(*), event_analytics(*)")
+        .select("*, venues(*)")
         .gte("date", nycToday())
         .order("date", { ascending: true })
         .order("time_start", { ascending: true, nullsFirst: false });
@@ -37,16 +37,6 @@ export function useEvents(filters: FilterState) {
       // Shows the performer job found aren't music (e.g. a comedian's tour). Before the
       // performers migration the column doesn't exist, so nothing is hidden.
       let results = ((data as EventWithVenue[]) || []).filter((e) => !e.hidden_reason);
-
-      // Filter out low-accuracy events: hide if downvotes >= 2 AND downvotes - upvotes >= 2
-      results = results.filter((e) => {
-        const analytics = Array.isArray((e as any).event_analytics)
-          ? (e as any).event_analytics[0]
-          : (e as any).event_analytics;
-        if (!analytics) return true;
-        const { downvotes = 0, upvotes = 0 } = analytics;
-        return !(downvotes >= 2 && downvotes - upvotes >= 2);
-      });
 
       // Client-side neighborhood filter
       if (filters.neighborhoods.length > 0) {

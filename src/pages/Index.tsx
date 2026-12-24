@@ -14,7 +14,7 @@ import { WelcomeModal } from "@/components/WelcomeModal";
 import { FeedbackModal } from "@/components/FeedbackModal";
 import { VenueSearchBar } from "@/components/VenueSearchBar";
 import { DateChips, ListMapSwitch } from "@/components/DateChips";
-import { EmptyState, EventListPanel } from "@/components/EventListPanel";
+import { EmptyState, EventListPanel, LoadError } from "@/components/EventListPanel";
 import { activePreset, nycToday, presetRange, weekendLabel, type DatePreset } from "@/lib/dates";
 import { useEvents } from "@/hooks/useEvents";
 import { useBookmarks } from "@/hooks/useBookmarks";
@@ -54,7 +54,9 @@ export default function Index() {
   const [feedbackOpen, setFeedbackOpen] = useState(false);
   const [flyToVenue, setFlyToVenue] = useState<{ lng: number; lat: number } | null>(null);
 
-  const { data: events = [], isLoading } = useEvents(filters);
+  const { data: events = [], isLoading, isLoadingError, isPaused, isPending, refetch } = useEvents(filters);
+  // Nothing could be loaded: the database failed, or the visitor is offline. Not the same as no shows.
+  const loadFailed = isLoadingError || (isPending && isPaused);
   const { bookmarks, isBookmarked, addBookmark, removeBookmark } = useBookmarks();
 
   const filteredEvents = filters.venueIds.length > 0
@@ -158,7 +160,7 @@ export default function Index() {
   const handlePreset = (p: DatePreset) => setFilters((f) => ({ ...f, ...presetRange(p, today) }));
   const handleClearFilters = () =>
     setFilters((f) => ({ ...f, neighborhoods: [], eventTypes: [], priceTypes: [], timeOfDay: [], venueIds: [] }));
-  const showMapEmptyState = !listOpen && !isLoading && filteredEvents.length === 0;
+  const showMapEmptyState = !listOpen && !isLoading && !loadFailed && filteredEvents.length === 0;
 
   const handleBackToVenue = () => {
     if (!selectedVenueEvents) return;
@@ -206,14 +208,14 @@ export default function Index() {
         listOpen={listOpen}
         onToggleList={() => setListOpen((o) => !o)}
         count={filteredEvents.length}
-        isLoading={isLoading}
+        hideCount={isLoading || loadFailed}
       />
 
       <ListMapSwitch
         listOpen={listOpen}
         onToggleList={() => setListOpen((o) => !o)}
         count={filteredEvents.length}
-        isLoading={isLoading}
+        hideCount={isLoading || loadFailed}
       />
 
       {/* Legend */}
@@ -224,6 +226,8 @@ export default function Index() {
         <EventListPanel
           events={filteredEvents}
           isLoading={isLoading}
+          loadFailed={loadFailed}
+          onRetry={() => refetch()}
           date={filters.date}
           preset={preset}
           weekendName={weekendName}
@@ -247,6 +251,12 @@ export default function Index() {
             onPreset={handlePreset}
             onClearFilters={handleClearFilters}
           />
+        </div>
+      )}
+
+      {!listOpen && loadFailed && (
+        <div className="absolute top-[8.5rem] left-1/2 -translate-x-1/2 z-10 w-[calc(100%-2rem)] max-w-sm rounded-2xl border border-border bg-card/95 backdrop-blur-md shadow-lg">
+          <LoadError onRetry={() => refetch()} />
         </div>
       )}
 

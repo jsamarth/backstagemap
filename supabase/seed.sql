@@ -18,9 +18,10 @@ from d, (values
   ('00000000-0000-4000-8000-0000000000e2', '00000000-0000-4000-8000-0000000000a1', 'Sample Late Set', 'DJ Sample', 0, '23:30', null, 'cover', 10, null, 'dj', null, null),
   ('00000000-0000-4000-8000-0000000000e3', '00000000-0000-4000-8000-0000000000a2', 'Sample Headliner', 'The Samples', 0, '19:00', null, 'ticketed', 25, null, 'live_band', 'https://example.com/headliner', null),
   ('00000000-0000-4000-8000-0000000000e4', '00000000-0000-4000-8000-0000000000a3', 'Sample Open Mic', null, 0, '15:00', null, 'free', null, null, 'open_mic', null, null),
-  -- Should never be shown: hidden by the performer job, voted inaccurate, already past.
-  ('00000000-0000-4000-8000-0000000000e5', '00000000-0000-4000-8000-0000000000a2', 'Hidden Comedy Hour', 'A Comedian', 0, '21:00', null, 'ticketed', 20, null, 'live_band', null, 'not_music'),
+  -- Voted inaccurate, but votes come from anyone and never hide a show.
   ('00000000-0000-4000-8000-0000000000e6', '00000000-0000-4000-8000-0000000000a4', 'Wrong Listing', null, 0, '20:00', null, 'free', null, null, 'dj', null, null),
+  -- Should never be shown: hidden by the performer job, already past.
+  ('00000000-0000-4000-8000-0000000000e5', '00000000-0000-4000-8000-0000000000a2', 'Hidden Comedy Hour', 'A Comedian', 0, '21:00', null, 'ticketed', 20, null, 'live_band', null, 'not_music'),
   ('00000000-0000-4000-8000-0000000000e7', '00000000-0000-4000-8000-0000000000a4', 'Past Show', null, -1, '20:00', null, 'free', null, null, 'dj', null, null),
   ('00000000-0000-4000-8000-0000000000e8', '00000000-0000-4000-8000-0000000000a4', 'Tomorrow Session', null, 1, '21:00', null, 'free', null, null, 'jam_session', null, null)
 ) as e(id, venue_id, event_name, artist_name, day_offset, time_start, time_end, price_type, price_amount, description, event_type, source_url, hidden_reason);
