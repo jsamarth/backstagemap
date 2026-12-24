@@ -71,10 +71,10 @@ function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise
 type PageText = { text: string; provider: "fetch" | "firecrawl"; warning?: string };
 
 /** Reads a page through Firecrawl, which runs its JavaScript. Spends one call of today's allowance. */
-async function renderPage(supabase: SupabaseClient, url: string): Promise<string> {
+async function renderPage(supabase: SupabaseClient, url: string, likely = true): Promise<string> {
   const key = process.env.FIRECRAWL_API_KEY;
   if (!key) throw new Error("FIRECRAWL_API_KEY is not set");
-  if (!(await reserveFirecrawlCall(supabase))) {
+  if (!(await reserveFirecrawlCall(supabase, likely))) {
     throw new FirecrawlBudgetError(`${url} needs Firecrawl, but today's allowance is spent`);
   }
   const res = await fetchWithTimeout(
@@ -97,7 +97,7 @@ async function renderPage(supabase: SupabaseClient, url: string): Promise<string
  * for pages that need JavaScript, which keeps Firecrawl credits for where they matter.
  * Throws FirecrawlBudgetError when a page needs Firecrawl and today's allowance is spent.
  */
-export async function getPageText(supabase: SupabaseClient, url: string): Promise<PageText> {
+export async function getPageText(supabase: SupabaseClient, url: string, likely = true): Promise<PageText> {
   let fetchProblem = "";
   let thinText = "";
   try {
@@ -121,7 +121,7 @@ export async function getPageText(supabase: SupabaseClient, url: string): Promis
 
   if (process.env.FIRECRAWL_API_KEY) {
     try {
-      return { text: await renderPage(supabase, url), provider: "firecrawl" };
+      return { text: await renderPage(supabase, url, likely), provider: "firecrawl" };
     } catch (err) {
       if (err instanceof FirecrawlBudgetError) throw err;
       fetchProblem += `; ${(err as Error).message}`;
@@ -276,7 +276,9 @@ export async function processVenue(
   today: string,
 ): Promise<VenueResult> {
   const startedAt = new Date().toISOString();
-  const home = await getPageText(supabase, venue.website_url);
+  // Music venues, and any venue whose last scrape found shows, get first call on Firecrawl.
+  const likely = isMusicVenue(venue.name) || venue.scrape_status === "extracted";
+  const home = await getPageText(supabase, venue.website_url, likely);
   const homeResult = await analyzeHomepage(openai, home.text, today);
   const homeEvents = cleanEvents(homeResult.events, today, home.text);
   await upsertEvents(supabase, venue.id, homeEvents, venue.website_url, new Date().toISOString());
@@ -288,7 +290,7 @@ export async function processVenue(
   let calendarSkipped = false;
   const readByFetch = new Set(home.provider === "fetch" ? [venue.website_url] : []);
   if (subUrls.length > 0) {
-    const pages = await Promise.allSettled(subUrls.map((u) => getPageText(supabase, u)));
+    const pages = await Promise.allSettled(subUrls.map((u) => getPageText(supabase, u, likely)));
     const parts: string[] = [];
     pages.forEach((p, i) => {
       if (p.status === "fulfilled") {
