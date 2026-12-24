@@ -28,13 +28,21 @@ export function isTrustedGithubClaims(claims: Record<string, unknown>): boolean 
 }
 
 export async function scheduleCaller(authorization: string | undefined): Promise<Caller> {
-  if (!authorization?.startsWith("Bearer ")) return null;
+  if (!authorization?.startsWith("Bearer ")) {
+    console.warn("[schedule-auth] rejected request: no bearer token");
+    return null;
+  }
   const token = authorization.slice("Bearer ".length).trim();
 
-  const secret = process.env.CRON_SECRET;
+  // Trimmed on both sides: HTTP drops trailing spaces from the header Vercel sends.
+  const secret = process.env.CRON_SECRET?.trim();
   if (secret && token === secret) return "vercel";
 
-  if (token.split(".").length !== 3) return null;
+  if (token.split(".").length !== 3) {
+    // Without this line a rejected Vercel run leaves no trace in the logs.
+    console.warn(`[schedule-auth] rejected secret: ${secret ? "it doesn't match CRON_SECRET" : "CRON_SECRET is empty"}`);
+    return null;
+  }
   try {
     const { payload } = await jwtVerify(token, jwks, { issuer: GITHUB_ISSUER, audience: GITHUB_AUDIENCE });
     if (isTrustedGithubClaims(payload)) return "github";
