@@ -142,6 +142,7 @@ async function searchSpotify(name: string): Promise<SpCandidate | null> {
 export interface Lookup extends PerformerResult {
   name: string;
   errors: string[];
+  /** Spotify gave an answer, or another source already had the link. False when the call failed. */
   spotifyChecked: boolean;
 }
 
@@ -180,8 +181,13 @@ export async function lookupPerformer(name: string): Promise<Lookup> {
 
   let sp: SpCandidate | null = null;
   const knownSpotify = wd?.links.spotify_url ?? mbLinks?.spotify_url ?? null;
-  const spotifyChecked = spotifyEnabled();
-  if (spotifyChecked && !knownSpotify) sp = await attempt("spotify", () => searchSpotify(name));
+  let spotifyChecked = spotifyEnabled();
+  if (spotifyChecked && !knownSpotify) {
+    const errorsBefore = errors.length;
+    sp = await attempt("spotify", () => searchSpotify(name));
+    // Leave a failed search unchecked, so a later run's backfill tries it again.
+    spotifyChecked = errors.length === errorsBefore;
+  }
 
   return { name, errors, spotifyChecked, ...combine({ wd, mb, mbLinks, sp }) };
 }
@@ -340,13 +346,17 @@ async function spotifyBackfill(supabase: SupabaseClient, limit: number, now: str
     .not("checked_at", "is", null)
     .limit(limit);
   let found = 0;
+  let failures = 0;
   for (const p of data ?? []) {
     let sp: SpCandidate | null = null;
     try {
       sp = await searchSpotify(p.name);
     } catch (err) {
       console.warn(`[performers] spotify backfill failed for ${p.name}: ${(err as Error).message}`);
-      break; // Bad keys or rate limit: try again next run.
+      // Bad keys, rate limit or an outage: try again next run. One name that always
+      // fails must not hold up the rest, so only stop after a few failures.
+      if (++failures >= 3) break;
+      continue;
     }
     const update: Record<string, unknown> = { spotify_checked_at: now };
     if (sp && !sp.comedy) {
