@@ -4,7 +4,7 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import OpenAI from "openai";
 import { FirecrawlBudgetError, reserveFirecrawlCall } from "./firecrawlBudget.js";
-import { prioritizeVenues } from "./musicVenues.js";
+import { isMusicVenue, prioritizeVenues } from "./musicVenues.js";
 import {
   FAIL_THRESHOLD,
   STALE_EVENT_DAYS,
@@ -67,6 +67,28 @@ function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise
 
 type PageText = { text: string; provider: "fetch" | "firecrawl"; warning?: string };
 
+/** Reads a page through Firecrawl, which runs its JavaScript. Spends one call of today's allowance. */
+async function renderPage(supabase: SupabaseClient, url: string): Promise<string> {
+  const key = process.env.FIRECRAWL_API_KEY;
+  if (!key) throw new Error("FIRECRAWL_API_KEY is not set");
+  if (!(await reserveFirecrawlCall(supabase))) {
+    throw new FirecrawlBudgetError(`${url} needs Firecrawl, but today's allowance is spent`);
+  }
+  const res = await fetchWithTimeout(
+    "https://api.firecrawl.dev/v2/scrape",
+    {
+      method: "POST",
+      headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ url, formats: ["markdown"], onlyMainContent: false }),
+    },
+    60_000,
+  );
+  const data = (await res.json().catch(() => ({}))) as { success?: boolean; error?: string; data?: { markdown?: string } };
+  const markdown = data.data?.markdown ?? "";
+  if (res.ok && data.success && markdown.trim()) return markdown;
+  throw new Error(`Firecrawl ${res.status}: ${data.error ?? "no content"}`);
+}
+
 /**
  * Reads a page as text. Tries a plain fetch first (free), and only uses Firecrawl
  * for pages that need JavaScript, which keeps Firecrawl credits for where they matter.
@@ -94,27 +116,12 @@ export async function getPageText(supabase: SupabaseClient, url: string): Promis
     fetchProblem = (err as Error).message;
   }
 
-  const key = process.env.FIRECRAWL_API_KEY;
-  if (key) {
-    if (!(await reserveFirecrawlCall(supabase))) {
-      throw new FirecrawlBudgetError(`${url} needs Firecrawl, but today's allowance is spent`);
-    }
+  if (process.env.FIRECRAWL_API_KEY) {
     try {
-      const res = await fetchWithTimeout(
-        "https://api.firecrawl.dev/v2/scrape",
-        {
-          method: "POST",
-          headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
-          body: JSON.stringify({ url, formats: ["markdown"], onlyMainContent: false }),
-        },
-        60_000,
-      );
-      const data = (await res.json().catch(() => ({}))) as { success?: boolean; error?: string; data?: { markdown?: string } };
-      const markdown = data.data?.markdown ?? "";
-      if (res.ok && data.success && markdown.trim()) return { text: markdown, provider: "firecrawl" };
-      fetchProblem += `; Firecrawl ${res.status}: ${data.error ?? "no content"}`;
+      return { text: await renderPage(supabase, url), provider: "firecrawl" };
     } catch (err) {
-      fetchProblem += `; Firecrawl: ${(err as Error).message}`;
+      if (err instanceof FirecrawlBudgetError) throw err;
+      fetchProblem += `; ${(err as Error).message}`;
     }
   }
 
@@ -172,6 +179,32 @@ async function analyzeCalendar(openai: OpenAI, text: string, today: string): Pro
   if (!call || call.type !== "function") return [];
   const args = argsOf(call);
   return Array.isArray(args.events) ? args.events : [];
+}
+
+/**
+ * Second look at a known music venue that seems to have no shows. Many calendars load
+ * their shows with JavaScript but still have enough menu text to pass for a full page, so
+ * the plain fetch finds nothing. Reads one page through Firecrawl: the first calendar page,
+ * or the homepage if there is none. Returns null when there is nothing new to read.
+ */
+export async function rereadWithBrowser(
+  supabase: SupabaseClient,
+  openai: OpenAI,
+  venue: { name: string; website_url: string },
+  subUrls: string[],
+  readByFetch: Set<string>,
+  today: string,
+): Promise<{ events: ExtractedEvent[]; source: string } | null> {
+  const source = subUrls[0] ?? venue.website_url;
+  if (!process.env.FIRECRAWL_API_KEY || !isMusicVenue(venue.name) || !readByFetch.has(source)) return null;
+  try {
+    const text = await renderPage(supabase, source);
+    return { events: cleanEvents(await analyzeCalendar(openai, text, today), today, text), source };
+  } catch (err) {
+    if (err instanceof FirecrawlBudgetError) throw err;
+    console.warn(`[pipeline] second look failed for ${source}: ${(err as Error).message}`);
+    return null;
+  }
 }
 
 export type DueVenue = {
@@ -250,6 +283,7 @@ export async function processVenue(
   let calendarEvents: ExtractedEvent[] = [];
   let calendarSource = venue.website_url;
   let calendarSkipped = false;
+  const readByFetch = new Set(home.provider === "fetch" ? [venue.website_url] : []);
   if (subUrls.length > 0) {
     const pages = await Promise.allSettled(subUrls.map((u) => getPageText(supabase, u)));
     const parts: string[] = [];
@@ -257,6 +291,7 @@ export async function processVenue(
       if (p.status === "fulfilled") {
         if (parts.length === 0) calendarSource = subUrls[i];
         parts.push(`## Source: ${subUrls[i]}\n\n${p.value.text}`);
+        if (p.value.provider === "fetch") readByFetch.add(subUrls[i]);
       } else if (p.reason instanceof FirecrawlBudgetError) {
         calendarSkipped = true;
       }
@@ -267,6 +302,14 @@ export async function processVenue(
       const homeKeys = new Set(homeEvents.map((e) => `${e.date}|${e.event_name}`));
       calendarEvents = cleanEvents(raw, today, calendarText).filter((e) => !homeKeys.has(`${e.date}|${e.event_name}`));
       await upsertEvents(supabase, venue.id, calendarEvents, calendarSource, new Date().toISOString());
+    }
+  }
+
+  if (homeEvents.length + calendarEvents.length === 0 && !calendarSkipped) {
+    const second = await rereadWithBrowser(supabase, openai, venue, subUrls, readByFetch, today);
+    if (second) {
+      calendarEvents = second.events;
+      await upsertEvents(supabase, venue.id, calendarEvents, second.source, new Date().toISOString());
     }
   }
 
@@ -318,8 +361,13 @@ export async function previewVenue(venueId?: string) {
   const subUrls = resolveSubUrls(homeResult.urls, venue.website_url);
   let calendar: ExtractedEvent[] = [];
   let droppedAsUngrounded = 0;
+  const homepageEvents = cleanEvents(homeResult.events, today, home.text);
+  const readByFetch = new Set(home.provider === "fetch" ? [venue.website_url] : []);
   if (subUrls.length > 0) {
     const pages = await Promise.allSettled(subUrls.map((u) => getPageText(supabase, u)));
+    pages.forEach((p, i) => {
+      if (p.status === "fulfilled" && p.value.provider === "fetch") readByFetch.add(subUrls[i]);
+    });
     const text = pages
       .map((p, i) => (p.status === "fulfilled" ? `## Source: ${subUrls[i]}\n\n${p.value.text}` : ""))
       .filter(Boolean)
@@ -330,6 +378,10 @@ export async function previewVenue(venueId?: string) {
       droppedAsUngrounded = cleanEvents(raw, today).length - calendar.length;
     }
   }
+  const second =
+    homepageEvents.length + calendar.length === 0
+      ? await rereadWithBrowser(supabase, openai, venue, subUrls, readByFetch, today)
+      : null;
   return {
     venue,
     today,
@@ -337,10 +389,11 @@ export async function previewVenue(venueId?: string) {
     pageChars: home.text.length,
     warning: home.warning ?? null,
     subUrls,
-    homepageEvents: cleanEvents(homeResult.events, today, home.text),
+    homepageEvents,
     calendarEvents: calendar,
+    secondLook: second,
     droppedAsUngrounded:
-      droppedAsUngrounded + cleanEvents(homeResult.events, today).length - cleanEvents(homeResult.events, today, home.text).length,
+      droppedAsUngrounded + cleanEvents(homeResult.events, today).length - homepageEvents.length,
     seconds: Math.round((Date.now() - began) / 1000),
   };
 }
