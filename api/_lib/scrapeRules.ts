@@ -163,6 +163,44 @@ export function pageToText(html: string, baseUrl: string): string {
     : text;
 }
 
+// ── Viewcy calendars ───────────────────────────────────────────────────────────
+
+const VIEWCY_TIME =
+  /\b(?:Sun|Mon|Tue|Wed|Thu|Fri|Sat),\s+(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\s+(\d{1,2})\s+(\d{4})\s+(\d{1,2}):(\d{2})(AM|PM)(?:\s*-\s*(\d{1,2}):(\d{2})(AM|PM))?/g;
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+const hour24 = (hour: string, half: string) => (Number(hour) % 12) + (half === "PM" ? 12 : 0);
+
+/**
+ * Viewcy's calendar widget (Barbès uses it) writes show times in the reader's time zone, and
+ * Firecrawl's browser runs on UTC, so a 10 PM show reads as 3 AM the next day. This rewrites
+ * those times in New York time.
+ *
+ * It only does so when many shows start between midnight and 6 AM, which gives UTC away. If
+ * Firecrawl's browser ever runs on New York time, the times are already right and stay as they are.
+ */
+export function viewcyTimesToNewYork(text: string): string {
+  if (!text.includes("viewcy.com/event")) return text;
+  const starts = [...text.matchAll(VIEWCY_TIME)].map((m) => hour24(m[4], m[6]));
+  if (starts.filter((h) => h < 6).length < starts.length / 4) return text;
+
+  const day = new Intl.DateTimeFormat("en-US", {
+    timeZone: NYC_TZ,
+    weekday: "short",
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+  });
+  const clock = new Intl.DateTimeFormat("en-US", { timeZone: NYC_TZ, hour: "numeric", minute: "2-digit" });
+  return text.replace(VIEWCY_TIME, (_m, month, date, year, h1, m1, half1, h2, m2, half2) => {
+    const utc = (h: string, m: string, half: string) =>
+      new Date(Date.UTC(Number(year), MONTHS.indexOf(month), Number(date), hour24(h, half), Number(m)));
+    const start = utc(h1, m1, half1);
+    const from = `${day.format(start)} ${clock.format(start)}`;
+    return h2 ? `${from} - ${clock.format(utc(h2, m2, half2))}` : from;
+  });
+}
+
 // ── Sub-page URLs ──────────────────────────────────────────────────────────────
 
 function normalizeUrl(u: string): string {

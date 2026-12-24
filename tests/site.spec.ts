@@ -1,0 +1,146 @@
+import { expect, test as base, type Page } from "@playwright/test";
+
+// Sample venues and shows come from supabase/seed.sql.
+const QUARTET = "00000000-0000-4000-8000-0000000000e1";
+const HIDDEN = "00000000-0000-4000-8000-0000000000e5";
+const CELLAR = "00000000-0000-4000-8000-0000000000a1";
+
+const test = base.extend({
+  page: async ({ page }, use) => {
+    // Nothing leaves this machine: the map gets a blank background, other outside calls are dropped.
+    await page.route(
+      (url) => !["localhost", "127.0.0.1"].includes(url.hostname),
+      (route) =>
+        route.request().url().includes("tiles.openfreemap.org/styles/")
+          ? route.fulfill({
+              json: {
+                version: 8,
+                sources: {},
+                layers: [{ id: "background", type: "background", paint: { "background-color": "#111827" } }],
+              },
+            })
+          : route.abort(),
+    );
+    await page.addInitScript(() => localStorage.setItem("backstagemap_welcomed", "1"));
+    await use(page);
+  },
+});
+
+const list = (page: Page) => page.getByRole("region", { name: "Shows" });
+const isPhone = (page: Page) => page.viewportSize()!.width < 768;
+// Panels are rendered twice (side panel and bottom sheet), with one hidden by screen size.
+const visible = (page: Page, text: string | RegExp) => page.getByText(text).filter({ visible: true });
+
+async function openSite(page: Page, path = "/") {
+  await page.goto(path);
+  // The splash dialog closes itself after two seconds and blocks clicks until then.
+  await expect(page.getByRole("dialog")).toBeHidden();
+}
+
+async function showMapOnly(page: Page) {
+  await page.getByRole("button", { name: isPhone(page) ? "Map" : "Hide list", exact: true }).click();
+}
+
+async function pickFilter(page: Page, icon: string, option: string) {
+  await page.locator(`button:has(svg.lucide-${icon})`).first().click();
+  await page.getByRole("dialog").getByText(option, { exact: true }).click();
+  await page.keyboard.press("Escape");
+}
+
+test("welcomes a first-time visitor", async ({ page }) => {
+  await page.addInitScript(() => localStorage.removeItem("backstagemap_welcomed"));
+  await page.goto("/");
+  await page.getByRole("button", { name: "Got it" }).click();
+  await expect(page.getByRole("dialog")).toBeHidden();
+  await expect(list(page)).toBeVisible();
+});
+
+test("opens on tonight's shows and leaves out hidden, disputed and past ones", async ({ page }) => {
+  await openSite(page);
+  await expect(list(page).getByRole("heading")).toHaveText("4 shows tonight");
+  await expect(list(page).getByRole("listitem")).toContainText([
+    "Sample Open Mic",
+    "Sample Headliner",
+    "Sample Quartet",
+    "Sample Late Set",
+  ]);
+});
+
+test("date chips change the list", async ({ page }) => {
+  await openSite(page);
+  await page.getByRole("button", { name: "Tomorrow", exact: true }).click();
+  await expect(list(page).getByText("Tomorrow Session")).toBeVisible();
+  await expect(list(page).getByText("Sample Quartet")).toHaveCount(0);
+  await page.getByRole("button", { name: "Any date", exact: true }).click();
+  await expect(list(page).getByRole("heading")).toHaveText("18 upcoming shows");
+});
+
+const filterCases = [
+  { icon: "map-pin", option: "Bushwick", shows: ["Sample Headliner"] },
+  { icon: "clock", option: "Late Night (11pm+)", shows: ["Sample Late Set"] },
+  { icon: "music", option: "Open mic / jam", shows: ["Sample Open Mic"] },
+  { icon: "dollar-sign", option: "Free", shows: ["Sample Open Mic", "Sample Quartet"] },
+];
+for (const { icon, option, shows } of filterCases) {
+  test(`filters by ${option}`, async ({ page }) => {
+    await openSite(page);
+    await pickFilter(page, icon, option);
+    await expect(list(page).getByRole("listitem")).toHaveCount(shows.length);
+    await expect(list(page).getByRole("listitem")).toContainText(shows);
+  });
+}
+
+test("a map pin opens its venue, then a show", async ({ page }) => {
+  await openSite(page);
+  await showMapOnly(page);
+  await expect(page.locator(".maplibregl-marker")).toHaveCount(3);
+  await page.getByTitle("Test Cellar").click();
+  await expect(page).toHaveURL(new RegExp(`/venue/${CELLAR}/test-cellar`));
+  await expect(visible(page, "2 upcoming events")).toBeVisible();
+  await visible(page, "Sample Late Set").first().click();
+  await expect(visible(page, "Cover · $10")).toBeVisible();
+});
+
+test("saves a show, keeps it after a reload, and removes it", async ({ page }) => {
+  await openSite(page);
+  await list(page).getByText("Sample Quartet").click();
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Saved", exact: true })).toBeVisible();
+
+  await openSite(page);
+  await page.locator("button:has(svg.lucide-bookmark)").first().click();
+  const saved = page.getByRole("heading", { name: "Saved Events" }).filter({ visible: true }).locator("../..");
+  await expect(saved.getByText("Sample Quartet")).toBeVisible();
+  await saved.locator("button:has(svg.lucide-bookmark)").click();
+  await expect(saved.getByText("No saved events yet.")).toBeVisible();
+});
+
+test("a shared link opens its show", async ({ page }) => {
+  await openSite(page, `/event/${QUARTET}/sample-quartet`);
+  await expect(visible(page, "A made-up jazz set.")).toBeVisible();
+});
+
+test("a link to a hidden show goes back to the map", async ({ page }) => {
+  await openSite(page, `/event/${HIDDEN}/hidden-comedy-hour`);
+  await expect(page).toHaveURL("/");
+  await expect(page.getByText("Event not found", { exact: true })).toBeVisible();
+});
+
+test("shows music links for a confirmed performer", async ({ page }) => {
+  await openSite(page);
+  await list(page).getByText("Sample Headliner").click();
+  await expect(page.getByRole("link", { name: /Spotify/ }).filter({ visible: true })).toHaveAttribute(
+    "href",
+    "https://open.spotify.com/artist/sample",
+  );
+});
+
+test("sends feedback", async ({ page }) => {
+  await openSite(page);
+  await page.locator("button:has(svg.lucide-message-square)").click();
+  await page.getByPlaceholder("Name").fill("Test Visitor");
+  await page.getByPlaceholder("Email").fill("visitor@example.com");
+  await page.getByPlaceholder("Your thoughts…").fill("Sent by the browser tests.");
+  await page.getByRole("button", { name: "Send feedback" }).click();
+  await expect(page.getByText("Your feedback has been received.", { exact: true })).toBeVisible();
+});

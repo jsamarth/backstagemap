@@ -17,6 +17,7 @@ import {
   pageToText,
   resolveSubUrls,
   subUrlsSystemPrompt,
+  viewcyTimesToNewYork,
   type ExtractedEvent,
 } from "./scrapeRules.js";
 
@@ -85,7 +86,7 @@ async function renderPage(supabase: SupabaseClient, url: string): Promise<string
   );
   const data = (await res.json().catch(() => ({}))) as { success?: boolean; error?: string; data?: { markdown?: string } };
   const markdown = data.data?.markdown ?? "";
-  if (res.ok && data.success && markdown.trim()) return markdown;
+  if (res.ok && data.success && markdown.trim()) return viewcyTimesToNewYork(markdown);
   throw new Error(`Firecrawl ${res.status}: ${data.error ?? "no content"}`);
 }
 
