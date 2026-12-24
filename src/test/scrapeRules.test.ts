@@ -11,6 +11,7 @@ import {
   nycToday,
   pageToText,
   resolveSubUrls,
+  viewcyTimesToNewYork,
 } from "../../api/_lib/scrapeRules";
 
 const music = {
@@ -127,6 +128,35 @@ describe("extractJsonLdEvents", () => {
   it("puts structured data ahead of page text", () => {
     const html = `<script type="application/ld+json">{"@type":"Event","name":"DJ Night","startDate":"2026-12-23"}</script><p>Hello</p>`;
     expect(pageToText(html, "https://example.com").startsWith("Structured event data")).toBe(true);
+  });
+});
+
+describe("viewcyTimesToNewYork", () => {
+  const page = (...times: string[]) =>
+    times.map((t) => `[**A Band**](https://www.viewcy.com/event/a_band)\n\n${t}`).join("\n\n");
+
+  it("moves UTC times to New York, onto the previous day when needed", () => {
+    // Barbès on Dec 23, Dec 26 and New Year's Eve 2026, as Firecrawl read them.
+    const out = viewcyTimesToNewYork(
+      page("Thu, Dec 24 2026 3:00AM - 4:55AM", "Sat, Dec 26 2026 11:00PM - 0:30AM", "Fri, Jan 01 2027 1:00AM - 7:00AM"),
+    );
+    expect(out).toContain("Wed, Dec 23, 2026 10:00 PM - 11:55 PM");
+    expect(out).toContain("Sat, Dec 26, 2026 6:00 PM - 7:30 PM");
+    expect(out).toContain("Thu, Dec 31, 2026 8:00 PM - 2:00 AM");
+  });
+
+  it("follows daylight saving time", () => {
+    expect(viewcyTimesToNewYork(page("Thu, Jul 08 2027 2:00AM"))).toContain("Wed, Jul 7, 2027 10:00 PM");
+  });
+
+  it("leaves times alone when they are already in New York time", () => {
+    const text = page("Wed, Dec 23 2026 7:00PM - 9:30PM", "Wed, Dec 23 2026 10:00PM - 11:55PM");
+    expect(viewcyTimesToNewYork(text)).toBe(text);
+  });
+
+  it("leaves other calendars alone", () => {
+    const text = "Late Set\nThu, Dec 24 2026 1:00AM - 3:00AM";
+    expect(viewcyTimesToNewYork(text)).toBe(text);
   });
 });
 
