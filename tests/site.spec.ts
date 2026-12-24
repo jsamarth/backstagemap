@@ -110,7 +110,7 @@ for (const { icon, option, shows } of filterCases) {
 test("a map pin opens its venue, then a show", async ({ page }) => {
   await openSite(page);
   await showMapOnly(page);
-  await expect(page.locator(".maplibregl-marker")).toHaveCount(3);
+  await expect(page.locator(".maplibregl-marker")).toHaveCount(4);
   await page.getByTitle("Test Cellar").click();
   await expect(page).toHaveURL(new RegExp(`/venue/${CELLAR}/test-cellar`));
   await expect(visible(page, "2 upcoming events")).toBeVisible();
