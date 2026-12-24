@@ -435,9 +435,15 @@ export async function pruneEvents(supabase: SupabaseClient, now: Date) {
   return { stale };
 }
 
-export type BatchOptions = { limit: number; concurrency: number; budgetMs: number };
+export type BatchOptions = {
+  limit: number;
+  concurrency: number;
+  budgetMs: number;
+  /** Scrape only this venue, even if it was scraped recently. */
+  venueId?: string;
+};
 
-export async function runScrapeBatch({ limit, concurrency, budgetMs }: BatchOptions) {
+export async function runScrapeBatch({ limit, concurrency, budgetMs, venueId }: BatchOptions) {
   const began = Date.now();
   const now = new Date();
   const today = nycToday(now);
@@ -447,14 +453,16 @@ export async function runScrapeBatch({ limit, concurrency, budgetMs }: BatchOpti
   const pruned = await pruneEvents(supabase, now);
 
   // Everything that is due, sorted here because the database can't tell music venues from bars.
-  const due = await supabase
+  let query = supabase
     .from("venues")
     .select("id, name, website_url, scrape_status, scrape_fail_count, last_scraped_at, extracted_at")
-    .or(dueVenuesFilter(now))
     .not("website_url", "is", null)
     .not("website_url", "ilike", "%facebook.com%")
     .not("website_url", "ilike", "%instagram.com%")
     .order("last_scraped_at", { ascending: true, nullsFirst: true });
+  // A named venue is scraped now, whether or not its turn has come.
+  query = venueId ? query.eq("id", venueId) : query.or(dueVenuesFilter(now));
+  const due = await query;
   if (due.error) throw new Error(`Venue query failed: ${due.error.message}`);
   const venues = prioritizeVenues((due.data ?? []) as DueVenue[]).slice(0, limit);
 
