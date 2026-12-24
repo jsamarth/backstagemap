@@ -11,7 +11,7 @@ const DEFAULT_LIMIT = 6;
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   // Preview deployments sit behind Vercel's login, so two manual checks are allowed there
-  // without the cron secret: ?dryRun=1 scrapes one venue and writes nothing, and
+  // without the cron secret: ?dryRun=1 scrapes one venue and saves no shows, and
   // ?runBatch=1 runs a real (small) batch, exactly as the cron would.
   if (process.env.VERCEL_ENV === "preview" && req.query.runBatch === "1") {
     const n = Math.min(Math.max(Number(req.query.limit) || 2, 1), 6);
@@ -39,7 +39,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   const run = async () => {
     const summary = await runScrapeBatch({ limit, concurrency: 3, budgetMs: 200_000 });
     console.log(
-      `[cron/scrape] via=${caller} picked=${summary.picked} processed=${summary.processed} events=${summary.events} errors=${summary.errors} pruned=${JSON.stringify(summary.pruned)} seconds=${summary.seconds}`,
+      `[cron/scrape] via=${caller} picked=${summary.picked} processed=${summary.processed} events=${summary.events} errors=${summary.errors} deferred=${summary.deferred} pruned=${JSON.stringify(summary.pruned)} seconds=${summary.seconds}`,
     );
     return summary;
   };
