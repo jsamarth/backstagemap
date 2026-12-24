@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import type { EventWithVenue, FilterState } from "@/types";
 import { nycToday } from "@/lib/dates";
+import { fetchAllPages } from "@/lib/fetchAllPages";
 
 export function useEvents(filters: FilterState) {
   return useQuery({
@@ -12,7 +13,8 @@ export function useEvents(filters: FilterState) {
         .select("*, venues(*)")
         .gte("date", nycToday())
         .order("date", { ascending: true })
-        .order("time_start", { ascending: true, nullsFirst: false });
+        .order("time_start", { ascending: true, nullsFirst: false })
+        .order("id");
 
       if (filters.date && filters.dateEnd) {
         query = query.gte("date", filters.date).lte("date", filters.dateEnd);
@@ -31,12 +33,11 @@ export function useEvents(filters: FilterState) {
         query = query.in("price_type", filters.priceTypes);
       }
 
-      const { data, error } = await query;
-      if (error) throw error;
+      const data = await fetchAllPages((from, to) => query.range(from, to));
 
       // Shows the performer job found aren't music (e.g. a comedian's tour). Before the
       // performers migration the column doesn't exist, so nothing is hidden.
-      let results = ((data as EventWithVenue[]) || []).filter((e) => !e.hidden_reason);
+      let results = (data as EventWithVenue[]).filter((e) => !e.hidden_reason);
 
       // Client-side neighborhood filter
       if (filters.neighborhoods.length > 0) {
