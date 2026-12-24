@@ -1,0 +1,37 @@
+import { describe, expect, it } from "vitest";
+import { isMusicVenue, prioritizeVenues } from "../../api/_lib/musicVenues";
+
+const venue = (name: string, last_scraped_at: string | null, extracted_at: string | null = null) => ({
+  name,
+  last_scraped_at,
+  extracted_at,
+});
+
+describe("isMusicVenue", () => {
+  it("ignores case, accents and punctuation", () => {
+    expect(isMusicVenue("Baby’s All Right")).toBe(true);
+    expect(isMusicVenue("the mercury lounge")).toBe(true);
+    expect(isMusicVenue("Trans Pecos")).toBe(true);
+    expect(isMusicVenue("Death & Co East Village")).toBe(false);
+  });
+});
+
+describe("prioritizeVenues", () => {
+  it("puts music venues first, then readable venues, then the rest", () => {
+    const order = prioritizeVenues([
+      venue("Never Read Bar", null),
+      venue("Readable Bar", "2026-01-01T00:00:00Z", "2026-01-01T00:00:00Z"),
+      venue("Elsewhere", "2026-12-20T00:00:00Z"),
+    ]).map((v) => v.name);
+    expect(order).toEqual(["Elsewhere", "Readable Bar", "Never Read Bar"]);
+  });
+
+  it("takes the longest-waiting venue first within a group, never-scraped ones before all", () => {
+    const order = prioritizeVenues([
+      venue("Baby's All Right", "2026-11-09T00:00:00Z"),
+      venue("The Mercury Lounge", "2026-05-17T00:00:00+00:00"),
+      venue("Terminal 5", null),
+    ]).map((v) => v.name);
+    expect(order).toEqual(["Terminal 5", "The Mercury Lounge", "Baby's All Right"]);
+  });
+});

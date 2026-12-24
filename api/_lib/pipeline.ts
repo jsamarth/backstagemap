@@ -3,6 +3,7 @@
 
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import OpenAI from "openai";
+import { prioritizeVenues } from "./musicVenues.js";
 import {
   FAIL_THRESHOLD,
   STALE_EVENT_DAYS,
@@ -175,6 +176,7 @@ export type DueVenue = {
   scrape_status: string;
   scrape_fail_count: number | null;
   last_scraped_at: string | null;
+  extracted_at: string | null;
 };
 
 export type VenueResult = {
@@ -378,26 +380,17 @@ export async function runScrapeBatch({ limit, concurrency, budgetMs }: BatchOpti
 
   const pruned = await pruneEvents(supabase, now);
 
-  // Venues that have produced listings before go first, then everything else that is due.
-  const dueQuery = (provenOnly: boolean, max: number) => {
-    let q = supabase
-      .from("venues")
-      .select("id, name, website_url, scrape_status, scrape_fail_count, last_scraped_at")
-      .or(dueVenuesFilter(now))
-      .not("website_url", "is", null)
-      .not("website_url", "ilike", "%facebook.com%")
-      .not("website_url", "ilike", "%instagram.com%");
-    q = provenOnly ? q.not("extracted_at", "is", null) : q.is("extracted_at", null);
-    return q.order("last_scraped_at", { ascending: true, nullsFirst: true }).limit(max);
-  };
-  const proven = await dueQuery(true, limit);
-  if (proven.error) throw new Error(`Venue query failed: ${proven.error.message}`);
-  const venues = (proven.data ?? []) as DueVenue[];
-  if (venues.length < limit) {
-    const rest = await dueQuery(false, limit - venues.length);
-    if (rest.error) throw new Error(`Venue query failed: ${rest.error.message}`);
-    venues.push(...((rest.data ?? []) as DueVenue[]));
-  }
+  // Everything that is due, sorted here because the database can't tell music venues from bars.
+  const due = await supabase
+    .from("venues")
+    .select("id, name, website_url, scrape_status, scrape_fail_count, last_scraped_at, extracted_at")
+    .or(dueVenuesFilter(now))
+    .not("website_url", "is", null)
+    .not("website_url", "ilike", "%facebook.com%")
+    .not("website_url", "ilike", "%instagram.com%")
+    .order("last_scraped_at", { ascending: true, nullsFirst: true });
+  if (due.error) throw new Error(`Venue query failed: ${due.error.message}`);
+  const venues = prioritizeVenues((due.data ?? []) as DueVenue[]).slice(0, limit);
 
   // Claim the batch first so an overlapping run picks different venues.
   if (venues.length > 0) {
