@@ -40,6 +40,13 @@ describe("Firecrawl allowance", () => {
     expect(db.used).toBe(30);
   });
 
+  it("keeps two thirds of the allowance for venues likely to have shows", async () => {
+    const { client } = fakeDb(10);
+    expect(await reserveFirecrawlCall(client, false)).toBe(false);
+    expect(await reserveFirecrawlCall(client, true)).toBe(true);
+    expect(await reserveFirecrawlCall(fakeDb(9).client, false)).toBe(true);
+  });
+
   it("doesn't spend when the count can't be read", async () => {
     expect(await reserveFirecrawlCall(fakeDb(0, new Error("down")).client)).toBe(false);
   });
