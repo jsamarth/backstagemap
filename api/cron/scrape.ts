@@ -9,21 +9,28 @@ export const config = { maxDuration: 300 };
 
 const DEFAULT_LIMIT = 6;
 
+const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+
 export default async function handler(req: VercelRequest, res: VercelResponse) {
+  // ?venueId=... scrapes that one venue now, without waiting for its turn.
+  const { venueId } = req.query;
+  if (venueId !== undefined && (typeof venueId !== "string" || !UUID.test(venueId))) {
+    return res.status(400).json({ error: "venueId must be a venue's id" });
+  }
+
   // Preview deployments sit behind Vercel's login, so two manual checks are allowed there
   // without the cron secret: ?dryRun=1 scrapes one venue and saves no shows, and
   // ?runBatch=1 runs a real (small) batch, exactly as the cron would.
   if (process.env.VERCEL_ENV === "preview" && req.query.runBatch === "1") {
     const n = Math.min(Math.max(Number(req.query.limit) || 2, 1), 6);
     try {
-      return res.status(200).json(await runScrapeBatch({ limit: n, concurrency: 3, budgetMs: 200_000 }));
+      return res.status(200).json(await runScrapeBatch({ limit: n, concurrency: 3, budgetMs: 200_000, venueId }));
     } catch (err) {
       return res.status(500).json({ error: (err as Error).message });
     }
   }
   if (process.env.VERCEL_ENV === "preview" && req.query.dryRun === "1") {
     try {
-      const venueId = typeof req.query.venueId === "string" ? req.query.venueId : undefined;
       return res.status(200).json(await previewVenue(venueId));
     } catch (err) {
       return res.status(500).json({ error: (err as Error).message });
@@ -37,7 +44,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   const limit = Number.isFinite(requested) && requested > 0 ? Math.min(requested, 12) : DEFAULT_LIMIT;
 
   const run = async () => {
-    const summary = await runScrapeBatch({ limit, concurrency: 3, budgetMs: 200_000 });
+    const summary = await runScrapeBatch({ limit, concurrency: 3, budgetMs: 200_000, venueId });
     console.log(
       `[cron/scrape] via=${caller} picked=${summary.picked} processed=${summary.processed} events=${summary.events} errors=${summary.errors} deferred=${summary.deferred} pruned=${JSON.stringify(summary.pruned)} seconds=${summary.seconds}`,
     );

@@ -14,6 +14,9 @@ on:
       batches:
         description: "Scrape batches to start (6 venues each)"
         default: "12"
+      venue_id:
+        description: "Scrape only this venue, now (its id from the venue page's address)"
+        default: ""
 
 permissions:
   id-token: write
@@ -27,6 +30,7 @@ env:
   # Lower this to spend fewer OpenAI and Firecrawl credits. Each batch scrapes up to 6 venues.
   SCRAPE_BATCHES: ${{ inputs.batches || '12' }}
   SECONDS_BETWEEN_BATCHES: "120"
+  VENUE_ID: ${{ inputs.venue_id }}
 
 jobs:
   start:
@@ -44,6 +48,11 @@ jobs:
             echo "$1 -> HTTP $status: $(cat out.json)"
             [ "$status" = "202" ]
           }
+
+          if [ -n "$VENUE_ID" ]; then
+            start_job "/api/cron/scrape?venueId=$VENUE_ID"
+            exit $?
+          fi
 
           failed=0
           start_job /api/cron/performers || failed=1
