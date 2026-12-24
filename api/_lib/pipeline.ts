@@ -10,6 +10,7 @@ import {
   STALE_EVENT_DAYS,
   cleanEvents,
   compactViewcy,
+  deferredScrapedAt,
   dueVenuesFilter,
   extractEventsTool,
   homepageSystemPrompt,
@@ -485,9 +486,16 @@ export async function runScrapeBatch({ limit, concurrency, budgetMs, venueId }: 
       } catch (err) {
         const message = (err as Error).message;
         // Out of Firecrawl allowance isn't a failure: the venue keeps its shows and status,
-        // and comes up again after its usual wait.
+        // and comes up again in a day.
         const deferred = err instanceof FirecrawlBudgetError;
-        if (!deferred) await recordFailure(supabase, venue, message);
+        if (deferred) {
+          await supabase
+            .from("venues")
+            .update({ last_scraped_at: deferredScrapedAt(venue.scrape_status, now) })
+            .eq("id", venue.id);
+        } else {
+          await recordFailure(supabase, venue, message);
+        }
         const status = deferred ? "deferred" : "error";
         results.push({ venueId: venue.id, name: venue.name, status, events: 0, removed: 0, error: message });
       }

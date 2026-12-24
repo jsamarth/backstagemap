@@ -59,6 +59,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     console.log(
       `[cron/scrape] via=${caller} picked=${summary.picked} processed=${summary.processed} events=${summary.events} errors=${summary.errors} deferred=${summary.deferred} pruned=${JSON.stringify(summary.pruned)} seconds=${summary.seconds}`,
     );
+    // Which venues came back empty or failed, so a lost venue shows up in the logs.
+    console.log(`[cron/scrape] venues ${summary.results.map((r) => `${r.name}: ${r.status} ${r.events}`).join("; ")}`);
     return summary;
   };
 

@@ -2,7 +2,7 @@
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { isMusicVenue } from "./musicVenues.js";
-import { addDays, nycToday } from "./scrapeRules.js";
+import { addDays, nycToday, waitDays } from "./scrapeRules.js";
 
 const PAGE = 1000; // Supabase's default max rows per request
 
@@ -33,10 +33,15 @@ type VenueRow = {
   sub_urls: string[] | null;
 };
 
+const isDue = (v: VenueRow, now: Date) =>
+  v.website_url !== null &&
+  !/(facebook|instagram)\.com/i.test(v.website_url) &&
+  (!v.last_scraped_at || Date.parse(v.last_scraped_at) < now.getTime() - waitDays(v.scrape_status) * 86_400_000);
+
 /** Venues with at least one show per week, and what the scraper last made of each venue. */
 export async function coverageReport(supabase: SupabaseClient, now: Date = new Date()) {
   const today = nycToday(now);
-  const [venues, events] = await Promise.all([
+  const [venues, events, firecrawl] = await Promise.all([
     fetchAll<VenueRow>((from, to) =>
       supabase
         .from("venues")
@@ -47,6 +52,11 @@ export async function coverageReport(supabase: SupabaseClient, now: Date = new D
         .range(from, to),
     ),
     fetchAll<EventRow>((from, to) => supabase.from("events").select("venue_id, date").order("id").range(from, to)),
+    supabase
+      .from("scrape_logs")
+      .select("id", { count: "exact", head: true })
+      .eq("workflow", "firecrawl")
+      .gte("created_at", new Date(now.getTime() - 86_400_000).toISOString()),
   ]);
 
   const upcoming = new Map<string, number>();
@@ -70,6 +80,9 @@ export async function coverageReport(supabase: SupabaseClient, now: Date = new D
     today,
     venues: venues.length,
     statuses,
+    firecrawlCallsLast24h: firecrawl.count,
+    due: venues.filter((v) => isDue(v, now)).length,
+    dueMusicVenues: venues.filter((v) => isMusicVenue(v.name) && isDue(v, now)).length,
     venuesWithUpcomingShows: upcoming.size,
     venuesWithPastShows: past.size,
     venuesPerWeek: Object.fromEntries([...weeks].sort(([a], [b]) => (a < b ? -1 : 1)).map(([w, ids]) => [w, ids.size])),
