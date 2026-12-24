@@ -1,0 +1,94 @@
+import { randomUUID } from "node:crypto";
+import { expect, test } from "@playwright/test";
+import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import { localSupabase } from "./localSupabase";
+
+// What someone can do with only the public key that ships in the site's JavaScript.
+// A blocked update or delete returns no error, just zero rows, so each test checks the stored data.
+
+const { url, anonKey, serviceRoleKey } = localSupabase();
+const options = { auth: { persistSession: false, autoRefreshToken: false } };
+const admin = createClient(url, serviceRoleKey, options);
+
+const CELLAR = "00000000-0000-4000-8000-0000000000a1";
+const QUARTET = "00000000-0000-4000-8000-0000000000e1";
+
+async function signedInClient(): Promise<{ client: SupabaseClient; userId: string }> {
+  const client = createClient(url, anonKey, options);
+  const email = `test-${randomUUID()}@example.com`;
+  const password = randomUUID();
+  const { data, error } = await admin.auth.admin.createUser({ email, password, email_confirm: true });
+  if (error) throw error;
+  const signIn = await client.auth.signInWithPassword({ email, password });
+  if (signIn.error) throw signIn.error;
+  return { client, userId: data.user.id };
+}
+
+const visitors = {
+  "a stranger": async () => createClient(url, anonKey, options),
+  "a signed-in visitor": async () => (await signedInClient()).client,
+};
+
+const PROTECTED: Record<string, { key: string; change: Record<string, unknown>; add: Record<string, unknown> }> = {
+  venues: {
+    key: "id",
+    change: { name: "Changed" },
+    add: { name: "Added", address: "x", venue_type: "bar", latitude: 40.7, longitude: -73.9 },
+  },
+  events: {
+    key: "id",
+    change: { event_name: "Changed" },
+    add: { venue_id: CELLAR, event_name: "Added", date: "2030-01-01", event_type: "dj" },
+  },
+  performers: { key: "id", change: { name: "Changed" }, add: { name: "Added", name_key: "added" } },
+  event_performers: {
+    key: "event_id",
+    change: { position: 9 },
+    add: { event_id: QUARTET, performer_id: "00000000-0000-4000-8000-0000000000f1" },
+  },
+  event_analytics: { key: "event_id", change: { downvotes: 999 }, add: { event_id: QUARTET, downvotes: 999 } },
+};
+
+for (const [who, connect] of Object.entries(visitors)) {
+  for (const [table, { key, change, add }] of Object.entries(PROTECTED)) {
+    test(`${who} can read but not change ${table}`, async () => {
+      const client = await connect();
+      const { data: row } = await admin.from(table).select("*").order(key).limit(1).single();
+      expect(row, "the sample data has a row to attack").toBeTruthy();
+
+      const read = await client.from(table).select("*").eq(key, row[key]);
+      expect(read.data?.length).toBeGreaterThan(0);
+
+      const inserted = await client.from(table).insert(add);
+      expect(inserted.error?.code, "insert is refused").toBe("42501");
+
+      await client.from(table).update(change).eq(key, row[key]);
+      await client.from(table).delete().eq(key, row[key]);
+      const { data: after } = await admin.from(table).select("*").eq(key, row[key]).order(key).limit(1).single();
+      expect(after).toEqual(row);
+    });
+  }
+
+  test(`${who} can't read feedback or scrape logs`, async () => {
+    const client = await connect();
+    await admin.from("feedback").insert({ name: "Private", email: "private@example.com", thoughts: "x" });
+    await admin.from("scrape_logs").insert({ workflow: "test", status: "success" });
+    for (const table of ["feedback", "scrape_logs"]) {
+      const { data } = await client.from(table).select("*");
+      expect(data ?? [], table).toEqual([]);
+    }
+  });
+}
+
+test("bookmarks in the database are private to their owner", async () => {
+  const [owner, other] = await Promise.all([signedInClient(), signedInClient()]);
+  const saved = await owner.client.from("bookmarks").insert({ user_id: owner.userId, event_id: QUARTET });
+  expect(saved.error).toBeNull();
+
+  expect((await other.client.from("bookmarks").select("*").eq("user_id", owner.userId)).data).toEqual([]);
+  await other.client.from("bookmarks").delete().eq("user_id", owner.userId);
+  expect((await owner.client.from("bookmarks").select("*")).data).toHaveLength(1);
+
+  const forged = await other.client.from("bookmarks").insert({ user_id: owner.userId, event_id: QUARTET });
+  expect(forged.error?.code).toBe("42501");
+});

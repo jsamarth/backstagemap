@@ -34,4 +34,9 @@ export default tseslint.config(
     files: ["api/**/*.ts"],
     rules: { "no-relative-import-paths/no-relative-import-paths": "off" },
   },
+  {
+    // Playwright tests: outside src, and fixtures call a function named "use" that isn't a React hook.
+    files: ["tests/**/*.ts", "playwright.config.ts"],
+    rules: { "no-relative-import-paths/no-relative-import-paths": "off", "react-hooks/rules-of-hooks": "off" },
+  },
 );

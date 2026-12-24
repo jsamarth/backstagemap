@@ -11,6 +11,8 @@
     "preview": "vite preview",
     "test": "vitest run",
     "test:watch": "vitest",
+    "test:db": "bunx supabase@3.8.0 start -x studio,imgproxy,edge-runtime,logflare,vector,realtime,supavisor",
+    "test:e2e": "playwright test",
     "scrape:discovery": "bun run scripts/venue-discovery.ts",
     "scrape:html": "bun run scripts/html-scrape.ts",
     "scrape:parse": "bun run scripts/ai-parse.ts",
