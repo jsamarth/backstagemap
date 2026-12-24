@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   addDays,
   cleanEvents,
+  deferredScrapedAt,
   dueVenuesFilter,
   extractJsonLdEvents,
   homepageSystemPrompt,
@@ -187,6 +188,15 @@ describe("compactViewcy", () => {
   });
 });
 
+describe("deferredScrapedAt", () => {
+  it("makes a skipped venue due again in one day, whatever its status", () => {
+    const now = new Date("2026-12-24T21:00:00Z");
+    expect(deferredScrapedAt("extracted", now)).toBe("2026-12-23T21:00:00.000Z");
+    expect(deferredScrapedAt("no_events", now)).toBe("2026-12-18T21:00:00.000Z");
+    expect(deferredScrapedAt("failed", now)).toBe("2026-11-25T21:00:00.000Z");
+  });
+});
+
 describe("resolveSubUrls", () => {
   it("resolves, dedupes, skips the page itself and caps the count", () => {
     const urls = resolveSubUrls(
@@ -194,6 +204,14 @@ describe("resolveSubUrls", () => {
       "https://example.com/",
     );
     expect(urls).toEqual(["https://example.com/events", "https://example.com/shows", "https://example.com/calendar"]);
+  });
+
+  it("drops pages that never list shows and puts calendar pages first", () => {
+    const urls = resolveSubUrls(
+      ["/food-menu", "https://resy.com/cities/new-york-ny/venues/x", "/upstairs", "/faq", "/live-music/", "/private-events"],
+      "https://example.com/",
+    );
+    expect(urls).toEqual(["https://example.com/live-music/", "https://example.com/upstairs"]);
   });
 });
 

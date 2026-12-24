@@ -31,6 +31,17 @@ export const STALE_EVENT_DAYS = 21;
 /** Consecutive failures before a venue is marked failed. */
 export const FAIL_THRESHOLD = 5;
 
+export const waitDays = (status: string) =>
+  status === "no_events" ? REFRESH_DAYS.noEvents : status === "failed" ? REFRESH_DAYS.failed : REFRESH_DAYS.active;
+
+/**
+ * The last_scraped_at to store for a venue skipped because Firecrawl's daily allowance was spent.
+ * It makes the venue due again in one day instead of after its usual wait of up to 30.
+ */
+export function deferredScrapedAt(status: string, now: Date): string {
+  return new Date(now.getTime() - (waitDays(status) - 1) * 86_400_000).toISOString();
+}
+
 /**
  * PostgREST `or` filter selecting venues that are due for a scrape:
  * active venues after 2 days, venues with no events after 7, failed venues after 30.
@@ -239,6 +250,12 @@ function normalizeUrl(u: string): string {
 }
 
 /** Resolves model-suggested calendar links to absolute, unique URLs, excluding the page itself. */
+// Pages the model sometimes picks that never list shows. Reading them can cost a Firecrawl call.
+const NOT_CALENDAR_HOST = /(^|\.)(resy|opentable|instagram|facebook|substack|grubbio)\.com$/;
+const NOT_CALENDAR_PATH =
+  /\/(food-?menu|menu|store|shop|cart|faqs?|private-events?(-\d+)?|private-parties|contact(-\d+)?|gallery|about(-us)?|newsletter|venue-info|visit)\/?$/i;
+const CALENDAR_PATH = /calendar|event|show|schedule|program|music|concert|line-?up|whats-on|ticket/i;
+
 export function resolveSubUrls(rawUrls: string[], sourceUrl: string, max = 3): string[] {
   const sourceNorm = normalizeUrl(sourceUrl);
   const seen = new Set<string>();
@@ -249,10 +266,13 @@ export function resolveSubUrls(rawUrls: string[], sourceUrl: string, max = 3): s
     const norm = normalizeUrl(url);
     if (norm === sourceNorm || seen.has(norm)) continue;
     seen.add(norm);
+    const { hostname, pathname } = new URL(url);
+    if (NOT_CALENDAR_HOST.test(hostname) || NOT_CALENDAR_PATH.test(pathname)) continue;
     out.push(url);
-    if (out.length >= max) break;
   }
-  return out;
+  // Pages that look like a calendar go first, because a second look only reads the first one.
+  const rank = (u: string) => (CALENDAR_PATH.test(new URL(u).pathname) ? 0 : 1);
+  return out.sort((a, b) => rank(a) - rank(b)).slice(0, max);
 }
 
 // ── Prompts and tools ──────────────────────────────────────────────────────────
