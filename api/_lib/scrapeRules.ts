@@ -201,6 +201,27 @@ export function viewcyTimesToNewYork(text: string): string {
   });
 }
 
+const VIEWCY_SHOW =
+  /\[\*\*(.+?)\*\*\]\(https:\/\/www\.viewcy\.com\/event\/[^)]*\)\s*([\s\S]*?)\s*\b((?:Sun|Mon|Tue|Wed|Thu|Fri|Sat),\s+[A-Z][a-z]{2}\s+\d{1,2},?\s+\d{4}\s+\d{1,2}:\d{2}\s?(?:AM|PM)(?:\s*-\s*\d{1,2}:\d{2}\s?(?:AM|PM))?)/g;
+const VIEWCY_MAX_SHOWS = 50;
+
+/**
+ * Rewrites a Viewcy calendar as one short entry per show, date first. The widget prints each
+ * date below a long description, right above the next show's title, and the model sometimes
+ * gave a show its neighbour's date. Dropping the image links also fits more shows in.
+ */
+export function compactViewcy(text: string): string {
+  const shows = [...text.matchAll(VIEWCY_SHOW)].slice(0, VIEWCY_MAX_SHOWS);
+  if (shows.length === 0) return text;
+  // Door times and prices tend to come last in a description, so keep both ends.
+  const shorten = (s: string) => (s.length > 500 ? `${s.slice(0, 300)} … ${s.slice(-200)}` : s);
+  const intro = text.slice(0, shows[0].index).replace(/!\[[^\]]*\]\([^)]*\)/g, "");
+  const entries = shows.map(
+    ([, title, about, when]) => `Date: ${when}\nShow: ${title}\nAbout: ${shorten(about.replace(/\s+/g, " "))}`,
+  );
+  return `${intro.trim()}\n\nUpcoming shows, each with its own date:\n\n${entries.join("\n\n")}`;
+}
+
 // ── Sub-page URLs ──────────────────────────────────────────────────────────────
 
 function normalizeUrl(u: string): string {

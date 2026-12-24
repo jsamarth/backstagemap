@@ -11,6 +11,7 @@ import {
   nycToday,
   pageToText,
   resolveSubUrls,
+  compactViewcy,
   viewcyTimesToNewYork,
 } from "../../api/_lib/scrapeRules";
 
@@ -157,6 +158,30 @@ describe("viewcyTimesToNewYork", () => {
   it("leaves other calendars alone", () => {
     const text = "Late Set\nThu, Dec 24 2026 1:00AM - 3:00AM";
     expect(viewcyTimesToNewYork(text)).toBe(text);
+  });
+});
+
+describe("compactViewcy", () => {
+  const show = (title: string, about: string, when: string) =>
+    `[![](https://www.viewcy.com/image.jpg)](https://www.viewcy.com/event/x)\n\n[**${title}**](https://www.viewcy.com/event/x)\n\n${about}\n\n${when}\n\n[Tickets](https://www.viewcy.com/event/x)\n\n`;
+
+  it("puts each show's own date right above its name", () => {
+    const out = compactViewcy(
+      `Suggested donation $20\n\n${show("Duo", "Irish music.", "Mon, Dec 28, 2026 7:00 PM - 8:30 PM")}${show("Collective", "Drums.", "Mon, Dec 28, 2026 9:00 PM - 11:55 PM")}`,
+    );
+    expect(out).toContain("Suggested donation $20");
+    expect(out).toContain("Date: Mon, Dec 28, 2026 7:00 PM - 8:30 PM\nShow: Duo\nAbout: Irish music.");
+    expect(out).toContain("Date: Mon, Dec 28, 2026 9:00 PM - 11:55 PM\nShow: Collective\nAbout: Drums.");
+    expect(out).not.toContain("image.jpg");
+  });
+
+  it("keeps the end of a long description, where times and prices are", () => {
+    const about = `${"Long story. ".repeat(100)}Live music 10pm to 2am. $25 at the door.`;
+    expect(compactViewcy(show("New Year's Eve", about, "Thu, Dec 31, 2026 8:00 PM - 2:00 AM"))).toContain("$25 at the door.");
+  });
+
+  it("leaves other pages alone", () => {
+    expect(compactViewcy("Late Set\nThu, Dec 24 2026 9:00PM")).toBe("Late Set\nThu, Dec 24 2026 9:00PM");
   });
 });
 
