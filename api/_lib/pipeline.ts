@@ -164,12 +164,12 @@ async function analyzeHomepage(openai: OpenAI, text: string, today: string) {
   return { events, urls };
 }
 
-async function analyzeCalendar(openai: OpenAI, text: string, today: string): Promise<unknown[]> {
+async function analyzeCalendar(openai: OpenAI, venueName: string, text: string, today: string): Promise<unknown[]> {
   const completion = await openai.chat.completions.create({
     model: MODEL,
     temperature: 0,
     messages: [
-      { role: "system", content: subUrlsSystemPrompt(today) },
+      { role: "system", content: subUrlsSystemPrompt(today, venueName) },
       { role: "user", content: text.slice(0, MAX_MODEL_CHARS) },
     ],
     tools: [extractEventsTool],
@@ -199,7 +199,7 @@ export async function rereadWithBrowser(
   if (!process.env.FIRECRAWL_API_KEY || !isMusicVenue(venue.name) || !readByFetch.has(source)) return null;
   try {
     const text = await renderPage(supabase, source);
-    return { events: cleanEvents(await analyzeCalendar(openai, text, today), today, text), source };
+    return { events: cleanEvents(await analyzeCalendar(openai, venue.name, text, today), today, text), source };
   } catch (err) {
     if (err instanceof FirecrawlBudgetError) throw err;
     console.warn(`[pipeline] second look failed for ${source}: ${(err as Error).message}`);
@@ -298,7 +298,7 @@ export async function processVenue(
     });
     if (parts.length > 0) {
       const calendarText = parts.join("\n\n---\n\n");
-      const raw = await analyzeCalendar(openai, calendarText, today);
+      const raw = await analyzeCalendar(openai, venue.name, calendarText, today);
       const homeKeys = new Set(homeEvents.map((e) => `${e.date}|${e.event_name}`));
       calendarEvents = cleanEvents(raw, today, calendarText).filter((e) => !homeKeys.has(`${e.date}|${e.event_name}`));
       await upsertEvents(supabase, venue.id, calendarEvents, calendarSource, new Date().toISOString());
@@ -373,7 +373,7 @@ export async function previewVenue(venueId?: string) {
       .filter(Boolean)
       .join("\n\n---\n\n");
     if (text) {
-      const raw = await analyzeCalendar(openai, text, today);
+      const raw = await analyzeCalendar(openai, venue.name, text, today);
       calendar = cleanEvents(raw, today, text);
       droppedAsUngrounded = cleanEvents(raw, today).length - calendar.length;
     }
