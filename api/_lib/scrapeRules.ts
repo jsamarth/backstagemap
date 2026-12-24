@@ -213,8 +213,10 @@ export function homepageSystemPrompt(today: string): string {
   return `Today is ${today} in New York City. Extract upcoming music events from this venue page AND identify links to its calendar, events or shows pages. Return empty arrays if none are found. Only include events on or after ${today}.${groundingRule}${yearRule}${musicOnlyRule}${classificationRules}`;
 }
 
-export function subUrlsSystemPrompt(today: string): string {
-  return `Today is ${today} in New York City. Extract all upcoming music events from these venue calendar pages. Return an empty array if none are found. Only include events on or after ${today}.${groundingRule}${yearRule}${musicOnlyRule}${classificationRules}`;
+export function subUrlsSystemPrompt(today: string, venueName: string): string {
+  const oneVenue = `
+CRITICAL: These pages are for the venue "${venueName}". Some calendars are shared by several venues and name the venue next to each show. On a shared calendar, only extract shows listed at "${venueName}" and leave out shows at any other venue. If the page names other venues and you can't tell which venue a show is at, leave it out.`;
+  return `Today is ${today} in New York City. Extract all upcoming music events at "${venueName}" from these venue calendar pages. Return an empty array if none are found. Only include events on or after ${today}.${oneVenue}${groundingRule}${yearRule}${musicOnlyRule}${classificationRules}`;
 }
 
 export const extractEventsTool = {
