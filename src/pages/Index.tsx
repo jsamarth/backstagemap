@@ -201,6 +201,8 @@ export default function Index() {
 
   return (
     <div className="h-[100dvh] w-screen overflow-hidden relative">
+      <h1 className="sr-only">Live music in New York City</h1>
+
       {/* Map fills entire viewport */}
       <MapView
         events={filteredEvents}

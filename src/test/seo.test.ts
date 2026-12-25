@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import {
   buildEventMeta,
   buildSitemap,
-  buildVenueMeta,
   nycOffset,
   renderHtml,
   type SeoEvent,
@@ -10,9 +9,9 @@ import {
 } from "../../api/_lib/seo";
 
 const template = `<!doctype html><html><head>
-<title>BackstageMap — Discover Live Music in NYC</title>
+<title>BackstageMap: live music in NYC, on a map</title>
 <meta name="description" content="Find hidden live music events across NYC neighborhoods." />
-<meta property="og:title" content="BackstageMap — Discover Live Music in NYC" />
+<meta property="og:title" content="BackstageMap: live music in NYC, on a map" />
 <meta property="og:description" content="Find hidden live music events across NYC neighborhoods." />
 </head><body class="dark"><div id="root"></div><script type="module" src="/assets/index.js"></script></body></html>`;
 
@@ -64,6 +63,13 @@ describe("buildEventMeta", () => {
   });
 });
 
+describe("neighborhood names", () => {
+  it("reads as words, not database keys", () => {
+    const meta = buildEventMeta({ ...event, venues: { ...venue, neighborhood: "greenwich_village" } });
+    expect(meta.description).toContain("Pete's Candy Store, Greenwich Village on");
+  });
+});
+
 describe("nycOffset", () => {
   it("follows daylight saving time", () => {
     expect(nycOffset("2026-12-05")).toBe("-05:00");
@@ -71,27 +77,11 @@ describe("nycOffset", () => {
   });
 });
 
-describe("buildVenueMeta", () => {
-  it("lists upcoming shows and counts them in the description", () => {
-    const meta = buildVenueMeta(venue, [event]);
-    expect(meta.title).toBe("Pete's Candy Store: upcoming live music in Williamsburg | BackstageMap");
-    expect(meta.description).toContain("1 upcoming show at Pete's Candy Store");
-    expect(meta.body).toContain("/event/7ef3baf9-7ad0-4f5e-a987-d93c55a31d75/open-mic-night");
-    expect((meta.jsonLd as Record<string, unknown>)["@type"]).toBe("MusicVenue");
-  });
-
-  it("handles a venue with no upcoming shows", () => {
-    const meta = buildVenueMeta(venue, []);
-    expect(meta.body).toContain("No upcoming shows");
-    expect((meta.jsonLd as Record<string, unknown>).event).toBeUndefined();
-  });
-});
-
 describe("renderHtml", () => {
   it("replaces head tags, adds canonical and JSON-LD, and fills #root", () => {
     const html = renderHtml(template, buildEventMeta(event));
     expect(html).toContain("<title>Open Mic &lt;Night&gt; at Pete&#39;s Candy Store");
-    expect(html).not.toContain("Discover Live Music in NYC</title>");
+    expect(html).not.toContain("on a map</title>");
     expect(html).toContain('<link rel="canonical" href="https://www.backstagemap.com/event/');
     expect(html).toContain('<script type="application/ld+json">');
     expect(html).toContain('<div id="root"><main><h1>Open Mic &lt;Night&gt;</h1>');

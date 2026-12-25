@@ -1,8 +1,10 @@
 // Pure helpers that turn venue and event rows into crawlable HTML.
 // Files under api/_lib are not deployed as functions (leading underscore).
 
+import { neighborhoodLabel } from "./topics.js";
+
 export const SITE_URL = "https://www.backstagemap.com";
-const SITE_NAME = "BackstageMap";
+export const SITE_NAME = "BackstageMap";
 export const OG_IMAGE = `${SITE_URL}/og-image.png`;
 
 export interface SeoVenue {
@@ -30,6 +32,7 @@ export interface SeoEvent {
   price_type: string;
   price_amount: number | null;
   source_url: string | null;
+  hidden_reason?: string | null;
   venues: SeoVenue | null;
 }
 
@@ -74,17 +77,12 @@ export function venueUrl(v: { id: string; name: string }): string {
   return `${SITE_URL}/venue/${v.id}/${slugify(v.name)}`;
 }
 
-/** Neighborhoods are stored lowercase ("williamsburg"); show "Williamsburg". */
-function titleCase(s: string): string {
-  return s.replace(/\b[a-z]/g, (c) => c.toUpperCase());
-}
-
-function truncate(s: string, max: number): string {
+export function truncate(s: string, max: number): string {
   const clean = s.replace(/\s+/g, " ").trim();
   return clean.length <= max ? clean : clean.slice(0, max - 1).trimEnd() + "…";
 }
 
-function formatDate(date: string): string {
+export function formatDate(date: string): string {
   // Parse as a calendar date, not a UTC instant, so the day never shifts.
   const [y, m, d] = date.split("-").map(Number);
   return new Date(Date.UTC(y, m - 1, d)).toLocaleDateString("en-US", {
@@ -96,7 +94,7 @@ function formatDate(date: string): string {
   });
 }
 
-function formatTime(t: string | null): string | null {
+export function formatTime(t: string | null): string | null {
   if (!t) return null;
   const [hStr, mStr] = t.split(":");
   const h = Number(hStr);
@@ -178,7 +176,7 @@ export function buildEventMeta(e: SeoEvent): PageMeta {
   const time = formatTime(e.time_start);
   const type = EVENT_TYPE_LABEL[e.event_type] ?? "Live music";
   const where = v ? ` at ${v.name}` : "";
-  const hood = v?.neighborhood ? `, ${titleCase(v.neighborhood)}` : "";
+  const hood = v?.neighborhood ? `, ${neighborhoodLabel(v.neighborhood)}` : "";
 
   const title = truncate(`${e.event_name}${where} · ${when} | ${SITE_NAME}`, 70);
   const description = truncate(
@@ -201,41 +199,17 @@ export function buildEventMeta(e: SeoEvent): PageMeta {
   return { title, description, canonical: eventUrl(e), jsonLd: eventLd(e), body };
 }
 
-export function buildVenueMeta(v: SeoVenue, upcoming: SeoEvent[]): PageMeta {
-  const hood = v.neighborhood ? ` in ${titleCase(v.neighborhood)}` : "";
-  const title = truncate(`${v.name}: upcoming live music${hood} | ${SITE_NAME}`, 70);
-  const description = truncate(
-    upcoming.length > 0
-      ? `${upcoming.length} upcoming show${upcoming.length === 1 ? "" : "s"} at ${v.name}${hood}, NYC. Live bands, DJ nights, open mics and jam sessions on ${SITE_NAME}.`
-      : `Live music at ${v.name}${hood}, NYC. See upcoming shows on ${SITE_NAME}.`,
-    160,
-  );
-
-  const list = upcoming
-    .slice(0, 30)
-    .map((e) => {
-      const time = formatTime(e.time_start);
-      return `<li><a href="${eventUrl(e)}">${escapeHtml(e.event_name)}</a> · ${escapeHtml(formatDate(e.date))}${time ? ` · ${escapeHtml(time)}` : ""}</li>`;
-    })
-    .join("");
-
-  const body =
-    `<main><h1>${escapeHtml(v.name)}</h1><p>${escapeHtml(v.address)}</p>` +
-    (list ? `<h2>Upcoming shows</h2><ul>${list}</ul>` : "<p>No upcoming shows listed right now.</p>") +
-    `<p><a href="${SITE_URL}/">More hidden live music in NYC</a></p></main>`;
-
-  const jsonLd = {
+export function buildVenueLd(v: SeoVenue, upcoming: SeoEvent[]): object {
+  return {
     "@context": "https://schema.org",
     ...placeLd(v),
     "@type": "MusicVenue",
     url: venueUrl(v),
     ...(upcoming.length > 0 ? { event: upcoming.slice(0, 30).map(eventLd) } : {}),
   };
-
-  return { title, description, canonical: venueUrl(v), jsonLd, body };
 }
 
-/** Rewrites the built index.html with page-specific tags and crawlable content. */
+/** Rewrites a built page (app.html or page.html) with page-specific tags and crawlable content. */
 export function renderHtml(template: string, meta: PageMeta): string {
   const t = escapeHtml(meta.title);
   const d = escapeHtml(meta.description);
@@ -250,13 +224,13 @@ export function renderHtml(template: string, meta: PageMeta): string {
     ld;
 
   return template
-    .replace(/<title>[\s\S]*?<\/title>/, `<title>${t}</title>`)
-    .replace(/<meta name="description"[^>]*>/, `<meta name="description" content="${d}" />`)
-    .replace(/<meta property="og:title"[^>]*>/, `<meta property="og:title" content="${t}" />`)
-    .replace(/<meta property="og:description"[^>]*>/, `<meta property="og:description" content="${d}" />`)
-    .replace("</head>", `${extraHead}</head>`)
-    // React's createRoot replaces this content on load, so users see the normal app.
-    .replace('<div id="root"></div>', `<div id="root">${meta.body}</div>`);
+    .replace(/<title>[\s\S]*?<\/title>/, () => `<title>${t}</title>`)
+    .replace(/<meta name="description"[^>]*>/, () => `<meta name="description" content="${d}" />`)
+    .replace(/<meta property="og:title"[^>]*>/, () => `<meta property="og:title" content="${t}" />`)
+    .replace(/<meta property="og:description"[^>]*>/, () => `<meta property="og:description" content="${d}" />`)
+    .replace("</head>", () => `${extraHead}</head>`)
+    // In app.html, React's createRoot replaces this content on load, so users see the normal app.
+    .replace('<div id="root"></div>', () => `<div id="root">${meta.body}</div>`);
 }
 
 export function buildSitemap(urls: { loc: string; lastmod?: string }[]): string {

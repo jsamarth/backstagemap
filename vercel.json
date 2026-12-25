@@ -1,11 +1,38 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
+  "buildCommand": "vite build && mv dist/index.html dist/app.html",
   "functions": {
     "api/seo.ts": {
-      "includeFiles": "dist/index.html"
+      "includeFiles": "dist/*.html"
     }
   },
+  "redirects": [
+    {
+      "source": "/:kind(live-music|free-live-music|open-mics|jam-sessions|jazz|dj-nights)",
+      "destination": "/:kind/nyc",
+      "permanent": false
+    }
+  ],
+  "headers": [
+    {
+      "source": "/(app|page).html",
+      "headers": [
+        {
+          "key": "X-Robots-Tag",
+          "value": "noindex"
+        }
+      ]
+    }
+  ],
   "rewrites": [
+    {
+      "source": "/",
+      "destination": "/api/seo?type=home"
+    },
+    {
+      "source": "/privacy",
+      "destination": "/app.html"
+    },
     {
       "source": "/sitemap.xml",
       "destination": "/api/sitemap"
@@ -19,8 +46,12 @@
       "destination": "/api/seo?type=venue&id=:id"
     },
     {
+      "source": "/:kind(live-music|free-live-music|open-mics|jam-sessions|jazz|dj-nights)/:place",
+      "destination": "/api/seo?type=topic&kind=:kind&place=:place"
+    },
+    {
       "source": "/((?!api/).*)",
-      "destination": "/index.html"
+      "destination": "/api/seo?type=missing"
     }
   ],
   "schedules": {
