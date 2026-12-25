@@ -2,6 +2,8 @@
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { isMusicVenue } from "./musicVenues.js";
+import { USER_AGENT } from "./pipeline.js";
+import { robotsAllow } from "./robots.js";
 import { addDays, nycToday, waitDays } from "./scrapeRules.js";
 
 const PAGE = 1000; // Supabase's default max rows per request
@@ -105,4 +107,35 @@ export async function coverageReport(supabase: SupabaseClient, now: Date = new D
       }))
       .sort((a, b) => b.past - a.past),
   };
+}
+
+/** Venues with a page the scraper reads (homepage or calendar) that their robots.txt puts off limits. */
+export async function robotsReport(supabase: SupabaseClient, now: Date = new Date()) {
+  const [venues, events] = await Promise.all([
+    fetchAll<VenueRow>((from, to) =>
+      supabase.from("venues").select("id, name, website_url, sub_urls").not("website_url", "is", null).order("id").range(from, to),
+    ),
+    fetchAll<EventRow>((from, to) =>
+      supabase.from("events").select("venue_id, date").gte("date", nycToday(now)).order("id").range(from, to),
+    ),
+  ]);
+  const upcoming = new Map<string, number>();
+  for (const e of events) upcoming.set(e.venue_id, (upcoming.get(e.venue_id) ?? 0) + 1);
+
+  const blocked: { id: string; name: string; upcoming: number; home: boolean; pages: string[] }[] = [];
+  const queue = [...venues];
+  await Promise.all(
+    Array.from({ length: 40 }, async () => {
+      for (let v = queue.shift(); v; v = queue.shift()) {
+        const pages: string[] = [];
+        for (const url of [v.website_url!, ...(v.sub_urls ?? []).slice(0, 3)]) {
+          if (URL.canParse(url) && !(await robotsAllow(url, USER_AGENT))) pages.push(url);
+        }
+        if (pages.length > 0) {
+          blocked.push({ id: v.id, name: v.name, upcoming: upcoming.get(v.id) ?? 0, home: pages.includes(v.website_url!), pages });
+        }
+      }
+    }),
+  );
+  return { checked: venues.length, blocked: blocked.sort((a, b) => b.upcoming - a.upcoming) };
 }

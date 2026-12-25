@@ -18,10 +18,6 @@ type ScriptConfig = {
 }
 
 const SCRIPT_CONFIG: Record<string, ScriptConfig> = {
-  'venue-discovery': {
-    hint: 'Discover new venues via Google Maps',
-    args: [{ type: 'limit' }, { type: 'force', message: 'Force-update existing venues?' }],
-  },
   'html-scrape': {
     hint: 'Scrape venue websites via Firecrawl',
     args: [{ type: 'limit' }],
