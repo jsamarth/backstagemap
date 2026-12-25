@@ -369,7 +369,8 @@ export function buildVenuePage({ venue, upcoming, past, city, tonight }: VenuePa
   );
 
   return {
-    title: truncate(`${venue.name}: upcoming live music${hood ? ` in ${hood}` : ""}`, 70 - SITE_NAME.length - 3) + ` | ${SITE_NAME}`,
+    // Joined areas such as "Midtown / Times Square" are too long for a title.
+    title: truncate(`${venue.name}: upcoming live music${hood ? ` in ${hood.split(" / ")[0]}` : ""}`, 70 - SITE_NAME.length - 3) + ` | ${SITE_NAME}`,
     description: truncate(lead, 160),
     canonical: venueUrl(venue),
     jsonLd: buildVenueLd(venue, shows),
