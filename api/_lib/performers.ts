@@ -353,7 +353,13 @@ const MATCH_RULES_SINCE = "2026-12-25T20:30:00Z";
  * Looks up again: musicians matched under the old rules, and performers whose Spotify search
  * failed. A match that no longer holds loses its links.
  */
-async function recheckMatches(supabase: SupabaseClient, limit: number, now: string, deadline: number) {
+async function recheckMatches(
+  supabase: SupabaseClient,
+  limit: number,
+  now: string,
+  deadline: number,
+  { oldMatchesOnly = false } = {},
+) {
   const out = { rechecked: 0, unlinked: 0 };
   if (limit <= 0) return out;
   let query = supabase
@@ -362,7 +368,7 @@ async function recheckMatches(supabase: SupabaseClient, limit: number, now: stri
     .neq("kind", "not_musician")
     .not("checked_at", "is", null);
   const oldMatch = `and(kind.eq.musician,checked_at.lt."${MATCH_RULES_SINCE}")`;
-  query = spotifyEnabled() ? query.or(`${oldMatch},spotify_checked_at.is.null`) : query.or(oldMatch);
+  query = spotifyEnabled() && !oldMatchesOnly ? query.or(`${oldMatch},spotify_checked_at.is.null`) : query.or(oldMatch);
   const { data, error } = await query.order("checked_at", { ascending: true }).limit(limit);
   if (error) console.warn(`[performers] recheck query failed: ${error.message}`);
   let failures = 0;
@@ -418,6 +424,10 @@ export async function runPerformerBatch(opts: { maxEvents: number; maxLookups: n
     return { ...summary, skipped: "performers tables missing: apply supabase/migrations/20261221000000_performers.sql" };
   }
 
+  // Links made by the old matching rules can point at the wrong artist, so they go before new shows.
+  // They get most of the run, not all of it, so new shows still move along.
+  const old = await recheckMatches(supabase, opts.maxLookups, now, started + opts.budgetMs * 0.7, { oldMatchesOnly: true });
+
   const { data: events, error } = await supabase
     .from("events")
     .select("id, event_name, artist_name, description")
@@ -470,7 +480,7 @@ export async function runPerformerBatch(opts: { maxEvents: number; maxLookups: n
       // New names, plus unknown ones checked over a week ago (a lookup may have failed,
       // or the act may have a page now).
       if (!row.checked_at || (row.kind === "unknown" && row.checked_at < recheckBefore)) {
-        if (summary.performersLookedUp >= opts.maxLookups) {
+        if (summary.performersLookedUp + old.rechecked >= opts.maxLookups) {
           outOfLookups = true;
           break;
         }
@@ -509,10 +519,14 @@ export async function runPerformerBatch(opts: { maxEvents: number; maxLookups: n
     summary.events++;
   }
 
-  Object.assign(
-    summary,
-    await recheckMatches(supabase, opts.maxLookups - summary.performersLookedUp, now, started + opts.budgetMs),
+  const rest = await recheckMatches(
+    supabase,
+    opts.maxLookups - summary.performersLookedUp - old.rechecked,
+    now,
+    started + opts.budgetMs,
   );
+  summary.rechecked = old.rechecked + rest.rechecked;
+  summary.unlinked = old.unlinked + rest.unlinked;
   summary.seconds = Math.round((Date.now() - started) / 1000);
   return summary;
 }
