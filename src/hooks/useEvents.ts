@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { EVENT_COLUMNS, type EventWithVenue, type FilterState } from "@/types";
 import { nycTonight } from "@/lib/dates";
-import { endedLastNight, startTimes } from "@/lib/eventFormat";
+import { hasEnded, startTimes } from "@/lib/eventFormat";
 import { fetchAllPages } from "@/lib/fetchAllPages";
 
 export function useEvents(filters: FilterState) {
@@ -38,7 +38,7 @@ export function useEvents(filters: FilterState) {
 
       // Shows the performer job found aren't music (e.g. a comedian's tour). Before the
       // performers migration the column doesn't exist, so nothing is hidden.
-      let results = (data as EventWithVenue[]).filter((e) => !e.hidden_reason && !endedLastNight(e));
+      let results = (data as EventWithVenue[]).filter((e) => !e.hidden_reason && !hasEnded(e));
 
       // Client-side neighborhood filter
       if (filters.neighborhoods.length > 0) {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { activePreset, nycToday, nycTonight, presetRange, weekendLabel, weekendRange } from "@/lib/dates";
-import { endedLastNight, headline, priceLabel, sortEvents, timesLabel } from "@/lib/eventFormat";
+import { hasEnded, headline, priceLabel, sortEvents, timesLabel } from "@/lib/eventFormat";
 import type { EventWithVenue } from "@/types";
 
 describe("nycToday", () => {
@@ -15,20 +15,31 @@ describe("tonight after midnight", () => {
     expect(nycTonight(at1am)).toBe("2026-12-20");
     expect(nycTonight(new Date("2026-12-21T09:00:00Z"))).toBe("2026-12-21");
   });
-  it("leaves out last night's shows that have ended", () => {
-    const show = (time_start: string | null, time_end: string | null = null, later_times: string[] = []) =>
-      endedLastNight({ date: "2026-12-20", time_start, time_end, later_times }, at1am);
-    expect(show("19:00:00")).toBe(true);
-    expect(show("19:00:00", null, ["23:00"])).toBe(false);
-    expect(show("22:00:00")).toBe(false);
-    expect(show("22:00:00", "23:30:00")).toBe(true);
-    expect(show("22:00:00", "00:30:00")).toBe(true);
-    expect(show("22:00:00", "03:00:00")).toBe(false);
-    expect(show(null)).toBe(false);
+});
+
+describe("hasEnded", () => {
+  const show = (time_start: string | null, time_end: string | null = null, later_times: string[] = []) => ({
+    date: "2026-12-20", time_start, time_end, later_times,
   });
-  it("never hides a show from today or later", () => {
-    const show = { date: "2026-12-20", time_start: "15:00:00", time_end: "16:00:00", later_times: null };
-    expect(endedLastNight(show, new Date("2026-12-21T03:00:00Z"))).toBe(false);
+  it("drops what is over by the afternoon", () => {
+    const at4pm = new Date("2026-12-20T21:00:00Z");
+    expect(hasEnded(show("00:00:00"), at4pm)).toBe(true);
+    expect(hasEnded(show("10:00:00"), at4pm)).toBe(true);
+    expect(hasEnded(show("10:00:00", null, ["15:00"]), at4pm)).toBe(false);
+    expect(hasEnded(show("15:00:00"), at4pm)).toBe(false);
+    expect(hasEnded(show("12:00:00", "17:00:00"), at4pm)).toBe(false);
+    expect(hasEnded(show("23:00:00", "03:00:00"), at4pm)).toBe(false);
+    expect(hasEnded(show(null), at4pm)).toBe(false);
+    expect(hasEnded({ ...show("10:00:00"), date: "2026-12-21" }, at4pm)).toBe(false);
+  });
+  it("keeps what is still on after midnight", () => {
+    const at1am = new Date("2026-12-21T06:00:00Z");
+    expect(hasEnded(show("19:00:00"), at1am)).toBe(true);
+    expect(hasEnded(show("19:00:00", null, ["23:00"]), at1am)).toBe(false);
+    expect(hasEnded(show("22:00:00"), at1am)).toBe(false);
+    expect(hasEnded(show("22:00:00", "00:30:00"), at1am)).toBe(true);
+    expect(hasEnded(show("22:00:00", "03:00:00"), at1am)).toBe(false);
+    expect(hasEnded(show(null), at1am)).toBe(false);
   });
 });
 

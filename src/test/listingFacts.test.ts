@@ -25,6 +25,7 @@ describe("prices", () => {
     expect(price("Tickets $33.85", { amount: 30 })).toEqual(["ticketed", 33.85]);
     expect(price("Free before 11, $10 after", { type: "free" })).toEqual(["ticketed", 10]);
     expect(price("price: 25 to price: 40")).toEqual(["ticketed", 25]);
+    expect(price("$29.99-$2,249.99")).toEqual(["ticketed", 29.99]);
   });
   it("keeps cover and tickets without an amount", () => {
     expect(price("Cover charge")).toEqual(["cover", null]);

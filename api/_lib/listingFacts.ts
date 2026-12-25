@@ -29,13 +29,13 @@ export function quoteOnPage(quote: string | null | undefined, page: string): str
 const NOT_FREE_ENTRY =
   /\bfeel free\b|\b(?:smoke|gluten|sugar|fee|commission|hassle)[- ]free\b|\bfree (?:parking|wi-?fi|drinks?|food|pizza|shots?|popcorn|snacks|buffet|gifts?|shipping|before|until|till|for members)\b/g;
 const MINIMUM = /\$\s?\d+(?:\.\d+)?[^.;,|]{0,30}\bmin(?:imum)?\b/g;
-const AMOUNT = /(?:\$\s?|\bprice: )(\d+(?:\.\d{1,2})?)/g;
+const AMOUNT = /(?:\$\s?|\bprice: )(\d{1,3}(?:,\d{3})+|\d+)(\.\d{1,2})?/g;
 
 /** Reads a price from the page's own words. No quote, or a quote that names no price, means unknown. */
 export function priceFromQuote(quote: string | null, said: { type?: string | null; amount?: number | null }): Price {
   if (!quote) return { price_type: null, price_amount: null };
   const text = quote.replace(MINIMUM, " ").replace(NOT_FREE_ENTRY, " ");
-  const amounts = [...text.matchAll(AMOUNT)].map((m) => Number(m[1])).filter((n) => n > 0 && n <= 10_000);
+  const amounts = [...text.matchAll(AMOUNT)].map((m) => Number(m[1].replace(/,/g, "") + (m[2] ?? ""))).filter((n) => n > 0 && n <= 10_000);
   if (amounts.length > 0) {
     const amount = said.amount != null && amounts.includes(said.amount) ? said.amount : Math.min(...amounts);
     const cover = said.type === "cover" || /\bcover\b|\bdoor\b/.test(text);

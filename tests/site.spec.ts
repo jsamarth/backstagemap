@@ -21,6 +21,9 @@ const test = base.extend({
             })
           : route.abort(),
     );
+    // The site drops shows that are over, so the page's clock stays at noon on the seed's date.
+    const night = new Date(Date.now() - 4 * 3_600_000).toLocaleDateString("en-CA", { timeZone: "America/New_York" });
+    await page.clock.setFixedTime(new Date(`${night}T17:00:00Z`));
     await page.addInitScript(() => localStorage.setItem("backstagemap_welcomed", "1"));
     await use(page);
   },
