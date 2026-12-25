@@ -21,7 +21,7 @@ export default defineConfig({
     command: `bun run dev --host 127.0.0.1 --port ${PORT} --strictPort`,
     url: `http://127.0.0.1:${PORT}`,
     reuseExistingServer: false,
-    env: { VITE_SUPABASE_URL: url, VITE_SUPABASE_ANON_KEY: anonKey },
+    env: { VITE_SUPABASE_URL: url, VITE_SUPABASE_ANON_KEY: anonKey, VITE_COUNTED_HOSTS: "127.0.0.1" },
   },
   projects: [
     { name: "desktop", use: { ...devices["Desktop Chrome"] } },

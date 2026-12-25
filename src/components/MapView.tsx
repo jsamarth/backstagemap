@@ -5,6 +5,7 @@ import { Link } from "react-router-dom";
 import "maplibre-gl/dist/maplibre-gl.css";
 import type { EventWithVenue, EventTypeKey } from "@/types";
 import { EVENT_TYPE_HEX } from "@/types";
+import { countHumanAction } from "@/lib/humanVisits";
 import { useToast } from "@/hooks/use-toast";
 
 interface MapViewProps {
@@ -105,6 +106,10 @@ export function MapView({ events, selectedVenueId, onSelectVenue, flyToVenue }: 
       mapStyle={MAP_STYLE}
       attributionControl={false}
       minZoom={9}
+      // Moves the site makes itself, such as flying to a venue, have no originalEvent.
+      onMoveStart={(e) => {
+        if (e.originalEvent?.isTrusted) countHumanAction("map");
+      }}
     >
       {Array.from(venueGroups.entries()).map(([venueId, venueEvents]) => {
         const first = venueEvents[0];
