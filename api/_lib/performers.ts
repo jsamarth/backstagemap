@@ -347,7 +347,7 @@ export async function performersReady(supabase: SupabaseClient): Promise<boolean
 }
 
 /** Matches made before this time used looser rules (one same-name act was enough), so they are looked up again. */
-const MATCH_RULES_SINCE = "2026-12-25T21:00:00Z";
+const MATCH_RULES_SINCE = "2026-12-25T20:30:00Z";
 
 /**
  * Looks up again: musicians matched under the old rules, and performers whose Spotify search
