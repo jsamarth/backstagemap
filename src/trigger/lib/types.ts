@@ -53,17 +53,6 @@ export interface VenueScrapePipelinePayload {
   websiteUrl: string
 }
 
-export interface DiscoveryPayload {
-  limit?: number
-  force?: boolean
-}
-
-export interface DiscoveryOutput {
-  inserted: number
-  skipped: number
-  errors: number
-}
-
 export interface RunVenueScrapePayload {
   limit?: number
 }
