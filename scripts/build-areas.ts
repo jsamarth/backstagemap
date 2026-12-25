@@ -34,11 +34,27 @@ const dir = mkdtempSync(path.join(tmpdir(), "areas-"));
 const input = path.join(dir, "in.json");
 const output = path.join(dir, "out.json");
 writeFileSync(input, JSON.stringify({ type: "FeatureCollection", features: [...nyc, ...jerseyCity] }));
-// Simplifies shared borders together, so neighbors never overlap or leave gaps, and drops specks
-// such as the scrap of the Williamsburg shore that the city's file counts as East Village.
+// Simplifies shared borders together, so neighbors never overlap or leave gaps.
 execFileSync(
   "bunx",
-  ["mapshaper@0.6.113", "-i", input, "snap", "-dissolve", "fields=name", "-simplify", "12%", "keep-shapes", "-filter-islands", "min-area=5000m2", "-o", output, "format=geojson", "precision=0.0001"],
+  ["mapshaper@0.6.113", "-i", input, "snap", "-dissolve", "fields=name", "-simplify", "12%", "keep-shapes", "-o", output, "format=geojson", "precision=0.0001"],
   { stdio: "inherit" },
 );
-writeFileSync("src/data/areas.json", readFileSync(output, "utf8"));
+
+type Ring = [lng: number, lat: number][];
+/** In square meters, near New York. */
+const size = (ring: Ring) =>
+  Math.abs(ring.reduce((sum, [x, y], i) => sum + x * ring[(i + 1) % ring.length][1] - ring[(i + 1) % ring.length][0] * y, 0) / 2) *
+  84_300 *
+  111_000;
+
+// Drops specks, such as the scrap of the Williamsburg shore that the city's file counts as East
+// Village. Each one would stretch the view when its neighborhood is picked.
+const areas = read(output);
+for (const { geometry } of areas.features) {
+  const shape = geometry as { type: string; coordinates: Ring[][] };
+  if (shape.type !== "MultiPolygon") continue;
+  const largest = Math.max(...shape.coordinates.map(([outer]) => size(outer)));
+  shape.coordinates = shape.coordinates.filter(([outer]) => size(outer) >= Math.min(10_000, largest));
+}
+writeFileSync("src/data/areas.json", JSON.stringify(areas));

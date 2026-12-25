@@ -20,32 +20,18 @@ bun run test:e2e     # Run the Playwright browser and security tests against tha
 
 ### Data Flow
 
-`Index.tsx` owns all top-level state (filters, selected event, panel visibility). It passes state down to child components and delegates data fetching to custom hooks:
+Each page in `src/pages/` is a route (see `src/App.tsx`), inside `Layout` (header, phone tabs, footer, sheets). The map, `MapPage`, is the home page. `SiteProvider` holds what pages share, read with `useSite()`: the chosen night, filters, time of day, saved shows and the open sheet.
 
-- `useEvents` — queries Supabase `events` table with applied filters; some filters (neighborhood, time-of-day) are applied client-side
-- `useAuth` — wraps Supabase Auth + `@lovable.dev/cloud-auth-js` for Google OAuth
-- `useBookmarks` — CRUD for `bookmarks` table, keyed by authenticated user
+- `useShows` / `useShow` / `useVenue` load listings from Supabase. `src/lib/shows.ts` filters, groups and searches them, and splits a night into afternoon, evening (6 PM) and late night (11 PM).
+- `useBookmarks` and `useOpened` keep saved and opened shows in the browser. Picks are based on them. There are no accounts.
 
-### Key Domain Types (`src/types/index.ts`)
+### Neighborhoods
 
-- **Event types:** `live_band`, `dj`, `open_mic`, `jam_session` — each has an assigned map pin color
-- **Neighborhoods:** Williamsburg, Bushwick, Bed-Stuy, East Village, West Village, Chelsea, Greenpoint
-- **Price types:** Free, Cover, Ticketed
-- **Time-of-day buckets:** afternoon (12–18h), evening (18–23h), late_night (23h+)
+A venue's neighborhood comes only from its coordinates and the city's boundary shapes (`getNeighborhoodFromCoords` in `src/trigger/lib/geo.ts`). `areaName` in `src/lib/areas.ts` turns that key into the name shown, joining halves such as Bushwick (West) and (East). `src/data/areas.json` is what the map draws, built from the same boundaries by `scripts/build-areas.ts`.
 
-### Directory Layout
+### Previews show made-up listings
 
-```
-src/
-├── pages/          # Index.tsx (main UI), NotFound.tsx
-├── components/     # MapView, FilterBar, EventDetailPanel, SavedEventsPanel,
-│                   # AuthModal, HeaderBar, EventLegend, LogoMark, NavLink
-│                   # ui/  ← shadcn/ui primitives (do not edit manually)
-├── hooks/          # useEvents, useAuth, useBookmarks, use-toast, use-mobile
-├── integrations/   # supabase/client.ts + types.ts, lovable/ (OAuth wrapper)
-├── types/          # Domain type definitions and enums
-└── lib/utils.ts    # cn() classname utility
-```
+On a Vercel preview, or with `SAMPLE_DATA=1 bun run dev`, the site never contacts the live database: `vite.config.ts` gives it a placeholder address and `src/lib/sampleData.ts` answers. Set `LIVE_PREVIEW=1` on Vercel for a preview with real listings.
 
 ### Supabase
 
@@ -58,7 +44,9 @@ The Supabase client is initialized in `src/integrations/supabase/client.ts` usin
 - `/`, `/event/...` and `/venue/...?map=1` fill in `app.html`, which then starts the React app.
 - `/venue/...` and topic pages such as `/open-mics/brooklyn` fill in `page.html`: plain HTML with no React, only `src/plainPage.ts` for visit counts.
 - `api/_lib/topics.ts` decides which topic pages exist and which shows are on them. Free pages stay off until `FREE_IS_RELIABLE` is true.
-- `bun run dev` doesn't run `api/`, so venue links open the app and topic pages aren't there. `tests/pagesServer.ts` serves the built site as Vercel would.
+- `bun run dev` doesn't run `api/`, so venue links open the app and topic pages aren't there. The same goes for previews with made-up listings.
+- A new app route also needs a rewrite to `/app.html` in `vercel.json`, or it is a 404 when opened directly.
+- `tests/pagesServer.ts` serves the built site as Vercel would.
 
 ### Path Alias
 
@@ -66,7 +54,7 @@ The Supabase client is initialized in `src/integrations/supabase/client.ts` usin
 
 ### Styling
 
-Use Tailwind utility classes. Custom design tokens (colors, fonts, animations) are defined in `tailwind.config.ts`. Body font is Inter; display font is Space Grotesk. Use `cn()` from `lib/utils.ts` for conditional class merging.
+Use Tailwind utility classes. Custom design tokens (colors, fonts, animations) are defined in `tailwind.config.ts`. The font is Archivo, narrowed with the `stretch-*` utilities. Yellow (`accent`) marks the current choice and free shows. Every page works in light and dark. Use `cn()` from `lib/utils.ts` for conditional class merging.
 
 ## Project Specs
 

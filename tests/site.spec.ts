@@ -29,186 +29,207 @@ const test = base.extend({
   },
 });
 
+const main = (page: Page) => page.getByRole("main");
 const list = (page: Page) => page.getByRole("region", { name: "Shows" });
 const isPhone = (page: Page) => page.viewportSize()!.width < 768;
-// Panels are rendered twice (side panel and bottom sheet), with one hidden by screen size.
-const visible = (page: Page, text: string | RegExp) => page.getByText(text).filter({ visible: true });
+const night = (page: Page, index: number) => page.getByRole("navigation", { name: "Choose a night" }).getByRole("button").nth(index);
+const pin = (page: Page, name: string | RegExp) => page.locator(".maplibregl-marker").getByRole("button", { name });
 
-async function openSite(page: Page, path = "/") {
-  await page.goto(path);
-  // The splash dialog closes itself after two seconds and blocks clicks until then.
-  await expect(page.getByRole("dialog")).toBeHidden();
-}
-
-async function showMapOnly(page: Page) {
-  await page.getByRole("button", { name: isPhone(page) ? "Map" : "Hide list", exact: true }).click();
-}
-
-async function pickFilter(page: Page, icon: string, option: string) {
-  await page.locator(`button:has(svg.lucide-${icon})`).first().click();
-  await page.getByRole("dialog").getByText(option, { exact: true }).click();
-  await page.keyboard.press("Escape");
-}
+const TONIGHT = ["Sample Open Mic", "Sample Headliner", "Sample Quartet", "Wrong Listing", "Sample Late Set"];
 
 test("welcomes a first-time visitor", async ({ page }) => {
   await page.addInitScript(() => localStorage.removeItem("backstagemap_welcomed"));
   await page.goto("/");
-  await page.getByRole("button", { name: "Got it" }).click();
+  await page.getByRole("button", { name: "Show me tonight" }).click();
   await expect(page.getByRole("dialog")).toBeHidden();
-  await expect(list(page)).toBeVisible();
+  expect(await page.evaluate(() => localStorage.getItem("backstagemap_welcomed"))).toBe("1");
+  await expect(list(page).getByText("Sample Quartet")).toBeVisible();
 });
 
-test("opens on tonight's shows and leaves out hidden and past ones", async ({ page }) => {
-  await openSite(page);
-  await expect(list(page).getByRole("heading")).toHaveText("5 shows tonight");
-  await expect(list(page).getByRole("listitem")).toContainText([
-    "Sample Open Mic",
-    "Sample Headliner",
-    "Sample Quartet",
-    "Wrong Listing",
-    "Sample Late Set",
-  ]);
+test("opens on the map with tonight's shows, and leaves out hidden and past ones", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Tonight on the map");
+  await expect(list(page).getByRole("listitem")).toHaveCount(TONIGHT.length);
+  await expect(list(page).getByRole("listitem")).toContainText(TONIGHT);
+  // The show with votes against it stays, and one with no stated price says so.
+  await expect(list(page).getByRole("listitem").filter({ hasText: "Wrong Listing" })).toContainText("Price not listed");
 });
 
-test("keeps a show listed however many \"not accurate\" votes it gets", async ({ page }) => {
-  await openSite(page);
-  await expect(list(page).getByText("Wrong Listing")).toBeVisible();
+test("times of day narrow the map and its list", async ({ page }) => {
+  await page.goto("/");
+  const times = page.getByRole("navigation", { name: "Time of day" });
+  await expect(times.getByRole("button")).toHaveText(["All", "Afternoon", "Evening", "Late night", "Filters"]);
+  for (const [time, shows] of [
+    ["Afternoon", ["Sample Open Mic"]],
+    ["Evening", ["Sample Headliner", "Sample Quartet", "Wrong Listing"]],
+    ["Late night", ["Sample Late Set"]],
+  ] as const) {
+    await times.getByRole("button", { name: time }).click();
+    await expect(list(page).getByRole("listitem"), time).toHaveCount(shows.length);
+    await expect(list(page).getByRole("listitem"), time).toContainText([...shows]);
+  }
+});
+
+test("a neighborhood opens to its venues, then a venue to its shows", async ({ page }) => {
+  await page.goto("/");
+  await pin(page, "Williamsburg, 2 shows").click();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Williamsburg");
+  await expect(list(page).getByText("2 shows at 1 venue")).toBeVisible();
+  await pin(page, "Test Cellar, 2 shows").click();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Test Cellar");
+  await expect(list(page).getByRole("listitem")).toContainText(["Sample Quartet", "Sample Late Set"]);
+
+  await page.getByRole("button", { name: "Back to Williamsburg" }).click();
+  await page.getByRole("button", { name: "Show all neighborhoods" }).click();
+  await expect(list(page).getByRole("listitem")).toHaveCount(TONIGHT.length);
+});
+
+test("a neighborhood also shows venues with nothing on that night", async ({ page }) => {
+  await page.goto("/");
+  await night(page, 1).click();
+  await expect(list(page).getByText("Tomorrow Session")).toBeVisible();
+  await night(page, 0).click();
+  await page.getByRole("button", { name: "Late night" }).click();
+  // Test Club is in the East Village, and its next late show is another night.
+  await page.getByRole("button", { name: "Filters" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "East Village" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Show 0 shows" }).click();
+  await expect(list(page).getByText("Nothing listed here")).toBeVisible();
+  await pin(page, "Test Club, nothing listed this night").click();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Test Club");
 });
 
 test("says so when shows can't be loaded, and recovers", async ({ page }) => {
   await page.route("**/rest/v1/events*", (route) => route.fulfill({ status: 503, json: { message: "down" } }));
-  await openSite(page);
+  await page.goto("/");
   await expect(list(page).getByRole("alert")).toContainText("couldn't load the shows", { timeout: 20_000 });
-  await expect(page.getByText(/0 shows|No shows listed/)).toHaveCount(0);
+  await expect(page.getByText(/\b0 shows|Nothing listed/)).toHaveCount(0);
 
   await page.unroute("**/rest/v1/events*");
   await page.getByRole("button", { name: "Try again" }).click();
   await expect(list(page).getByText("Sample Quartet")).toBeVisible();
 });
 
-test("date chips change the list", async ({ page }) => {
-  await openSite(page);
-  await page.getByRole("button", { name: "Tomorrow", exact: true }).click();
-  await expect(list(page).getByText("Tomorrow Session")).toBeVisible();
-  await expect(list(page).getByText("Sample Quartet")).toHaveCount(0);
-  await page.getByRole("button", { name: "Any date", exact: true }).click();
-  await expect(list(page).getByRole("heading")).toHaveText("19 upcoming shows");
+test("tonight by the hour puts each show under its hour", async ({ page }) => {
+  await page.goto("/tonight");
+  const hour = (name: string) => main(page).locator("section").filter({ has: page.getByRole("heading", { name }) });
+  await expect(hour("3 PM").getByRole("listitem")).toContainText(["Sample Open Mic"]);
+  await expect(hour("8 PM").getByRole("listitem")).toContainText(["Sample Quartet", "Wrong Listing"]);
+  await expect(hour("11 PM").getByRole("listitem")).toContainText(["Sample Late Set"]);
+  await expect(hour("9 PM")).toContainText("Nothing listed");
 });
 
 const filterCases = [
-  { icon: "map-pin", option: "Bushwick", shows: ["Sample Headliner"] },
-  { icon: "clock", option: "Late Night (11pm+)", shows: ["Sample Late Set"] },
-  { icon: "music", option: "Open mic / jam", shows: ["Sample Open Mic"] },
-  { icon: "dollar-sign", option: "Free", shows: ["Sample Open Mic", "Sample Quartet"] },
+  { option: "Bushwick", shows: ["Sample Headliner"] },
+  { option: "Open mics and jams", shows: ["Sample Open Mic"] },
+  { option: "Jazz", shows: ["Sample Quartet"] },
+  { option: "Free", shows: ["Sample Open Mic", "Sample Quartet"] },
+  { option: "Paid", shows: ["Sample Headliner", "Sample Late Set"] },
 ];
-for (const { icon, option, shows } of filterCases) {
+for (const { option, shows } of filterCases) {
   test(`filters by ${option}`, async ({ page }) => {
-    await openSite(page);
-    await pickFilter(page, icon, option);
-    await expect(list(page).getByRole("listitem")).toHaveCount(shows.length);
-    await expect(list(page).getByRole("listitem")).toContainText(shows);
+    await page.goto("/tonight");
+    await page.getByRole("button", { name: "Filters", exact: true }).click();
+    await page.getByRole("dialog").getByRole("button", { name: option, exact: true }).click();
+    await page.getByRole("dialog").getByRole("button", { name: /^Show \d/ }).click();
+    await expect(main(page).getByRole("listitem")).toHaveCount(shows.length);
+    await expect(main(page).getByRole("listitem")).toContainText(shows);
+    await page.getByRole("navigation", { name: "Filters" }).getByRole("button", { name: "All", exact: true }).click();
+    await expect(main(page).getByRole("listitem")).toHaveCount(TONIGHT.length);
   });
 }
 
-test("quick filters narrow the list in one tap", async ({ page }) => {
-  await openSite(page);
-  const chips = list(page).getByRole("group", { name: "Quick filters" });
-  // Only genres that tonight's shows have are offered.
-  await expect(chips.getByRole("button")).toHaveText(["Free", "Open mics & jams", "Electronic", "Indie", "Jazz", "Rock"]);
+test("this week, search and the open mics page list the right shows", async ({ page }) => {
+  await page.goto("/week");
+  await expect(main(page).getByText("Tomorrow Session")).toBeVisible();
 
-  await chips.getByRole("button", { name: "Jazz" }).click();
-  await expect(list(page).getByRole("listitem")).toHaveCount(1);
-  await expect(list(page).getByRole("listitem")).toContainText("8 PM & 10:30 PM");
-  await chips.getByRole("button", { name: "Rock" }).click();
-  await expect(list(page).getByRole("listitem")).toContainText(["Sample Headliner", "Sample Quartet"]);
+  await page.goto("/search");
+  await page.getByRole("searchbox").fill("headliner");
+  await expect(main(page).getByRole("listitem")).toContainText(["Sample Headliner"]);
+  await expect(main(page).getByRole("listitem")).toHaveCount(1);
 
-  await chips.getByRole("button", { name: "Free" }).click();
-  await expect(list(page).getByRole("listitem")).toContainText(["Sample Quartet"]);
-  await page.locator("button:has(svg.lucide-rotate-ccw)").click();
-  await expect(list(page).getByRole("listitem")).toHaveCount(5);
-
-  await chips.getByRole("button", { name: "Open mics & jams" }).click();
-  await expect(list(page).getByRole("listitem")).toContainText(["Sample Open Mic"]);
+  await page.goto("/open-mics-and-jams/nyc");
+  await expect(main(page).getByRole("listitem").filter({ hasText: /Sample|Session/ })).toContainText(["Sample Open Mic", "Tomorrow Session"]);
 });
 
-test("says when a price isn't listed", async ({ page }) => {
-  await openSite(page);
-  await expect(list(page).getByRole("listitem").filter({ hasText: "Wrong Listing" })).toContainText("Price not listed");
-});
-
-test("a map pin opens its venue, then a show", async ({ page }) => {
-  await openSite(page);
-  await showMapOnly(page);
-  await expect(page.locator(".maplibregl-marker")).toHaveCount(4);
-  await page.getByTitle("Test Cellar").click();
-  await expect(page).toHaveURL(new RegExp(`/venue/${CELLAR}/test-cellar`));
-  await expect(visible(page, "2 upcoming events")).toBeVisible();
-  await visible(page, "Sample Late Set").first().click();
-  await expect(visible(page, "Cover · $10")).toBeVisible();
-});
-
-test("saves a show, keeps it after a reload, and removes it", async ({ page }) => {
-  await openSite(page);
-  await list(page).getByText("Sample Quartet").click();
+test("saves a show, keeps it after a reload, bases picks on it, and removes it", async ({ page }) => {
+  await page.goto(`/event/${QUARTET}/sample-quartet`);
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page.getByRole("button", { name: "Saved", exact: true })).toBeVisible();
 
-  await openSite(page);
-  await page.locator("button:has(svg.lucide-bookmark)").first().click();
-  const saved = page.getByRole("heading", { name: "Saved Events" }).filter({ visible: true }).locator("../..");
-  await expect(saved.getByText("Sample Quartet")).toBeVisible();
-  await saved.locator("button:has(svg.lucide-bookmark)").click();
-  await expect(saved.getByText("No saved events yet.")).toBeVisible();
+  await page.goto("/picks");
+  await expect(page.getByRole("heading", { name: "Because you saved Sample Quartet" })).toBeVisible();
+  await page.goto("/saved");
+  await page.getByRole("button", { name: "Saved: Sample Quartet" }).click();
+  await expect(main(page).getByText("Nothing saved yet.", { exact: false })).toBeVisible();
 });
 
 test("a shared link opens its show", async ({ page }) => {
-  await openSite(page, `/event/${QUARTET}/sample-quartet`);
-  await expect(visible(page, "Sample Quartet").first()).toBeVisible();
+  await page.goto(`/event/${QUARTET}/sample-quartet`);
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Sample Quartet");
+  await expect(main(page).getByText("8 PM & 10:30 PM")).toBeVisible();
   // The venue's own description stays off the page.
   await expect(page.getByText("A made-up jazz set.")).toHaveCount(0);
+  await main(page).getByRole("link", { name: "Test Cellar", exact: true }).click();
+  await expect(page).toHaveURL(new RegExp(`/venue/${CELLAR}/test-cellar`));
+  await expect(page.getByText("2 upcoming shows")).toBeVisible();
 });
 
 test("asks to correct or remove a show's listing", async ({ page }) => {
-  await openSite(page, `/event/${QUARTET}/sample-quartet`);
-  await visible(page, "Correct or remove this listing").click();
+  await page.goto(`/event/${QUARTET}/sample-quartet`);
+  await page.getByRole("button", { name: "Correct or remove this listing" }).click();
   const form = page.getByRole("dialog");
   await expect(form.getByText("Sample Quartet at Test Cellar", { exact: false })).toBeVisible();
-  await form.getByPlaceholder("Name").fill("Test Venue");
-  await form.getByPlaceholder("Email").fill("venue@example.com");
-  await form.getByPlaceholder("What should we change or remove?").fill("Please take this down.");
+  await form.getByLabel("Name").fill("Test Venue");
+  await form.getByLabel("Email").fill("venue@example.com");
+  await form.getByLabel("Message").fill("Please take this down.");
   await form.getByRole("button", { name: "Send request" }).click();
-  await expect(page.getByText("Your request has been received.", { exact: true })).toBeVisible();
+  await expect(page.getByRole("status").getByText("Thanks, got it.")).toBeVisible();
 });
 
 test("the privacy page links to the listing form", async ({ page }) => {
-  await openSite(page, "/privacy");
+  await page.goto("/privacy");
   await page.getByRole("link", { name: "send us a request" }).click();
-  await expect(page.getByRole("dialog").getByText("Correct or remove a listing")).toBeVisible();
+  await expect(page.getByRole("dialog").getByRole("heading", { name: "Correct or remove a listing" })).toBeVisible();
 });
 
 test("a link to a hidden show goes back to the map", async ({ page }) => {
-  await openSite(page, `/event/${HIDDEN}/hidden-comedy-hour`);
+  await page.goto(`/event/${HIDDEN}/hidden-comedy-hour`);
   await expect(page).toHaveURL("/");
   await expect(page.getByText("Event not found", { exact: true })).toBeVisible();
 });
 
 test("shows music links for a confirmed performer", async ({ page }) => {
-  await openSite(page);
-  await list(page).getByText("Sample Headliner").click();
-  await expect(page.getByRole("link", { name: /Spotify/ }).filter({ visible: true })).toHaveAttribute(
-    "href",
-    "https://open.spotify.com/artist/sample",
-  );
+  await page.goto("/tonight");
+  await main(page).getByRole("link", { name: /Sample Headliner/ }).click();
+  await expect(page.getByRole("link", { name: /Spotify/ })).toHaveAttribute("href", "https://open.spotify.com/artist/sample");
 });
 
 test("sends feedback", async ({ page }) => {
-  await openSite(page);
-  await page.locator("button:has(svg.lucide-message-square)").click();
-  await page.getByPlaceholder("Name").fill("Test Visitor");
-  await page.getByPlaceholder("Email").fill("visitor@example.com");
-  await page.getByPlaceholder("Your thoughts…").fill("Sent by the browser tests.");
+  await page.goto("/feedback");
+  await page.getByLabel("Name").fill("Test Visitor");
+  await page.getByLabel("Email").fill("visitor@example.com");
+  await page.getByLabel("Message").fill("Sent by the browser tests.");
   await page.getByRole("button", { name: "Send feedback" }).click();
-  await expect(page.getByText("Your feedback has been received.", { exact: true })).toBeVisible();
+  await expect(page.getByRole("status").getByText("Thanks, got it.")).toBeVisible();
+});
+
+test("the theme switch is remembered", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Switch to dark theme" }).click();
+  await expect(page.locator("html")).toHaveClass(/dark/);
+  await page.reload();
+  await expect(page.locator("html")).toHaveClass(/dark/);
+});
+
+test("no page scrolls sideways on a small phone", async ({ page }) => {
+  test.skip(!isPhone(page), "phones only");
+  await page.setViewportSize({ width: 320, height: 640 });
+  for (const path of ["/", "/tonight", "/week", "/search", "/worth-going-out", "/feedback", `/event/${QUARTET}/x`, `/venue/${CELLAR}/x`]) {
+    await page.goto(path);
+    await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth), path).toBeLessThanOrEqual(320);
+  }
 });
 
 type Counted = { p_action: string; p_new_visit: boolean };
@@ -230,23 +251,23 @@ test("counts a visit once, and only after a real action", async ({ page }) => {
   await page.addInitScript(() => {
     if (sessionStorage.getItem("scripted")) return;
     const timer = setInterval(() => {
-      const tomorrow = document.querySelector<HTMLButtonElement>("button[aria-pressed=false]");
+      const tomorrow = document.querySelector<HTMLButtonElement>("nav[aria-label='Choose a night'] button[aria-pressed=false]");
       if (!tomorrow) return;
       clearInterval(timer);
       sessionStorage.setItem("scripted", "1");
       tomorrow.click();
     }, 50);
   });
-  await openSite(page);
+  await page.goto("/");
   await expect(list(page).getByText("Tomorrow Session")).toBeVisible();
   await page.waitForTimeout(300);
   expect(sent, "loading the page or a scripted click is not an action").toEqual([]);
 
-  await page.getByRole("button", { name: "Any date", exact: true }).click();
-  await page.getByRole("button", { name: "Tonight", exact: true }).click();
+  await night(page, 2).click();
+  await night(page, 0).click();
   await list(page).getByText("Sample Quartet").click();
   const click = page.waitForRequest("**/rpc/increment_source_url_click");
-  await page.getByRole("link", { name: "Source" }).filter({ visible: true }).click();
+  await page.getByRole("link", { name: "Venue listing" }).click();
   await click;
   const once = [
     { p_action: "filter", p_new_visit: true },
@@ -255,51 +276,51 @@ test("counts a visit once, and only after a real action", async ({ page }) => {
   ];
   await expect.poll(() => sent).toEqual(once);
 
-  await openSite(page);
-  await page.getByRole("button", { name: "Tomorrow", exact: true }).click();
+  await page.goto("/");
+  await night(page, 1).click();
   await page.waitForTimeout(300);
   expect(sent, "a second visit the same day adds nothing").toEqual(once);
 
   await page.evaluate(() =>
     localStorage.setItem("backstagemap_visit", JSON.stringify({ day: "2020-01-01", actions: ["filter"] })),
   );
-  await page.getByRole("button", { name: "Any date", exact: true }).click();
+  await night(page, 2).click();
   await expect.poll(() => sent.at(-1), "a new day is a new visit").toEqual({ p_action: "filter", p_new_visit: true });
 });
 
-test("counts moving the map, but not when the site moves it", async ({ page }) => {
+test("counts moving the map, but not opening it", async ({ page }) => {
   const sent = await watchCounter(page);
-  await openSite(page, `/event/${QUARTET}/sample-quartet`);
-  await page.waitForTimeout(2000);
-  expect(sent, "a shared link flies to its venue by itself").toEqual([]);
+  await page.goto("/");
+  await expect(pin(page, "Williamsburg, 2 shows")).toBeVisible();
+  await page.waitForTimeout(1000);
+  expect(sent, "the map sets itself up without anyone touching it").toEqual([]);
 
-  await openSite(page);
-  await showMapOnly(page);
-  const { width, height } = page.viewportSize()!;
-  await page.mouse.move(width / 2, height / 2);
+  const map = (await page.locator(".maplibregl-canvas").boundingBox())!;
+  const [x, y] = [map.x + 40, map.y + 60];
+  await page.mouse.move(x, y);
   await page.mouse.down();
-  await page.mouse.move(width / 2 + 80, height / 2 + 60, { steps: 8 });
+  await page.mouse.move(x + 80, y + 60, { steps: 8 });
   await page.mouse.up();
   await expect.poll(() => sent).toEqual([{ p_action: "map", p_new_visit: true }]);
 });
 
 test("doesn't count automated browsers or a browser that opted out", async ({ page }) => {
   const sent = await watchCounter(page, false);
-  await openSite(page);
-  await page.getByRole("button", { name: "Tomorrow", exact: true }).click();
+  await page.goto("/");
+  await night(page, 1).click();
   await page.waitForTimeout(300);
   expect(sent, "automated").toEqual([]);
 
   await page.addInitScript(() => Object.defineProperty(navigator, "webdriver", { get: () => false }));
-  await openSite(page, "/?count=off");
+  await page.goto("/?count=off");
   await expect(page.getByText("Visits from this browser aren't counted", { exact: true })).toBeVisible();
   await expect(page).toHaveURL("/");
-  await openSite(page);
-  await page.getByRole("button", { name: "Tomorrow", exact: true }).click();
+  await page.goto("/");
+  await night(page, 1).click();
   await page.waitForTimeout(300);
   expect(sent, "opted out").toEqual([]);
 
-  await openSite(page, "/?count=on");
-  await page.getByRole("button", { name: "Tomorrow", exact: true }).click();
+  await page.goto("/?count=on");
+  await night(page, 1).click();
   await expect.poll(() => sent).toEqual([{ p_action: "filter", p_new_visit: true }]);
 });

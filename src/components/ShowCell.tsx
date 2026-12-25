@@ -1,6 +1,7 @@
 import { Link } from "react-router-dom";
 import { ShowName } from "@/components/ShowName";
 import { priceLabel, timesLabel } from "@/lib/eventFormat";
+import { countHumanAction } from "@/lib/humanVisits";
 import { placeOf } from "@/lib/shows";
 import { showPath } from "@/lib/utils";
 import type { EventWithVenue } from "@/types";
@@ -9,7 +10,7 @@ import type { EventWithVenue } from "@/types";
 export function ShowCell({ show }: { show: EventWithVenue }) {
   return (
     <li className="border-t max-md:first:border-t-0">
-      <Link to={showPath(show)} className="group block py-[13px] text-[15px] leading-[1.35] [overflow-wrap:anywhere] md:pb-3 md:pt-[11px] md:text-sm">
+      <Link to={showPath(show)} onClick={() => countHumanAction("show")} className="group block py-[13px] text-[15px] leading-[1.35] [overflow-wrap:anywhere] md:pb-3 md:pt-[11px] md:text-sm">
         {show.time_start && <span className="mb-0.5 block font-bold">{timesLabel(show)}</span>}
         <ShowName show={show} className="text-xl md:text-[17px]" />
         <span className="block">{show.venues.name}</span>

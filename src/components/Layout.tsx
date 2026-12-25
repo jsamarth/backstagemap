@@ -189,7 +189,7 @@ export function Layout() {
       <main className="flex-1">
         <Outlet />
       </main>
-      {pathname !== "/" && <Footer />}
+      <Footer />
       <Tabs />
       {sheet?.name === "filters" && <FiltersSheet />}
       {sheet?.name === "date" && <DateSheet />}

@@ -162,7 +162,7 @@ export default function ShowPage() {
             </dd>
             <dt className={term}>Where</dt>
             <dd>
-              <Link to={venuePath(show.venues)} className={LINK}>
+              <Link to={venuePath(show.venues)} onClick={() => countHumanAction("show")} className={LINK}>
                 {show.venues.name}
               </Link>
               <br />

@@ -2,6 +2,7 @@ import { Link } from "react-router-dom";
 import { ShowName } from "@/components/ShowName";
 import { useSite } from "@/hooks/useSite";
 import { dayLabel, priceLabel, timesLabel } from "@/lib/eventFormat";
+import { countHumanAction } from "@/lib/humanVisits";
 import { placeOf } from "@/lib/shows";
 import { cn, showPath } from "@/lib/utils";
 import type { EventWithVenue } from "@/types";
@@ -26,6 +27,7 @@ export function ShowRow({ show, dated, narrow, hideVenue }: ShowRowProps) {
     <li className={cn("flex items-start gap-2.5 border-t", !narrow && "md:items-center md:gap-4")}>
       <Link
         to={showPath(show)}
+        onClick={() => countHumanAction("show")}
         className={cn(
           "group grid min-w-0 flex-1 gap-[3px] py-3.5",
           !narrow && "md:grid-cols-[210px_1fr_auto] md:items-baseline md:gap-x-5 md:py-4",

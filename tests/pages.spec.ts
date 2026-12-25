@@ -45,16 +45,23 @@ test("a venue page opens the venue on the map", async ({ page }) => {
   await page.goto(`/venue/${CELLAR}/test-cellar`);
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Test Cellar");
   await page.getByRole("link", { name: "Open the map" }).click();
-  await expect(page.getByText("2 upcoming events").filter({ visible: true })).toBeVisible();
+  await expect(page.getByText("2 upcoming shows")).toBeVisible();
 });
 
 test("the homepage still starts the map, and a missing page says so", async ({ page }) => {
   await page.goto("/");
   await expect(page.getByRole("region", { name: "Shows" })).toBeVisible();
+  // Every page of the app opens by itself too, not only by a click from another one.
+  for (const path of ["/tonight", "/week", "/search", "/saved", "/picks", "/worth-going-out", "/open-mics-and-jams/nyc", "/tonight/jazz"]) {
+    expect((await page.goto(path))!.status(), path).toBe(200);
+    await expect(page.getByRole("heading", { level: 1 }), path).toBeVisible();
+    await expect(page.getByText("This one's over"), path).toHaveCount(0);
+  }
+  await page.goto("/");
   await page.getByRole("link", { name: "All pages" }).click();
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Live music in NYC");
   await page.goto("/brooklyn");
-  await expect(page.getByText("Page not found")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "This one's over" })).toBeVisible();
 });
 
 test("counts a person opening a show from a plain page", async ({ page }) => {

@@ -6,6 +6,7 @@ import { Skeleton } from "@/components/Skeleton";
 import { usePageTitle } from "@/hooks/usePageTitle";
 import { useShows } from "@/hooks/useShows";
 import { useSite } from "@/hooks/useSite";
+import { countHumanAction } from "@/lib/humanVisits";
 import { byVenue, plain, searchShows } from "@/lib/shows";
 import { H1, H2, option } from "@/lib/ui";
 import { venuePath } from "@/lib/utils";
@@ -59,7 +60,7 @@ export default function SearchPage() {
                 <h2 className={`${H2} pb-4`}>Venues</h2>
                 <div className="flex flex-wrap gap-1.5">
                   {venues.map(({ venue }) => (
-                    <Link key={venue.id} to={venuePath(venue)} className={`${option(false)} inline-flex items-center`}>
+                    <Link key={venue.id} to={venuePath(venue)} onClick={() => countHumanAction("show")} className={`${option(false)} inline-flex items-center`}>
                       {venue.name}
                     </Link>
                   ))}

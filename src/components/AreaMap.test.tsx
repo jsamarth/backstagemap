@@ -1,7 +1,10 @@
 import { render, screen, act, fireEvent } from "@testing-library/react";
 import { vi, describe, it, expect, beforeEach } from "vitest";
-import { forwardRef } from "react";
-import { MapView } from "@/components/MapView";
+import { forwardRef, type ComponentProps } from "react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { AreaMap } from "@/components/AreaMap";
+// The map loads these when it opens. Loading them first keeps the tests from waiting on the file.
+import "@/data/areas.json";
 
 const mockToast = vi.fn();
 vi.mock("@/lib/humanVisits", () => ({ countHumanAction: vi.fn() }));
@@ -17,7 +20,6 @@ vi.mock("react-map-gl/maplibre", () => ({
     return <div data-testid="map">{children}</div>;
   }),
   Marker: ({ children }: { children: React.ReactNode }) => <div data-testid="marker">{children}</div>,
-  NavigationControl: () => <div data-testid="nav-control" />,
 }));
 
 vi.mock("maplibre-gl/dist/maplibre-gl.css", () => ({}));
@@ -30,11 +32,47 @@ const makeEvent = (overrides = {}) => ({
   time_start: "20:00",
   event_type: "live_band",
   price_type: "free",
-  venues: { latitude: 40.714, longitude: -74.006, name: "Test Venue" },
+  venues: { id: "venue-1", latitude: 40.714, longitude: -74.006, name: "Test Venue", neighborhood: "east_village", address: "1 Test St, New York, NY" },
   ...overrides,
 });
 
-describe("MapView — user location", () => {
+type MapProps = ComponentProps<typeof AreaMap>;
+const renderMap = (shows: unknown[] = [], props: Partial<MapProps> = {}) =>
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <AreaMap
+        shows={shows as MapProps["shows"]}
+        quietVenues={[]}
+        areas={[]}
+        onPickArea={vi.fn()}
+        venueId={null}
+        onPickVenue={vi.fn()}
+        {...props}
+      />
+    </QueryClientProvider>,
+  );
+
+describe("AreaMap pins", () => {
+  it("counts a neighborhood's shows, and opens it", async () => {
+    const onPickArea = vi.fn();
+    renderMap([makeEvent(), makeEvent({ id: "evt-2" })], { onPickArea });
+    fireEvent.click(await screen.findByRole("button", { name: "East Village, 2 shows" }));
+    expect(onPickArea).toHaveBeenCalledWith("East Village");
+    expect(screen.queryByRole("button", { name: /Test Venue/ })).not.toBeInTheDocument();
+  });
+
+  it("shows each venue of a picked neighborhood", async () => {
+    const onPickVenue = vi.fn();
+    const quiet = { ...makeEvent().venues, id: "venue-2", name: "Quiet Room" } as MapProps["quietVenues"][number];
+    renderMap([makeEvent()], { areas: ["East Village"], quietVenues: [quiet], onPickVenue });
+    fireEvent.click(await screen.findByRole("button", { name: "Test Venue, 1 show" }));
+    expect(onPickVenue).toHaveBeenCalledWith("venue-1");
+    expect(screen.getByRole("button", { name: "Quiet Room, nothing listed this night" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^East Village/ })).not.toBeInTheDocument();
+  });
+});
+
+describe("AreaMap user location", () => {
   beforeEach(() => {
     mockFlyTo.mockClear();
     mockToast.mockClear();
@@ -54,37 +92,37 @@ describe("MapView — user location", () => {
   });
 
   it("renders location button when geolocation is available", () => {
-    render(<MapView events={[makeEvent()]} selectedVenueId={null} onSelectVenue={vi.fn()} />);
+    renderMap([makeEvent()]);
     expect(screen.getByRole("button", { name: /center on my location/i })).toBeInTheDocument();
   });
 
   it("hides location button when geolocation is unavailable", () => {
     Object.defineProperty(navigator, "geolocation", { writable: true, value: undefined });
-    render(<MapView events={[]} selectedVenueId={null} onSelectVenue={vi.fn()} />);
+    renderMap([]);
     expect(screen.queryByRole("button", { name: /center on my location/i })).not.toBeInTheDocument();
   });
 
   it("does NOT call getCurrentPosition on mount when permission is 'prompt'", async () => {
-    render(<MapView events={[]} selectedVenueId={null} onSelectVenue={vi.fn()} />);
+    renderMap([]);
     await act(async () => {});
     expect(navigator.geolocation.getCurrentPosition).not.toHaveBeenCalled();
   });
 
   it("calls getCurrentPosition on mount when permission is already 'granted'", async () => {
     (navigator.permissions.query as ReturnType<typeof vi.fn>).mockResolvedValue({ state: "granted" });
-    render(<MapView events={[]} selectedVenueId={null} onSelectVenue={vi.fn()} />);
+    renderMap([]);
     await act(async () => {});
     expect(navigator.geolocation.getCurrentPosition).toHaveBeenCalledTimes(1);
   });
 
   it("calls getCurrentPosition when button is clicked and location is unknown", async () => {
-    render(<MapView events={[]} selectedVenueId={null} onSelectVenue={vi.fn()} />);
+    renderMap([]);
     fireEvent.click(screen.getByRole("button", { name: /center on my location/i }));
     expect(navigator.geolocation.getCurrentPosition).toHaveBeenCalledTimes(1);
   });
 
   it("does not render user location marker initially", () => {
-    render(<MapView events={[makeEvent()]} selectedVenueId={null} onSelectVenue={vi.fn()} />);
+    renderMap([makeEvent()]);
     // venue marker exists, but no user-location marker
     // Note: Marker mock renders {children}, so data-testid="user-location-marker" on a child div will propagate
     expect(screen.queryByTestId("user-location-marker")).not.toBeInTheDocument();
@@ -98,8 +136,10 @@ describe("MapView — user location", () => {
       (success: PositionCallback) => success(mockPosition),
     );
 
-    render(<MapView events={[]} selectedVenueId={null} onSelectVenue={vi.fn()} />);
+    renderMap([]);
     await act(async () => {});
+
+    await screen.findByTestId("map");
 
     // Now userLocation should be set — clicking should flyTo
     fireEvent.click(screen.getByRole("button", { name: /center on my location/i }));
@@ -115,7 +155,7 @@ describe("MapView — user location", () => {
         error({ code: 1, message: "denied" } as GeolocationPositionError),
     );
 
-    render(<MapView events={[]} selectedVenueId={null} onSelectVenue={vi.fn()} />);
+    renderMap([]);
     fireEvent.click(screen.getByRole("button", { name: /center on my location/i }));
 
     expect(mockToast).toHaveBeenCalledWith(
