@@ -104,3 +104,32 @@ for (const [who, connect] of Object.entries(visitors)) {
     expect(read.error?.code).toBe("42501");
   });
 }
+
+test("a stranger can add to the daily visit totals but not read or change them", async () => {
+  const client = createClient(url, anonKey, options);
+  const today = new Date().toLocaleDateString("en-CA", { timeZone: "America/New_York" });
+  const totals = async () =>
+    (await admin.from("daily_usage").select("*").eq("day", today).maybeSingle()).data ??
+    { day: today, human_visits: 0, moved_map: 0, used_filter: 0, opened_show: 0, opened_ticket_link: 0 };
+  const before = await totals();
+
+  for (const [p_action, p_new_visit] of [["show", true], ["ticket", false], ["filter", false], ["map", true]]) {
+    expect((await client.rpc("record_human_action", { p_action, p_new_visit })).error).toBeNull();
+  }
+  const after = {
+    day: today,
+    human_visits: before.human_visits + 2,
+    moved_map: before.moved_map + 1,
+    used_filter: before.used_filter + 1,
+    opened_show: before.opened_show + 1,
+    opened_ticket_link: before.opened_ticket_link + 1,
+  };
+  expect(await totals()).toEqual(after);
+
+  expect((await client.rpc("record_human_action", { p_action: "other", p_new_visit: true })).error?.code).toBe("22023");
+  expect((await client.from("daily_usage").select("*")).error?.code).toBe("42501");
+  expect((await client.from("daily_usage").insert({ day: "2030-01-01" })).error?.code).toBe("42501");
+  await client.from("daily_usage").update({ human_visits: 999 }).eq("day", today);
+  await client.from("daily_usage").delete().eq("day", today);
+  expect(await totals()).toEqual(after);
+});

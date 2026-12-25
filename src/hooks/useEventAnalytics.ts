@@ -11,8 +11,10 @@ export function useEventAnalytics() {
     localStorage.setItem(VIEWED_KEY(eventId), "1");
   };
 
-  const trackSourceClick = (eventId: string) =>
-    supabase.rpc("increment_source_url_click", { p_event_id: eventId });
+  // Awaited because the request is only sent once .then is called.
+  const trackSourceClick = async (eventId: string) => {
+    await supabase.rpc("increment_source_url_click", { p_event_id: eventId });
+  };
 
   const getRating = (eventId: string): "up" | "down" | null =>
     localStorage.getItem(RATED_KEY(eventId)) as "up" | "down" | null;

@@ -16,6 +16,7 @@ import { VenueSearchBar } from "@/components/VenueSearchBar";
 import { DateChips, ListMapSwitch } from "@/components/DateChips";
 import { EmptyState, EventListPanel, LoadError } from "@/components/EventListPanel";
 import { activePreset, nycToday, presetRange, weekendLabel, type DatePreset } from "@/lib/dates";
+import { countHumanAction, setCounted } from "@/lib/humanVisits";
 import { useEvents } from "@/hooks/useEvents";
 import { useBookmarks } from "@/hooks/useBookmarks";
 import type { FilterState, EventWithVenue } from "@/types";
@@ -122,6 +123,17 @@ export default function Index() {
     setSearchParams({}, { replace: true });
   }, [searchParams, setSearchParams]);
 
+  // "/?count=off" leaves this browser out of the visit totals, "/?count=on" puts it back
+  useEffect(() => {
+    const count = searchParams.get("count");
+    if (count !== "off" && count !== "on") return;
+    setCounted(count === "on");
+    toast({
+      title: count === "on" ? "Visits from this browser are counted" : "Visits from this browser aren't counted",
+    });
+    setSearchParams({}, { replace: true });
+  }, [searchParams, setSearchParams, toast]);
+
   // Redirect on stale/invalid deep links
   useEffect(() => {
     if (eventId && eventNotFound) {
@@ -138,7 +150,13 @@ export default function Index() {
     }
   }, [eventId, venueId]);
 
+  const changeFilters: typeof setFilters = (next) => {
+    countHumanAction("filter");
+    setFilters(next);
+  };
+
   const handleSelectVenue = (venueEvents: EventWithVenue[]) => {
+    countHumanAction("show");
     if (venueEvents.length === 1) {
       const e = venueEvents[0];
       navigate(`/event/${e.id}/${slugify(e.event_name)}`);
@@ -160,6 +178,7 @@ export default function Index() {
   };
 
   const handleSelectEvent = (event: EventWithVenue) => {
+    countHumanAction("show");
     navigate(`/event/${event.id}/${slugify(event.event_name)}`);
     setSelectedEvent(event);
   };
@@ -168,9 +187,9 @@ export default function Index() {
   const weekendName = weekendLabel(today);
   const hasOtherFilters =
     filters.neighborhoods.length + filters.eventTypes.length + filters.priceTypes.length + filters.timeOfDay.length + filters.venueIds.length > 0;
-  const handlePreset = (p: DatePreset) => setFilters((f) => ({ ...f, ...presetRange(p, today) }));
+  const handlePreset = (p: DatePreset) => changeFilters((f) => ({ ...f, ...presetRange(p, today) }));
   const handleClearFilters = () =>
-    setFilters((f) => ({ ...f, neighborhoods: [], eventTypes: [], priceTypes: [], timeOfDay: [], venueIds: [] }));
+    changeFilters((f) => ({ ...f, neighborhoods: [], eventTypes: [], priceTypes: [], timeOfDay: [], venueIds: [] }));
   const showMapEmptyState = !listOpen && !isLoading && !loadFailed && filteredEvents.length === 0;
 
   const handleBackToVenue = () => {
@@ -198,14 +217,14 @@ export default function Index() {
         <VenueSearchBar
           events={events}
           selectedIds={filters.venueIds}
-          onChange={(ids) => setFilters((f) => ({ ...f, venueIds: ids }))}
+          onChange={(ids) => changeFilters((f) => ({ ...f, venueIds: ids }))}
         />
       </div>
 
       {/* Filter bar */}
       <FilterBar
         filters={filters}
-        onChange={setFilters}
+        onChange={changeFilters}
         onSavedClick={() => setSavedOpen(true)}
         savedCount={bookmarks.length}
         onFeedbackClick={() => {
@@ -217,7 +236,7 @@ export default function Index() {
       {/* Tonight / Tomorrow / Weekend / Any date, and the list-or-map toggle */}
       <DateChips
         filters={filters}
-        onChange={setFilters}
+        onChange={changeFilters}
         today={today}
         listOpen={listOpen}
         onToggleList={() => setListOpen((o) => !o)}
@@ -310,8 +329,7 @@ export default function Index() {
           bookmarks={bookmarks}
           onClose={() => setSavedOpen(false)}
           onSelectEvent={(e) => {
-            navigate(`/event/${e.id}/${slugify(e.event_name)}`);
-            setSelectedEvent(e);
+            handleSelectEvent(e);
             setSavedOpen(false);
           }}
           onRemoveBookmark={(id) => removeBookmark(id)}
