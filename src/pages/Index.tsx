@@ -14,8 +14,9 @@ import { WelcomeModal } from "@/components/WelcomeModal";
 import { FeedbackModal } from "@/components/FeedbackModal";
 import { VenueSearchBar } from "@/components/VenueSearchBar";
 import { DateChips, ListMapSwitch } from "@/components/DateChips";
+import { QuickFilters } from "@/components/QuickFilters";
 import { EmptyState, EventListPanel, LoadError } from "@/components/EventListPanel";
-import { activePreset, nycToday, presetRange, weekendLabel, type DatePreset } from "@/lib/dates";
+import { activePreset, nycTonight, presetRange, weekendLabel, type DatePreset } from "@/lib/dates";
 import { countHumanAction, setCounted } from "@/lib/humanVisits";
 import { useEvents } from "@/hooks/useEvents";
 import { useBookmarks } from "@/hooks/useBookmarks";
@@ -23,12 +24,13 @@ import type { FilterState, EventWithVenue } from "@/types";
 
 // Opens on tonight's shows: the question most visitors arrive with.
 const defaultFilters = (): FilterState => ({
-  date: nycToday(),
+  date: nycTonight(),
   dateEnd: null,
   neighborhoods: [],
   eventTypes: [],
   priceTypes: [],
   timeOfDay: [],
+  genres: [],
   venueIds: [],
 });
 
@@ -47,7 +49,7 @@ export default function Index() {
   // navigation (tapping pins, which also changes the URL) must not.
   const initialLinkRef = useRef({ eventId, venueId, handled: false });
 
-  const today = nycToday();
+  const today = nycTonight();
   const [filters, setFilters] = useState<FilterState>(defaultFilters);
   const [listOpen, setListOpen] = useState(true);
   const [selectedVenueEvents, setSelectedVenueEvents] = useState<EventWithVenue[] | null>(null);
@@ -63,9 +65,13 @@ export default function Index() {
   const loadFailed = isLoadingError || (isPending && isPaused);
   const { bookmarks, isBookmarked, addBookmark, removeBookmark } = useBookmarks();
 
-  const filteredEvents = filters.venueIds.length > 0
+  // Genres are matched here, not in useEvents, so the list can offer every genre these shows have.
+  const eventsAtVenues = filters.venueIds.length > 0
     ? events.filter((e) => filters.venueIds.includes(e.venue_id))
     : events;
+  const filteredEvents = filters.genres.length > 0
+    ? eventsAtVenues.filter((e) => e.genres?.some((g) => filters.genres.includes(g)))
+    : eventsAtVenues;
 
   const {
     event: deepLinkedEvent,
@@ -186,10 +192,10 @@ export default function Index() {
   const preset = activePreset(filters.date, filters.dateEnd, today);
   const weekendName = weekendLabel(today);
   const hasOtherFilters =
-    filters.neighborhoods.length + filters.eventTypes.length + filters.priceTypes.length + filters.timeOfDay.length + filters.venueIds.length > 0;
+    filters.neighborhoods.length + filters.eventTypes.length + filters.priceTypes.length + filters.timeOfDay.length + filters.genres.length + filters.venueIds.length > 0;
   const handlePreset = (p: DatePreset) => changeFilters((f) => ({ ...f, ...presetRange(p, today) }));
   const handleClearFilters = () =>
-    changeFilters((f) => ({ ...f, neighborhoods: [], eventTypes: [], priceTypes: [], timeOfDay: [], venueIds: [] }));
+    changeFilters((f) => ({ ...f, neighborhoods: [], eventTypes: [], priceTypes: [], timeOfDay: [], genres: [], venueIds: [] }));
   const showMapEmptyState = !listOpen && !isLoading && !loadFailed && filteredEvents.length === 0;
 
   const handleBackToVenue = () => {
@@ -267,6 +273,7 @@ export default function Index() {
           hasOtherFilters={hasOtherFilters}
           onPreset={handlePreset}
           onClearFilters={handleClearFilters}
+          quickFilters={<QuickFilters filters={filters} onChange={changeFilters} events={eventsAtVenues} />}
           onSelectEvent={(e) => {
             handleSelectEvent(e);
             setFlyToVenue({ lng: e.venues.longitude, lat: e.venues.latitude });

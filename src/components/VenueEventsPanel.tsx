@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import type { EventWithVenue, EventTypeKey } from "@/types";
 import { EVENT_TYPE_LABELS, EVENT_TYPE_COLORS, EVENT_TYPE_HEX } from "@/types";
 import { format } from "date-fns";
+import { timesLabel } from "@/lib/eventFormat";
 import { shareOrCopy } from "@/lib/share";
 
 interface VenueEventsPanelProps {
@@ -115,7 +116,7 @@ function Content({
               <div className="flex items-center gap-1.5 text-xs text-muted-foreground font-body">
                 <Clock className="w-3 h-3 shrink-0" />
                 <span>{format(new Date(event.date + "T12:00:00"), "EEE, MMM d")}</span>
-                {event.time_start && <span>· {formatTime(event.time_start)}</span>}
+                {event.time_start && <span>· {timesLabel(event)}</span>}
               </div>
             </button>
           );
@@ -123,12 +124,4 @@ function Content({
       </div>
     </div>
   );
-}
-
-function formatTime(t: string) {
-  const [h, m] = t.split(":");
-  const hour = parseInt(h, 10);
-  const ampm = hour >= 12 ? "PM" : "AM";
-  const displayHour = hour === 0 ? 12 : hour > 12 ? hour - 12 : hour;
-  return `${displayHour}:${m} ${ampm}`;
 }

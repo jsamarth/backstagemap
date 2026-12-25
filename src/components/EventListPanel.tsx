@@ -1,7 +1,8 @@
+import type { ReactNode } from "react";
 import type { EventTypeKey, EventWithVenue } from "@/types";
-import { EVENT_TYPE_HEX, EVENT_TYPE_LABELS, formatNeighborhood } from "@/types";
+import { EVENT_TYPE_HEX, EVENT_TYPE_LABELS, GENRE_LABELS, formatNeighborhood } from "@/types";
 import type { DatePreset } from "@/lib/dates";
-import { dayLabel, formatTime, headline, priceLabel, sortEvents } from "@/lib/eventFormat";
+import { dayLabel, headline, priceLabel, sortEvents, timesLabel } from "@/lib/eventFormat";
 import { Button } from "@/components/ui/button";
 
 interface EmptyStateProps {
@@ -69,10 +70,11 @@ interface EventListPanelProps extends EmptyStateProps {
   loadFailed: boolean;
   onRetry: () => void;
   date: string | null;
+  quickFilters: ReactNode;
   onSelectEvent: (event: EventWithVenue) => void;
 }
 
-export function EventListPanel({ events, isLoading, loadFailed, onRetry, date, onSelectEvent, ...empty }: EventListPanelProps) {
+export function EventListPanel({ events, isLoading, loadFailed, onRetry, date, quickFilters, onSelectEvent, ...empty }: EventListPanelProps) {
   const sorted = sortEvents(events);
   const multiDay = new Set(sorted.map((e) => e.date)).size > 1;
 
@@ -86,6 +88,7 @@ export function EventListPanel({ events, isLoading, loadFailed, onRetry, date, o
           {isLoading ? "Loading shows…" : loadFailed ? "Shows didn't load" : headline(sorted.length, empty.preset, date, empty.weekendName)}
         </h2>
         <p className="text-[11px] text-muted-foreground font-body">Listings can change. Check with the venue before you go.</p>
+        {quickFilters}
       </div>
 
       {isLoading ? (
@@ -103,7 +106,8 @@ export function EventListPanel({ events, isLoading, loadFailed, onRetry, date, o
         <ul className="p-3 pb-[calc(5.5rem+env(safe-area-inset-bottom,0px))] md:pb-3 space-y-2">
           {sorted.map((event, i) => {
             const type = event.event_type as EventTypeKey;
-            const time = formatTime(event.time_start);
+            const time = timesLabel(event);
+            const genres = (event.genres ?? []).map((g) => GENRE_LABELS[g]).filter(Boolean).join(", ");
             const showDay = multiDay && (i === 0 || sorted[i - 1].date !== event.date);
             return (
               <li key={event.id}>
@@ -119,8 +123,11 @@ export function EventListPanel({ events, isLoading, loadFailed, onRetry, date, o
                 >
                   <div className="flex items-center gap-2 text-xs text-muted-foreground font-body">
                     <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: EVENT_TYPE_HEX[type] ?? "#A855F7" }} />
-                    <span className="text-foreground font-semibold">{time ?? "Time TBA"}</span>
-                    <span>· {EVENT_TYPE_LABELS[type] ?? "Live music"}</span>
+                    <span className="shrink-0 text-foreground font-semibold">{time ?? "Time TBA"}</span>
+                    <span className="truncate">
+                      · {EVENT_TYPE_LABELS[type] ?? "Live music"}
+                      {genres && ` · ${genres}`}
+                    </span>
                     <span className="ml-auto shrink-0">{priceLabel(event)}</span>
                   </div>
                   <p className="mt-1 text-sm font-display font-semibold line-clamp-2">{event.event_name}</p>

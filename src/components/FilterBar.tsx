@@ -23,10 +23,11 @@ export function FilterBar({ filters, onChange, onSavedClick, savedCount, onFeedb
     filters.neighborhoods.length +
     filters.eventTypes.length +
     filters.priceTypes.length +
-    filters.timeOfDay.length;
+    filters.timeOfDay.length +
+    filters.genres.length;
 
   const clearAll = () =>
-    onChange({ ...filters, neighborhoods: [], eventTypes: [], priceTypes: [], timeOfDay: [] });
+    onChange({ ...filters, neighborhoods: [], eventTypes: [], priceTypes: [], timeOfDay: [], genres: [] });
 
   const setDate = (d: string | null) => onChange({ ...filters, date: d, dateEnd: null });
 

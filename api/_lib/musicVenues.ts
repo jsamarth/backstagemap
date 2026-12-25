@@ -3,6 +3,7 @@
 // still scraped, just later. The database can't tell them apart: every venue is stored
 // with venue_type "bar". Add a venue by its name as it appears in the venues table.
 
+import { genresIn, type Genre } from "./listingFacts.js";
 import { normalizeName } from "./scrapeRules.js";
 
 const MUSIC_VENUES = [
@@ -45,4 +46,20 @@ export function prioritizeVenues<T extends Prioritized>(venues: T[]): T[] {
   const rank = (v: T) => (isMusicVenue(v.name) ? 0 : v.extracted_at ? 1 : 2);
   const last = (v: T) => (v.last_scraped_at ? Date.parse(v.last_scraped_at) : 0);
   return [...venues].sort((a, b) => rank(a) - rank(b) || last(a) - last(b));
+}
+
+// Rooms that only book one kind of music, for listings that name no genre themselves.
+const VENUE_GENRES: [string, Genre][] = [
+  ["Arthur's Tavern", "jazz"], ["Birdland Jazz Club", "jazz"], ["Brownstonejazz", "jazz"], ["Cellar Dog", "jazz"],
+  ["Dizzy's Club", "jazz"], ["Mezzrow", "jazz"], ["Terra Blues", "blues"], ["The Django", "jazz"],
+  ["Village Vanguard", "jazz"],
+];
+const BY_VENUE = new Map(VENUE_GENRES.map(([name, genre]) => [normalizeName(name), genre]));
+
+/** For a listing that names no genre: what is known about who plays, then what the venue always books. */
+export function fallbackGenres(venueName: string, performers: string[] = []): Genre[] {
+  const fromPerformers = genresIn(...performers);
+  if (fromPerformers.length > 0) return fromPerformers;
+  const known = BY_VENUE.get(normalizeName(venueName));
+  return known ? [known] : genresIn(venueName);
 }

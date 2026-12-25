@@ -27,7 +27,7 @@ export interface SeoEvent {
   time_start: string | null; // HH:MM[:SS]
   time_end: string | null;
   event_type: string;
-  price_type: string;
+  price_type: string | null; // null when the venue's page states no price
   price_amount: number | null;
   source_url: string | null;
   venues: SeoVenue | null;
@@ -109,7 +109,8 @@ function formatTime(t: string | null): string | null {
 function priceText(e: Pick<SeoEvent, "price_type" | "price_amount">): string {
   if (e.price_type === "free") return "Free";
   if (e.price_amount != null) return `$${e.price_amount}`;
-  return e.price_type === "cover" ? "Cover charge" : "Ticketed";
+  if (e.price_type === "cover") return "Cover charge";
+  return e.price_type === "ticketed" ? "Ticketed" : "";
 }
 
 /** New York's UTC offset on a given date, such as "-05:00" in winter or "-04:00" in summer. */
@@ -182,14 +183,14 @@ export function buildEventMeta(e: SeoEvent): PageMeta {
 
   const title = truncate(`${e.event_name}${where} · ${when} | ${SITE_NAME}`, 70);
   const description = truncate(
-    `${type}${where}${hood} on ${when}${time ? ` at ${time}` : ""}. ${priceText(e)}. Find more hidden live music in NYC on ${SITE_NAME}.`,
+    `${type}${where}${hood} on ${when}${time ? ` at ${time}` : ""}.${priceText(e) ? ` ${priceText(e)}.` : ""} Find more hidden live music in NYC on ${SITE_NAME}.`,
     160,
   );
 
   const details = [
     `<li>${escapeHtml(type)}</li>`,
     `<li>${escapeHtml(when)}${time ? ` · ${escapeHtml(time)}` : ""}</li>`,
-    `<li>${escapeHtml(priceText(e))}</li>`,
+    priceText(e) ? `<li>${escapeHtml(priceText(e))}</li>` : "",
     v ? `<li><a href="${venueUrl(v)}">${escapeHtml(v.name)}</a>, ${escapeHtml(v.address)}</li>` : "",
     e.artist_name ? `<li>Featuring ${escapeHtml(e.artist_name)}</li>` : "",
   ].join("");
