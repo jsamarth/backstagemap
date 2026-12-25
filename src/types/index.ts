@@ -6,10 +6,10 @@ export type Venue = Tables<"venues">;
 export type Event = Pick<
   Tables<"events">,
   | "id" | "venue_id" | "event_name" | "artist_name" | "date" | "time_start" | "time_end"
-  | "price_type" | "price_amount" | "event_type" | "source_url" | "hidden_reason"
+  | "later_times" | "price_type" | "price_amount" | "genres" | "event_type" | "source_url" | "hidden_reason"
 >;
 export const EVENT_COLUMNS =
-  "id, venue_id, event_name, artist_name, date, time_start, time_end, price_type, price_amount, event_type, source_url, hidden_reason";
+  "id, venue_id, event_name, artist_name, date, time_start, time_end, later_times, price_type, price_amount, genres, event_type, source_url, hidden_reason";
 export type Bookmark = Tables<"bookmarks">;
 
 export type EventWithVenue = Event & {
@@ -68,6 +68,23 @@ export const PRICE_TYPE_LABELS: Record<PriceTypeKey, string> = {
   ticketed: "Ticketed",
 };
 
+/** The genres the scraper can store in events.genres (api/_lib/listingFacts.ts), and their names. */
+export const GENRE_LABELS: Record<string, string> = {
+  jazz: "Jazz",
+  blues: "Blues",
+  rock: "Rock",
+  punk_metal: "Punk / metal",
+  indie: "Indie",
+  pop: "Pop",
+  electronic: "Electronic",
+  hip_hop: "Hip-hop",
+  rnb_soul: "R&B / soul",
+  latin: "Latin",
+  folk_country: "Folk / country",
+  classical: "Classical",
+  global: "Global",
+};
+
 export interface FilterState {
   /** Start date (YYYY-MM-DD), or null for any upcoming date. */
   date: string | null;
@@ -77,6 +94,7 @@ export interface FilterState {
   eventTypes: FilterEventTypeKey[];
   priceTypes: PriceTypeKey[];
   timeOfDay: ("afternoon" | "evening" | "late_night")[];
+  genres: string[];
   venueIds: string[];
 }
 

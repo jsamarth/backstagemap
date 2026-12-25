@@ -6,6 +6,7 @@ import { EVENT_TYPE_LABELS, EVENT_TYPE_COLORS, formatNeighborhood, PRICE_TYPE_LA
 import { format } from "date-fns";
 import { useEventAnalytics } from "@/hooks/useEventAnalytics";
 import { countHumanAction } from "@/lib/humanVisits";
+import { timesLabel } from "@/lib/eventFormat";
 import { shareOrCopy } from "@/lib/share";
 import { PerformerLinks } from "@/components/PerformerLinks";
 
@@ -219,7 +220,7 @@ function PanelContent({
         </div>
         {event.time_start && (
           <span className="text-muted-foreground">
-            {formatTime(event.time_start)}
+            {timesLabel(event)}
             {event.time_end && ` – ${formatTime(event.time_end)}`}
           </span>
         )}
@@ -232,7 +233,7 @@ function PanelContent({
           <span className="text-pin-jam-session font-semibold">Free</span>
         ) : (
           <span>
-            {PRICE_TYPE_LABELS[event.price_type as keyof typeof PRICE_TYPE_LABELS]}
+            {event.price_type ? PRICE_TYPE_LABELS[event.price_type] : "Price not listed"}
             {event.price_amount && ` · $${event.price_amount}`}
           </span>
         )}
