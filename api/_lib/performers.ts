@@ -9,6 +9,8 @@ import { serviceClient } from "./pipeline.js";
 import { nycToday } from "./scrapeRules.js";
 import {
   combine,
+  exactMusicBrainz,
+  exactSpotify,
   hideDecision,
   isNameInText,
   isUsableName,
@@ -27,7 +29,6 @@ import {
   type PerformerResult,
   type SpArtist,
   type SpCandidate,
-  type WdCandidate,
   type WdEntity,
 } from "./performerRules.js";
 
@@ -67,13 +68,13 @@ async function wikidataEntities(ids: string[]): Promise<WdEntity[]> {
   return Object.values(data.entities ?? {}).filter((e) => e && e.id);
 }
 
-async function lookupWikidata(name: string): Promise<WdCandidate | null> {
+async function searchWikidata(name: string): Promise<WdEntity[]> {
   const url =
     "https://www.wikidata.org/w/api.php?action=wbsearchentities&format=json&language=en&uselang=en&type=item&limit=7" +
     `&search=${encodeURIComponent(name)}`;
   const data = await getJson<{ search?: { id: string }[] }>(url);
   const ids = (data.search ?? []).map((s) => s.id).slice(0, 7);
-  return pickWikidata(name, await wikidataEntities(ids));
+  return wikidataEntities(ids);
 }
 
 // ---------- MusicBrainz (1 request per second) ----------
@@ -95,10 +96,10 @@ async function mbGet<T>(url: string): Promise<T> {
   }
 }
 
-async function searchMusicBrainz(name: string): Promise<MbCandidate | null> {
+async function searchMusicBrainz(name: string): Promise<MbArtist[]> {
   const q = encodeURIComponent(`artist:"${name.replace(/"/g, "")}"`);
-  const data = await mbGet<{ artists?: MbArtist[] }>(`https://musicbrainz.org/ws/2/artist/?query=${q}&fmt=json&limit=5`);
-  return pickMusicBrainz(name, data.artists ?? []);
+  const data = await mbGet<{ artists?: MbArtist[] }>(`https://musicbrainz.org/ws/2/artist/?query=${q}&fmt=json&limit=10`);
+  return data.artists ?? [];
 }
 
 async function musicBrainzById(id: string): Promise<{ artist: MbArtist; relations: MbRelation[] }> {
@@ -127,14 +128,14 @@ async function spotifyAccessToken(): Promise<string> {
   return data.access_token;
 }
 
-async function searchSpotify(name: string): Promise<SpCandidate | null> {
+async function searchSpotify(name: string): Promise<SpArtist[]> {
   const token = await spotifyAccessToken();
   // The Personal tier caps search at 10 results.
   const data = await getJson<{ artists?: { items?: SpArtist[] } }>(
     `https://api.spotify.com/v1/search?type=artist&limit=10&q=${encodeURIComponent(name)}`,
     { headers: { Authorization: `Bearer ${token}` } },
   );
-  return pickSpotify(name, data.artists?.items ?? []);
+  return data.artists?.items ?? [];
 }
 
 // ---------- One performer ----------
@@ -142,8 +143,10 @@ async function searchSpotify(name: string): Promise<SpCandidate | null> {
 export interface Lookup extends PerformerResult {
   name: string;
   errors: string[];
-  /** Spotify gave an answer, or another source already had the link. False when the call failed. */
+  /** Spotify gave an answer. False when the call failed or no keys are set. */
   spotifyChecked: boolean;
+  /** Neither MusicBrainz nor Spotify answered, so this says little about who the act is. */
+  inconclusive: boolean;
 }
 
 /** Look one name up everywhere. Source failures are recorded, not thrown. */
@@ -158,13 +161,22 @@ export async function lookupPerformer(name: string): Promise<Lookup> {
     }
   };
 
-  let wd = await attempt("wikidata", () => lookupWikidata(name));
+  const [wdItems, spArtists] = await Promise.all([
+    attempt("wikidata", () => searchWikidata(name)),
+    spotifyEnabled() ? attempt("spotify", () => searchSpotify(name)) : null,
+  ]);
+  const mbArtists = await attempt("musicbrainz search", () => searchMusicBrainz(name));
 
-  // MusicBrainz only when Wikidata found no music match: Wikidata already carries the
-  // Spotify, Bandcamp and other links, and MusicBrainz often turns away Vercel's shared IPs.
+  // Several acts with this name, in any source: a match then needs more than the name.
+  const shared = exactMusicBrainz(name, mbArtists ?? []).length > 1 || exactSpotify(name, spArtists ?? []).length > 1;
+  // With neither source to say whether the name is shared, a match can't be trusted.
+  const sharedUnknown = !mbArtists && !spArtists;
+
+  let wd = pickWikidata(name, wdItems ?? [], shared || sharedUnknown);
+
   let mb: MbCandidate | null = null;
   let mbLinks: (PerformerLinks & { wikidataId: string | null }) | null = null;
-  const mbId = wd?.music ? null : (await attempt("musicbrainz search", () => searchMusicBrainz(name)))?.id ?? null;
+  const mbId = wd?.music ? null : (pickMusicBrainz(name, mbArtists ?? [], shared)?.id ?? null);
   if (mbId) {
     const full = await attempt("musicbrainz", () => musicBrainzById(mbId));
     if (full) {
@@ -179,17 +191,16 @@ export async function lookupPerformer(name: string): Promise<Lookup> {
     if (entity) wd = readWikidata(entity);
   }
 
-  let sp: SpCandidate | null = null;
   const knownSpotify = wd?.links.spotify_url ?? mbLinks?.spotify_url ?? null;
-  let spotifyChecked = spotifyEnabled();
-  if (spotifyChecked && !knownSpotify) {
-    const errorsBefore = errors.length;
-    sp = await attempt("spotify", () => searchSpotify(name));
-    // Leave a failed search unchecked, so a later run's backfill tries it again.
-    spotifyChecked = errors.length === errorsBefore;
-  }
+  const sp = knownSpotify || shared ? null : pickSpotify(name, spArtists ?? []);
 
-  return { name, errors, spotifyChecked, ...combine({ wd, mb, mbLinks, sp }) };
+  return {
+    name,
+    errors,
+    spotifyChecked: spArtists !== null,
+    inconclusive: sharedUnknown,
+    ...combine({ wd, mb, mbLinks, sp }),
+  };
 }
 
 // ---------- Finding performer names ----------
@@ -335,37 +346,41 @@ export async function performersReady(supabase: SupabaseClient): Promise<boolean
   return !error;
 }
 
-async function spotifyBackfill(supabase: SupabaseClient, limit: number, now: string) {
-  if (!spotifyEnabled() || limit <= 0) return 0;
-  const { data } = await supabase
+/** Matches made before this time used looser rules (one same-name act was enough), so they are looked up again. */
+const MATCH_RULES_SINCE = "2026-12-25T20:30:00Z";
+
+/**
+ * Looks up again: musicians matched under the old rules, and performers whose Spotify search
+ * failed. A match that no longer holds loses its links.
+ */
+async function recheckMatches(supabase: SupabaseClient, limit: number, now: string, deadline: number) {
+  const out = { rechecked: 0, unlinked: 0 };
+  if (limit <= 0) return out;
+  let query = supabase
     .from("performers")
     .select("id, name, kind")
     .neq("kind", "not_musician")
-    .is("spotify_url", null)
-    .is("spotify_checked_at", null)
-    .not("checked_at", "is", null)
-    .limit(limit);
-  let found = 0;
+    .not("checked_at", "is", null);
+  const oldMatch = `and(kind.eq.musician,checked_at.lt."${MATCH_RULES_SINCE}")`;
+  query = spotifyEnabled() ? query.or(`${oldMatch},spotify_checked_at.is.null`) : query.or(oldMatch);
+  const { data, error } = await query.order("checked_at", { ascending: true }).limit(limit);
+  if (error) console.warn(`[performers] recheck query failed: ${error.message}`);
   let failures = 0;
   for (const p of data ?? []) {
-    let sp: SpCandidate | null = null;
-    try {
-      sp = await searchSpotify(p.name);
-    } catch (err) {
-      console.warn(`[performers] spotify backfill failed for ${p.name}: ${(err as Error).message}`);
-      // Bad keys, rate limit or an outage: try again next run. One name that always
-      // fails must not hold up the rest, so only stop after a few failures.
+    if (Date.now() > deadline) break;
+    const l = await lookupPerformer(p.name);
+    if (l.inconclusive || l.errors.some((e) => e.startsWith("wikidata"))) {
+      console.warn(`[performers] recheck failed for ${p.name}: ${l.errors.join("; ")}`);
+      // An outage: keep the row as it is and try again next run. One name that always fails
+      // must not hold up the rest, so only stop after a few failures.
       if (++failures >= 3) break;
       continue;
     }
-    const update: Record<string, unknown> = { spotify_checked_at: now };
-    if (sp && !sp.comedy) {
-      found++;
-      Object.assign(update, { spotify_url: sp.url, spotify_id: sp.id, kind: "musician" });
-    }
-    await supabase.from("performers").update(update).eq("id", p.id);
+    await supabase.from("performers").update(performerUpdate(l, now)).eq("id", p.id);
+    out.rechecked++;
+    if (p.kind === "musician" && l.kind !== "musician") out.unlinked++;
   }
-  return found;
+  return out;
 }
 
 export interface PerformerBatchSummary {
@@ -375,7 +390,9 @@ export interface PerformerBatchSummary {
   musicians: number;
   notMusicians: number;
   hidden: { event: string; reason: string }[];
-  spotifyBackfilled: number;
+  rechecked: number;
+  /** Of those, how many turned out not to be a sure match. */
+  unlinked: number;
   errors: number;
   seconds: number;
 }
@@ -391,7 +408,8 @@ export async function runPerformerBatch(opts: { maxEvents: number; maxLookups: n
     musicians: 0,
     notMusicians: 0,
     hidden: [],
-    spotifyBackfilled: 0,
+    rechecked: 0,
+    unlinked: 0,
     errors: 0,
     seconds: 0,
   };
@@ -491,7 +509,10 @@ export async function runPerformerBatch(opts: { maxEvents: number; maxLookups: n
     summary.events++;
   }
 
-  summary.spotifyBackfilled = await spotifyBackfill(supabase, opts.maxLookups - summary.performersLookedUp, now);
+  Object.assign(
+    summary,
+    await recheckMatches(supabase, opts.maxLookups - summary.performersLookedUp, now, started + opts.budgetMs),
+  );
   summary.seconds = Math.round((Date.now() - started) / 1000);
   return summary;
 }

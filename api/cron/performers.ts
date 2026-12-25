@@ -4,7 +4,7 @@ import { previewPerformers, runPerformerBatch } from "../_lib/performers.js";
 import { scheduleCaller } from "../_lib/scheduleAuth.js";
 
 // Hobby plans cap functions at 300 seconds. MusicBrainz allows one request a second,
-// so a run looks up at most 30 new performers and stops starting events at 220 seconds.
+// so a run looks up at most 60 performers and stops starting events at 220 seconds.
 export const config = { maxDuration: 300 };
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
@@ -27,9 +27,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (!caller) return res.status(401).json({ error: "Unauthorized" });
 
   const run = async () => {
-    const summary = await runPerformerBatch({ maxEvents: 40, maxLookups: 30, budgetMs: 220_000 });
+    const summary = await runPerformerBatch({ maxEvents: 40, maxLookups: 60, budgetMs: 220_000 });
     console.log(
-      `[cron/performers] via=${caller} events=${summary.events} lookedUp=${summary.performersLookedUp} hidden=${summary.hidden.length} spotify=${summary.spotifyBackfilled} errors=${summary.errors} seconds=${summary.seconds}${summary.skipped ? ` skipped=${summary.skipped}` : ""}`,
+      `[cron/performers] via=${caller} events=${summary.events} lookedUp=${summary.performersLookedUp} hidden=${summary.hidden.length} rechecked=${summary.rechecked} unlinked=${summary.unlinked} errors=${summary.errors} seconds=${summary.seconds}${summary.skipped ? ` skipped=${summary.skipped}` : ""}`,
     );
     return summary;
   };
