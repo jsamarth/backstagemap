@@ -1,4 +1,3 @@
-import { supabase } from "@/integrations/supabase/client";
 import { nycToday } from "@/lib/dates";
 
 /** What counts as a real person using the site. Loading a page does not. */
@@ -43,10 +42,14 @@ export function countHumanAction(action: HumanAction) {
     const actions = countedToday(today);
     if (actions.includes(action)) return;
     localStorage.setItem(VISIT_KEY, JSON.stringify({ day: today, actions: [...actions, action] }));
-    // The request is only sent once .then is called.
-    supabase
-      .rpc("record_human_action", { p_action: action, p_new_visit: actions.length === 0 })
-      .then(() => {}, () => {});
+    const key = import.meta.env.VITE_SUPABASE_ANON_KEY;
+    fetch(`${import.meta.env.VITE_SUPABASE_URL}/rest/v1/rpc/record_human_action`, {
+      method: "POST",
+      headers: { apikey: key, Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ p_action: action, p_new_visit: actions.length === 0 }),
+      // Plain pages open shows with an ordinary link, which would cancel the request otherwise.
+      keepalive: true,
+    }).catch(() => {});
   } catch {
     // Storage is blocked: better to miss a visit than to count it on every action.
   }

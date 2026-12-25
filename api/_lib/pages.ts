@@ -1,0 +1,421 @@
+// Pages that are plain HTML for everyone: topic pages, venue pages, and the text behind the
+// map on the homepage. Search engines and AI assistants read exactly what visitors see.
+// Class names are Tailwind's; tailwind.config.ts scans this folder.
+
+import {
+  SITE_NAME,
+  SITE_URL,
+  buildVenueLd,
+  escapeHtml,
+  eventUrl,
+  formatDate,
+  formatTime,
+  truncate,
+  venueUrl,
+  type PageMeta,
+  type SeoEvent,
+  type SeoVenue,
+} from "./seo.js";
+import {
+  boroughOf,
+  liveTopics,
+  neighborhoodLabel,
+  placeOf,
+  sortShows,
+  topicEvents,
+  worthListing,
+  type Topic,
+} from "./topics.js";
+import { addDays } from "./scrapeRules.js";
+
+/** A page stops adding days once it has this many shows, but always finishes the day. */
+const ENOUGH_SHOWS = 80;
+const HOME_SHOWS = 60;
+const WEEKS = { 2: "two", 4: "four" };
+
+const TYPE_LABEL: Record<string, string> = {
+  live_band: "Live band",
+  dj: "DJ",
+  open_mic: "Open mic / jam",
+  jam_session: "Open mic / jam",
+};
+const TYPE_DOT: Record<string, string> = {
+  live_band: "bg-pin-live-band",
+  dj: "bg-pin-dj",
+  open_mic: "bg-pin-open-mic",
+  jam_session: "bg-pin-open-mic",
+};
+
+// ── Wording ──────────────────────────────────────────────────────────────────
+
+/** Links stay on the same site, so a preview or test copy never sends people to the live one. */
+const local = (url: string) => url.replace(SITE_URL, "") || "/";
+
+export function plural(n: number, one: string, many = `${one}s`): string {
+  return `${n} ${n === 1 ? one : many}`;
+}
+
+function joinAnd(items: string[]): string {
+  return items.length < 2 ? items.join("") : `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`;
+}
+
+/** "Friday, December 25" */
+export function longDate(date: string): string {
+  return new Date(`${date}T12:00:00Z`).toLocaleDateString("en-US", {
+    weekday: "long",
+    month: "long",
+    day: "numeric",
+    timeZone: "UTC",
+  });
+}
+
+/** "Fri, Dec 25" */
+const shortDate = (date: string) => formatDate(date).replace(/, \d{4}$/, "");
+
+/** Short enough to stay on one line on a phone, like every heading below the first. */
+function dayHeading(date: string, tonight: string): string {
+  if (date === tonight) return `Tonight, ${shortDate(date)}`;
+  if (date === addDays(tonight, 1)) return `Tomorrow, ${shortDate(date)}`;
+  return longDate(date);
+}
+
+/** Up to three shows at different venues. Evening shows come first: they are what "tonight" means. */
+function examples(events: SeoEvent[]): string {
+  const seen = new Set<string>();
+  const evening = (e: SeoEvent) => (e.time_start ?? "") >= "19:00";
+  const picked = [...events.filter(evening), ...events.filter((e) => !evening(e))].filter((e) => {
+    if (!e.venues || seen.has(e.venues.id)) return false;
+    seen.add(e.venues.id);
+    return true;
+  });
+  const named = picked.slice(0, 3).map((e) => {
+    const time = formatTime(e.time_start);
+    return `${truncate(e.event_name, 45)} at ${e.venues!.name}${time ? ` (${time})` : ""}`;
+  });
+  return joinAnd(named);
+}
+
+// ── Building blocks ──────────────────────────────────────────────────────────
+
+const LINK = "underline underline-offset-2 hover:text-foreground";
+const H2 = "text-balance font-display text-lg font-semibold mt-10 mb-3";
+const CHIP = "inline-block rounded-full border border-border bg-card px-3 py-2 text-sm hover:bg-accent";
+
+function showRow(e: SeoEvent, withVenue: boolean, withDate = false): string {
+  const v = e.venues;
+  const time = formatTime(e.time_start) ?? "Time TBA";
+  const price = e.price_amount != null && e.price_amount > 0 ? `$${e.price_amount}` : "";
+  const place = v?.neighborhood ? neighborhoodLabel(v.neighborhood) : "";
+  return (
+    `<li class="rounded-lg border border-border bg-card p-3">` +
+    `<p class="flex items-center gap-2 text-xs text-muted-foreground">` +
+    `<span class="h-2 w-2 shrink-0 rounded-full ${TYPE_DOT[e.event_type] ?? "bg-primary"}"></span>` +
+    `<span class="font-semibold text-foreground">${withDate ? `${escapeHtml(shortDate(e.date))}, ` : ""}${escapeHtml(time)}</span>` +
+    `<span>${escapeHtml(TYPE_LABEL[e.event_type] ?? "Live music")}</span>` +
+    (price ? `<span class="ml-auto">${escapeHtml(price)}</span>` : "") +
+    `</p>` +
+    `<a data-count="show" class="mt-1 block font-display text-sm font-semibold hover:underline" href="${local(eventUrl(e))}">${escapeHtml(e.event_name)}</a>` +
+    (withVenue && v
+      ? `<p class="text-xs text-muted-foreground"><a data-count="show" class="${LINK}" href="${local(venueUrl(v))}">${escapeHtml(v.name)}</a>${place ? `, ${escapeHtml(place)}` : ""}</p>`
+      : "") +
+    `</li>`
+  );
+}
+
+const showList = (rows: string[]) => `<ul class="space-y-2">${rows.join("")}</ul>`;
+
+function byDay(events: SeoEvent[], tonight: string, withVenue: boolean): string {
+  return [...new Set(events.map((e) => e.date))]
+    .map(
+      (date) =>
+        `<section><h2 class="${H2}">${escapeHtml(dayHeading(date, tonight))}</h2>` +
+        `${showList(events.filter((e) => e.date === date).map((e) => showRow(e, withVenue)))}</section>`,
+    )
+    .join("");
+}
+
+function topicLinks(heading: string, topics: { topic: Topic; count: number }[]): string {
+  if (topics.length === 0) return "";
+  return (
+    `<nav aria-label="${escapeHtml(heading)}"><h2 class="${H2}">${escapeHtml(heading)}</h2><ul class="flex flex-wrap gap-2">` +
+    topics
+      .map(({ topic }) => `<li><a class="${CHIP}" href="${topic.path}">${escapeHtml(topic.heading)}</a></li>`)
+      .join("") +
+    `</ul></nav>`
+  );
+}
+
+function page(content: string, mapHref = "/"): string {
+  return (
+    `<div class="min-h-screen bg-background font-body text-foreground">` +
+    `<header class="border-b border-border"><div class="mx-auto flex max-w-2xl items-center justify-between gap-4 px-4 py-3">` +
+    `<a href="/" class="flex items-center gap-2 font-display text-sm font-bold"><img src="/logo-no-bg.png" alt="" width="32" height="32" class="h-8 w-8" />${SITE_NAME}</a>` +
+    `<a href="${mapHref}" class="rounded-full bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90">Open the map</a>` +
+    `</div></header>` +
+    `<main class="mx-auto max-w-2xl px-4 pb-12 pt-8">${content}</main>` +
+    `<footer class="border-t border-border"><div class="mx-auto max-w-2xl space-y-2 px-4 py-6 text-xs text-muted-foreground">` +
+    `<p>${SITE_NAME} is a free map of live music in New York City. Listings come from venues' own websites and are rechecked regularly, but they can change. Check with the venue before you go.</p>` +
+    `<p><a class="${LINK}" href="/live-music/nyc">All live music</a> · <a class="${LINK}" href="/?contact=listing">Correct or remove a listing</a> · <a class="${LINK}" href="/privacy">Privacy</a></p>` +
+    // The same credit as in the map's About box, which these pages don't have.
+    `<p>Venue locations from <a class="${LINK}" href="https://docs.overturemaps.org/attribution">Overture Maps</a>, © 2024 Foursquare Labs, Inc., and NYC Open Data</p>` +
+    `</div></footer></div>`
+  );
+}
+
+const h1 = (text: string) => `<h1 class="text-balance font-display text-2xl font-bold sm:text-3xl">${escapeHtml(text)}</h1>`;
+/** When a title needs two lines, it breaks before "in the East Village", never inside it. */
+const topicH1 = (text: string) =>
+  h1(text).replace(/ (in .+)<\/h1>$/, ' <span class="inline-block">$1</span></h1>');
+/** Keeps "8 PM" and "December 25" whole when a line wraps. */
+const unbroken = (html: string) =>
+  html
+    .replace(/(\d) (AM|PM)\b/g, "$1&nbsp;$2")
+    .replace(/\b(January|February|March|April|May|June|July|August|September|October|November|December) (\d)/g, "$1&nbsp;$2");
+const para = (text: string) => `<p class="mt-3 text-pretty text-muted-foreground">${unbroken(escapeHtml(text))}</p>`;
+
+function listLd(name: string, url: string, events: SeoEvent[]) {
+  return {
+    "@context": "https://schema.org",
+    "@type": "CollectionPage",
+    name,
+    url,
+    mainEntity: {
+      "@type": "ItemList",
+      numberOfItems: events.length,
+      itemListElement: events.map((e, i) => ({
+        "@type": "ListItem",
+        position: i + 1,
+        name: e.event_name,
+        url: eventUrl(e),
+      })),
+    },
+  };
+}
+
+// ── Topic pages ──────────────────────────────────────────────────────────────
+
+/** Whole days from the start of the list, until there are enough shows. */
+function firstDays(events: SeoEvent[]): SeoEvent[] {
+  const last = events[ENOUGH_SHOWS - 1]?.date;
+  return last ? events.filter((e) => e.date <= last) : events;
+}
+
+/** Short paragraphs. The first sentence answers the search, so it can be quoted on its own. */
+function topicLead(topic: Topic, events: SeoEvent[], tonight: string): string[] {
+  const { kind, place } = topic;
+  const count = (n: number) => plural(n, kind.one, kind.many);
+  if (topic.when === "weekend") {
+    if (events.length === 0) return [`${SITE_NAME} has no shows listed in NYC this weekend yet.`];
+    const days = [...new Set(events.map((e) => e.date))];
+    const perDay = days.map((d) => `${events.filter((e) => e.date === d).length} on ${longDate(d)}`);
+    return [`${SITE_NAME} lists ${count(events.length)} in NYC this weekend: ${joinAnd(perDay)}.`];
+  }
+  const tonights = events.filter((e) => e.date === tonight);
+  if (tonights.length > 0) {
+    const rest = events.length - tonights.length;
+    return [
+      `${SITE_NAME} lists ${count(tonights.length)} in ${place.name} tonight, ${longDate(tonight)}` +
+        (rest > 0 ? `, and ${rest} more over the following ${WEEKS[kind.weeks]} weeks.` : "."),
+      `On tonight: ${examples(tonights)}.`,
+    ];
+  }
+  const none = `${SITE_NAME} has no ${kind.many} listed in ${place.name} tonight, ${longDate(tonight)}.`;
+  if (events.length === 0) return [none];
+  const next = events.filter((e) => e.date === events[0].date);
+  return [none, `Next, on ${longDate(next[0].date)}: ${examples(next)}.`];
+}
+
+function busiestVenues(events: SeoEvent[]): string {
+  const counts = new Map<string, { venue: SeoVenue; n: number }>();
+  for (const { venues } of events) {
+    if (!venues) continue;
+    const entry = counts.get(venues.id) ?? { venue: venues, n: 0 };
+    entry.n++;
+    counts.set(venues.id, entry);
+  }
+  return [...counts.values()]
+    .sort((a, b) => b.n - a.n || a.venue.name.localeCompare(b.venue.name))
+    .slice(0, 8)
+    .map(
+      ({ venue, n }) =>
+        `<li><a data-count="show" class="${LINK}" href="${local(venueUrl(venue))}">${escapeHtml(venue.name)}</a>` +
+        `${venue.neighborhood ? `, ${escapeHtml(neighborhoodLabel(venue.neighborhood))}` : ""}: ${plural(n, "show")}</li>`,
+    )
+    .join("");
+}
+
+function topicTitle(topic: Topic, tonight: string): string {
+  const title = topic.when === "upcoming" ? `${topic.heading}: tonight and coming up` : topic.heading;
+  const dated = topic.when === "tonight" ? `${title}, ${shortDate(tonight)}` : title;
+  return `${dated} | ${SITE_NAME}`;
+}
+
+export function buildTopicPage(topic: Topic, upcoming: SeoEvent[], tonight: string): PageMeta {
+  const events = topicEvents(topic, upcoming, tonight);
+  const shown = firstDays(events);
+  const lead = topicLead(topic, events, tonight);
+  const canonical = `${SITE_URL}${topic.path}`;
+
+  const live = liveTopics(upcoming, tonight).filter((t) => t.topic.path !== topic.path);
+  const samePlace = live.filter((t) => t.topic.place === topic.place);
+  const sameKind = live.filter((t) => t.topic.kind === topic.kind && t.topic.place !== topic.place);
+  const venues = busiestVenues(events);
+  const venueWindow = topic.when === "tonight" ? "tonight" : topic.when === "weekend" ? "this weekend" : `in the next ${WEEKS[topic.kind.weeks]} weeks`;
+
+  const body = page(
+    topicH1(topic.heading) +
+      lead.map(para).join("") +
+      (topic.kind.note ? para(topic.kind.note) : "") +
+      byDay(shown, tonight, true) +
+      (shown.length < events.length
+        ? `<p class="mt-6 text-sm text-muted-foreground">There are ${events.length - shown.length} more on later dates. <a class="${LINK}" href="/">See them on the map</a>.</p>`
+        : "") +
+      (venues
+        ? `<section><h2 class="${H2}">Busiest venues</h2><p class="mb-3 text-sm text-muted-foreground">Most ${escapeHtml(topic.kind.many)} ${venueWindow}.</p><ul class="space-y-1 text-sm text-muted-foreground">${venues}</ul></section>`
+        : "") +
+      topicLinks(topic.place.name.length <= 20 ? `More in ${topic.place.name}` : "More in this area", samePlace) +
+      topicLinks(`${topic.kind.heading} in other areas`, sameKind),
+  );
+
+  return {
+    title: topicTitle(topic, tonight),
+    description: truncate(lead.join(" "), 160),
+    canonical,
+    jsonLd: listLd(topic.heading, canonical, shown),
+    body,
+    noindex: !worthListing(events),
+  };
+}
+
+// ── Venue pages ──────────────────────────────────────────────────────────────
+
+/** What a venue mostly hosts, once there are enough shows to say. */
+function usualShows(upcoming: SeoEvent[]): string {
+  if (upcoming.length < 5) return "";
+  const share = (type: string[]) => upcoming.filter((e) => type.includes(e.event_type)).length / upcoming.length;
+  const what =
+    share(["live_band"]) >= 0.7
+      ? "Most of them are live bands."
+      : share(["dj"]) >= 0.7
+        ? "Most of them are DJ nights."
+        : share(["open_mic", "jam_session"]) >= 0.7
+          ? "Most of them are open mics or jam sessions."
+          : "";
+  const prices = upcoming.flatMap((e) => (e.price_amount ? [e.price_amount] : []));
+  const low = Math.min(...prices);
+  const high = Math.max(...prices);
+  const cost =
+    prices.length >= 3 ? ` Listed prices ${low === high ? `are $${low}` : `run from $${low} to $${high}`}.` : "";
+  return `${what}${cost}`.trim();
+}
+
+export interface VenuePageData {
+  venue: SeoVenue;
+  /** This venue's shows from tonight on. */
+  upcoming: SeoEvent[];
+  /** Its latest past shows, newest first. */
+  past: SeoEvent[];
+  /** Every venue's shows in the coming days, for what's nearby. */
+  city: SeoEvent[];
+  tonight: string;
+}
+
+export function buildVenuePage({ venue, upcoming, past, city, tonight }: VenuePageData): PageMeta {
+  const shows = sortShows(upcoming);
+  const hood = venue.neighborhood ? neighborhoodLabel(venue.neighborhood) : null;
+  const borough = boroughOf(venue);
+  const area = [hood, borough].filter((p, i, all) => p && all.indexOf(p) === i).join(", ");
+  const place = placeOf(venue);
+
+  const next = shows[0];
+  const nextTime = next ? formatTime(next.time_start) : null;
+  const last = shows.at(-1);
+  const lead = next
+    ? `${SITE_NAME} lists ${plural(shows.length, "upcoming show")} at ${venue.name}` +
+      `${last && last.date !== next.date ? `, from ${longDate(next.date)} to ${longDate(last.date)}` : ""}. ` +
+      `${next.date === tonight ? "Tonight" : "Next up"}: ${truncate(next.event_name, 80)}` +
+      `${next.date === tonight ? "" : ` on ${longDate(next.date)}`}${nextTime ? ` at ${nextTime}` : ""}.`
+    : `${SITE_NAME} has no upcoming shows listed at ${venue.name} right now. The venue's own website may have more.`;
+
+  const nearby = place
+    ? sortShows(
+        city.filter((e) => e.venues && e.venues.id !== venue.id && place.keys!.includes(e.venues.neighborhood ?? "")),
+      ).slice(0, 6)
+    : [];
+  const topics = liveTopics(city, tonight).filter(
+    ({ topic }) =>
+      topic.path === "/live-music/tonight" ||
+      (place && topic.place === place) ||
+      (topic.place.slug === borough?.toLowerCase() && topic.kind.slug === "live-music"),
+  );
+
+  const website = venue.website_url && /^https?:\/\//i.test(venue.website_url) ? venue.website_url : null;
+  const facts =
+    `<dl class="mt-6 space-y-2 text-sm">` +
+    `<div><dt class="inline font-semibold">Address: </dt><dd class="inline text-muted-foreground">${escapeHtml(venue.address.replace(/, USA$/, ""))}</dd></div>` +
+    (area
+      ? `<div><dt class="inline font-semibold">Area: </dt><dd class="inline text-muted-foreground">${escapeHtml(area)}</dd></div>`
+      : "") +
+    (website
+      ? `<div><dt class="inline font-semibold">Website: </dt><dd class="inline text-muted-foreground"><a class="${LINK}" href="${escapeHtml(website)}" rel="noopener" target="_blank">${escapeHtml(new URL(website).hostname.replace(/^www\./, ""))}</a></dd></div>`
+      : "") +
+    `</dl>`;
+
+  const usual = usualShows(shows);
+  const body = page(
+    h1(venue.name) +
+      `<p class="mt-1 font-display text-lg font-semibold">Upcoming live music</p>` +
+      para(lead) +
+      (usual ? para(usual) : "") +
+      facts +
+      byDay(shows, tonight, false) +
+      (past.length > 0
+        ? `<section><h2 class="${H2}">Recent shows</h2><ul class="space-y-1 text-sm text-muted-foreground">` +
+          past.map((e) => `<li>${escapeHtml(e.event_name)}, ${escapeHtml(formatDate(e.date))}</li>`).join("") +
+          `</ul></section>`
+        : "") +
+      (nearby.length > 0
+        ? `<section><h2 class="${H2}">Nearby shows</h2><p class="mb-3 text-sm text-muted-foreground">Coming up in ${escapeHtml(place!.name)}.</p>${showList(nearby.map((e) => showRow(e, true, true)))}</section>`
+        : "") +
+      topicLinks("More live music", topics),
+    shows.length > 0 ? `${local(venueUrl(venue))}?map=1` : "/",
+  );
+
+  return {
+    // Joined areas such as "Midtown / Times Square" are too long for a title.
+    title: truncate(`${venue.name}: upcoming live music${hood ? ` in ${hood.split(" / ")[0]}` : ""}`, 70 - SITE_NAME.length - 3) + ` | ${SITE_NAME}`,
+    description: truncate(lead, 160),
+    canonical: venueUrl(venue),
+    jsonLd: buildVenueLd(venue, shows),
+    body,
+  };
+}
+
+// ── Homepage ─────────────────────────────────────────────────────────────────
+
+export function buildHomePage(upcoming: SeoEvent[], tonight: string): PageMeta {
+  const tonights = sortShows(upcoming.filter((e) => e.date === tonight && !e.hidden_reason));
+  const lead =
+    tonights.length > 0
+      ? `${SITE_NAME} is a free map of live music in New York City. It lists ${plural(tonights.length, "show")} tonight, ${longDate(tonight)}: ${examples(tonights)}${tonights.length > 3 ? " and more" : ""}.`
+      : `${SITE_NAME} is a free map of live music in New York City: live bands, DJ nights, open mics and jam sessions.`;
+  return {
+    title: `${SITE_NAME}: live music in NYC, on a map`,
+    description: "Find live music in NYC tonight, from small rooms to big stages: live bands, DJ nights, open mics and jam sessions on one free map.",
+    canonical: `${SITE_URL}/`,
+    jsonLd: {
+      "@context": "https://schema.org",
+      "@type": "WebSite",
+      name: SITE_NAME,
+      alternateName: "Backstage Map",
+      url: `${SITE_URL}/`,
+    },
+    // The app replaces this as soon as it starts.
+    body: page(
+      h1("Live music in New York City") +
+        para(lead) +
+        byDay(tonights.slice(0, HOME_SHOWS), tonight, true) +
+        topicLinks("Browse live music", liveTopics(upcoming, tonight)),
+    ),
+  };
+}

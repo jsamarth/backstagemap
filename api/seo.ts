@@ -2,15 +2,10 @@ import type { VercelRequest, VercelResponse } from "@vercel/node";
 import { createClient } from "@supabase/supabase-js";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
-import {
-  SEO_EVENT_FIELDS,
-  SITE_URL,
-  buildEventMeta,
-  buildVenueMeta,
-  renderHtml,
-  type PageMeta,
-  type SeoEvent,
-} from "./_lib/seo.js";
+import { VENUE_FIELDS, comingShows } from "./_lib/listings.js";
+import { buildHomePage, buildTopicPage, buildVenuePage } from "./_lib/pages.js";
+import { SEO_EVENT_FIELDS, SITE_URL, buildEventMeta, renderHtml, type PageMeta, type SeoEvent } from "./_lib/seo.js";
+import { findTopic, tonightNyc } from "./_lib/topics.js";
 
 // Public, read-only client. Row-level security applies, same as the browser app.
 const supabase = createClient(
@@ -18,98 +13,129 @@ const supabase = createClient(
   process.env.VITE_SUPABASE_PUBLISHABLE_KEY ?? process.env.VITE_SUPABASE_ANON_KEY!,
 );
 
+// Previews show made-up listings, which only the app knows about (see vite.config.ts).
+const IS_SAMPLE = process.env.VERCEL_ENV === "preview" && process.env.LIVE_PREVIEW !== "1";
+
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const VENUE_FIELDS = "id, name, address, neighborhood, latitude, longitude, website_url";
 
-let cachedTemplate: string | null = null;
+/** app.html starts the map; page.html is a plain page. The build makes both (see vercel.json). */
+type Template = "app.html" | "page.html";
+const templates = new Map<Template, string>();
 
-async function loadTemplate(req: VercelRequest): Promise<string> {
-  if (cachedTemplate) return cachedTemplate;
+async function loadTemplate(name: Template, req: VercelRequest): Promise<string> {
+  let html = templates.get(name);
+  if (html) return html;
   try {
     // Bundled via "includeFiles" in vercel.json.
-    cachedTemplate = await readFile(path.join(process.cwd(), "dist", "index.html"), "utf8");
+    html = await readFile(path.join(process.cwd(), "dist", name), "utf8");
   } catch {
-    // Fallback: static files are served before rewrites, so this returns the built shell.
-    const res = await fetch(`https://${req.headers.host}/index.html`);
+    // Fallback: static files are served before rewrites, so this returns the built page.
+    const res = await fetch(`https://${req.headers.host}/${name}`);
     if (!res.ok) throw new Error(`Template fetch failed: ${res.status}`);
-    cachedTemplate = await res.text();
+    html = await res.text();
   }
-  return cachedTemplate;
-}
-
-function todayNyc(): string {
-  return new Date().toLocaleDateString("en-CA", { timeZone: "America/New_York" });
+  templates.set(name, html);
+  return html;
 }
 
 async function eventPage(id: string): Promise<PageMeta | null> {
-  const { data } = await supabase
+  const { data, error } = await supabase
     .from("events")
     .select(`${SEO_EVENT_FIELDS}, venues(${VENUE_FIELDS})`)
     .eq("id", id)
     .maybeSingle();
+  if (error) throw error;
   return data && !data.hidden_reason ? buildEventMeta(data as unknown as SeoEvent) : null;
 }
 
-async function venuePage(id: string): Promise<PageMeta | null> {
-  const { data: venue } = await supabase.from("venues").select(VENUE_FIELDS).eq("id", id).maybeSingle();
+async function venuePage(id: string, tonight: string): Promise<PageMeta | null> {
+  const { data: venue, error } = await supabase.from("venues").select(VENUE_FIELDS).eq("id", id).maybeSingle();
+  if (error) throw error;
   if (!venue) return null;
-  const { data: events } = await supabase
-    .from("events")
-    .select(SEO_EVENT_FIELDS)
-    .eq("venue_id", id)
-    .gte("date", todayNyc())
-    .order("date", { ascending: true })
-    .limit(30);
-  const shown = (events ?? []).filter((e) => !(e as { hidden_reason?: string | null }).hidden_reason);
-  return buildVenueMeta(venue, (shown as unknown as SeoEvent[]).map((e) => ({ ...e, venues: venue })));
+  const shows = () => supabase.from("events").select(SEO_EVENT_FIELDS).eq("venue_id", id).is("hidden_reason", null);
+  const [upcoming, past, city] = await Promise.all([
+    shows().gte("date", tonight).order("date").limit(100),
+    shows().lt("date", tonight).order("date", { ascending: false }).limit(5),
+    comingShows(supabase, tonight),
+  ]);
+  if (upcoming.error) throw upcoming.error;
+  const withVenue = (rows: unknown[] | null) => (rows as SeoEvent[] | null ?? []).map((e) => ({ ...e, venues: venue }));
+  return buildVenuePage({ venue, upcoming: withVenue(upcoming.data), past: withVenue(past.data), city, tonight });
+}
+
+/** Seconds until "tonight" becomes the next day, so no page outlives its date. */
+function secondsLeftTonight(tonight: string, now = Date.now()): number {
+  let hours = 1;
+  while (hours < 26 && tonightNyc(new Date(now + hours * 3_600_000)) === tonight) hours++;
+  let minutes = (hours - 1) * 60;
+  while (tonightNyc(new Date(now + minutes * 60_000)) === tonight) minutes++;
+  return Math.max(60, minutes * 60);
 }
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   const type = String(req.query.type ?? "");
   const id = String(req.query.id ?? "");
+  const tonight = tonightNyc();
+  // "?map=1" opens a venue on the map instead of its page.
+  const plain = !IS_SAMPLE && (type === "topic" || (type === "venue" && !req.query.map));
 
   let template: string;
   try {
-    template = await loadTemplate(req);
+    template = await loadTemplate(plain ? "page.html" : "app.html", req);
   } catch (err) {
     console.error("[seo] template unavailable", err);
-    return res.redirect(302, "/");
-  }
-
-  // Previews show made-up listings (see vite.config.ts), so there is nothing to look up.
-  if (process.env.VERCEL_ENV === "preview" && process.env.LIVE_PREVIEW !== "1") {
-    res.setHeader("Content-Type", "text/html; charset=utf-8");
-    return res.status(200).send(template);
-  }
-
-  let meta: PageMeta | null = null;
-  try {
-    if (UUID_RE.test(id)) {
-      meta = type === "event" ? await eventPage(id) : type === "venue" ? await venuePage(id) : null;
-    }
-  } catch (err) {
-    // Never break the page for users: fall back to the plain app shell.
-    console.error("[seo] lookup failed", type, id, err);
     res.setHeader("Cache-Control", "no-store");
-    res.setHeader("Content-Type", "text/html; charset=utf-8");
-    return res.status(200).send(template);
+    return res.status(503).send("BackstageMap is having trouble. Please try again in a minute.");
   }
 
   res.setHeader("Content-Type", "text/html; charset=utf-8");
+  if (IS_SAMPLE) return res.status(200).send(template);
 
-  if (!meta) {
-    const notFound = renderHtml(template, {
-      title: "Not found | BackstageMap",
-      description: "This listing is no longer available.",
-      canonical: `${SITE_URL}/`,
-      body: "",
-      noindex: true,
-    });
-    res.setHeader("Cache-Control", "public, s-maxage=300");
-    return res.status(404).send(notFound);
+  let meta: PageMeta | null = null;
+  try {
+    if (type === "home") {
+      meta = buildHomePage(await comingShows(supabase, tonight), tonight);
+    } else if (type === "topic") {
+      const topic = findTopic(String(req.query.kind ?? ""), String(req.query.place ?? ""));
+      meta = topic ? buildTopicPage(topic, await comingShows(supabase, tonight), tonight) : null;
+    } else if (UUID_RE.test(id)) {
+      meta = type === "event" ? await eventPage(id) : type === "venue" ? await venuePage(id, tonight) : null;
+    }
+  } catch (err) {
+    console.error("[seo] lookup failed", type, id, err);
+    res.setHeader("Cache-Control", "no-store");
+    // The app can still load the shows itself. A plain page can't, so say it's temporary.
+    if (!plain) return res.status(200).send(template);
+    return res.status(503).send(
+      renderHtml(template, {
+        title: "Shows didn't load | BackstageMap",
+        description: "Please try again in a minute.",
+        canonical: `${SITE_URL}/`,
+        body: `<main class="mx-auto max-w-2xl px-4 py-12"><h1 class="font-display text-2xl font-bold">Shows didn't load</h1><p class="mt-3 text-muted-foreground">Please try again in a minute, or <a class="underline" href="/">open the map</a>.</p></main>`,
+        noindex: true,
+      }),
+    );
   }
 
-  // Listings change daily; serve from the edge cache and refresh in the background.
-  res.setHeader("Cache-Control", "public, s-maxage=3600, stale-while-revalidate=86400");
+  if (!meta) {
+    const notFound = await loadTemplate("app.html", req).catch(() => template);
+    res.setHeader("Cache-Control", "public, s-maxage=300");
+    return res.status(404).send(
+      renderHtml(notFound, {
+        title: "Not found | BackstageMap",
+        description: "This page doesn't exist, or its listing is no longer available.",
+        canonical: `${SITE_URL}/`,
+        body: "",
+        noindex: true,
+      }),
+    );
+  }
+
+  // Refreshed in the background, except pages that say "tonight": those must never be a day old.
+  const maxAge = Math.min(1800, secondsLeftTonight(tonight));
+  res.setHeader(
+    "Cache-Control",
+    type === "event" ? "public, s-maxage=3600, stale-while-revalidate=86400" : `public, s-maxage=${maxAge}`,
+  );
   return res.status(200).send(renderHtml(template, meta));
 }

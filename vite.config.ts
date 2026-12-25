@@ -29,6 +29,14 @@ export default defineConfig(() => ({
       transformIndexHtml: (html: string) => html.replace(/<!-- Google tag[\s\S]*?gtag\('config'[\s\S]*?<\/script>/, ""),
     },
   ],
+  build: {
+    rollupOptions: {
+      input: {
+        app: path.resolve(__dirname, "index.html"),
+        page: path.resolve(__dirname, "page.html"),
+      },
+    },
+  },
   resolve: {
     alias: {
       "@api": path.resolve(__dirname, "./api"),

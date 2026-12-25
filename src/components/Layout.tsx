@@ -117,6 +117,13 @@ function Tabs() {
   );
 }
 
+const PLAIN_PAGES = [
+  { href: "/live-music/this-weekend", label: "This weekend" },
+  { href: "/live-music/brooklyn", label: "Brooklyn" },
+  { href: "/live-music/manhattan", label: "Manhattan" },
+  { href: "/live-music/nyc", label: "All pages" },
+];
+
 function Footer() {
   return (
     <footer className="flex flex-wrap items-center gap-x-6 gap-y-1 bg-muted px-4 py-5 md:p-7">
@@ -125,6 +132,13 @@ function Footer() {
           {label}
         </Link>
       ))}
+      {/* Ordinary links to the pages api/seo.ts writes, so search engines can find them. Previews don't have those. */}
+      {!import.meta.env.VITE_SAMPLE_DATA &&
+        PLAIN_PAGES.map(({ href, label }) => (
+          <a key={href} href={href} className="inline-flex min-h-11 items-center underline underline-offset-[3px]">
+            {label}
+          </a>
+        ))}
       <p className="basis-full text-sm text-muted-foreground">Listings can change. Check with the venue before you go.</p>
     </footer>
   );

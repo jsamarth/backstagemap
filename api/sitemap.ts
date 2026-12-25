@@ -1,31 +1,20 @@
 import type { VercelRequest, VercelResponse } from "@vercel/node";
 import { createClient } from "@supabase/supabase-js";
+import { comingShows, fetchAll } from "./_lib/listings.js";
 import { SITE_URL, buildSitemap, eventUrl, venueUrl } from "./_lib/seo.js";
+import { liveTopics, tonightNyc } from "./_lib/topics.js";
 
 const supabase = createClient(
   process.env.VITE_SUPABASE_URL ?? process.env.NEXT_PUBLIC_SUPABASE_URL!,
   process.env.VITE_SUPABASE_PUBLISHABLE_KEY ?? process.env.VITE_SUPABASE_ANON_KEY!,
 );
 
-const PAGE = 1000; // Supabase's default max rows per request
-const MAX_ROWS = 45000; // Stay under the 50,000-URL sitemap limit
-
-async function fetchAll<T>(build: (from: number, to: number) => PromiseLike<{ data: T[] | null; error: unknown }>) {
-  const rows: T[] = [];
-  for (let from = 0; from < MAX_ROWS; from += PAGE) {
-    const { data, error } = await build(from, from + PAGE - 1);
-    if (error) throw error;
-    rows.push(...(data ?? []));
-    if (!data || data.length < PAGE) break;
-  }
-  return rows;
-}
-
 export default async function handler(_req: VercelRequest, res: VercelResponse) {
   try {
-    const today = new Date().toLocaleDateString("en-CA", { timeZone: "America/New_York" });
+    const tonight = tonightNyc();
 
-    const [venues, events] = await Promise.all([
+    const [coming, venues, events] = await Promise.all([
+      comingShows(supabase, tonight),
       fetchAll<{ id: string; name: string; last_scraped_at: string | null }>((from, to) =>
         supabase.from("venues").select("id, name, last_scraped_at").order("id").range(from, to),
       ),
@@ -33,7 +22,7 @@ export default async function handler(_req: VercelRequest, res: VercelResponse) 
         supabase
           .from("events")
           .select("id, event_name, created_at, hidden_reason")
-          .gte("date", today)
+          .gte("date", tonight)
           .order("date")
           .order("id")
           .range(from, to),
@@ -42,6 +31,7 @@ export default async function handler(_req: VercelRequest, res: VercelResponse) 
 
     const xml = buildSitemap([
       { loc: `${SITE_URL}/` },
+      ...liveTopics(coming, tonight).map(({ topic }) => ({ loc: `${SITE_URL}${topic.path}`, lastmod: tonight })),
       ...venues.map((v) => ({ loc: venueUrl(v), lastmod: v.last_scraped_at?.slice(0, 10) })),
       ...events.filter((e) => !e.hidden_reason).map((e) => ({ loc: eventUrl(e), lastmod: e.created_at.slice(0, 10) })),
     ]);

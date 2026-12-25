@@ -183,6 +183,7 @@ export const plain = (s: string) =>
   s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[‘’]/g, "'").toLowerCase().replace(/\s+/g, " ").trim();
 
 // ── Pages people look for ────────────────────────────────────────────────────
+// Drawn by the app. The ones search engines read, such as /jazz/nyc, come from api/_lib/topics.ts.
 
 export interface Guide {
   path: string;
@@ -205,28 +206,28 @@ export const GUIDES: Guide[] = [
     matches: (e) => stylesOf(e).includes("jam"),
   },
   {
-    path: "/free-live-music/brooklyn",
+    path: "/tonight/free-in-brooklyn",
     title: "Free live music in Brooklyn tonight",
     noun: "free shows",
     when: "tonight",
     matches: isFreeIn("Brooklyn"),
   },
   {
-    path: "/free-live-music/manhattan",
+    path: "/tonight/free-in-manhattan",
     title: "Free live music in Manhattan tonight",
     noun: "free shows",
     when: "tonight",
     matches: isFreeIn("Manhattan"),
   },
   {
-    path: "/jazz/nyc",
+    path: "/tonight/jazz",
     title: "Jazz in New York tonight",
     noun: "jazz shows",
     when: "tonight",
     matches: (e) => stylesOf(e).includes("jazz"),
   },
   {
-    path: "/dj-nights/nyc",
+    path: "/tonight/djs",
     title: "DJs and dancing tonight",
     noun: "DJ nights",
     when: "tonight",
