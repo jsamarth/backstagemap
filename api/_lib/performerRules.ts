@@ -140,8 +140,21 @@ function claimItemIds(e: WdEntity, prop: string): string[] {
     .filter((v): v is string => !!v);
 }
 
+/** The item's name, plus its aliases of two or more words. Short aliases ("DOS", "SOAD") match too much. */
 export function wikidataNames(e: WdEntity): string[] {
-  return [e.labels?.en?.value, ...(e.aliases?.en ?? []).map((a) => a.value)].filter((v): v is string => !!v);
+  const aliases = (e.aliases?.en ?? []).map((a) => a.value).filter((a) => nameKey(a).includes(" "));
+  return [e.labels?.en?.value, ...aliases].filter((v): v is string => !!v);
+}
+
+/** "(1935\u20131977)", but not "(born 1965)" or a band's "(2002-)". */
+const LIFE_SPAN = /\(\s*(?:c\. ?)?\d{4}\s*[-\u2013]\s*\d{4}\s*\)/;
+const RECORDING = /\b(album|song|single|ep|soundtrack)\s+by\b/;
+
+/** Could this item be playing tonight? Not if it has died, or if it is an album or a place. */
+function canPerform(e: WdEntity): boolean {
+  const description = e.descriptions?.en?.value ?? "";
+  if (claimValues(e, "P570").length > 0 || LIFE_SPAN.test(description) || RECORDING.test(normalizeName(description))) return false;
+  return claimItemIds(e, "P31").includes("Q5") || describesMusician(description);
 }
 
 export interface WdCandidate {
@@ -200,17 +213,20 @@ const LOCAL_HINT = /\b(american|new york|brooklyn|us|u s|united states)\b/;
  * Pick the one Wikidata item this performer most likely is. Items that are neither people
  * nor music acts (a "sandcastle" object, a place) are ignored. Two plausible music matches
  * with no way to tell them apart count as no match: a wrong link is worse than none.
+ * When other sources know several acts by this name (`shared`), Wikidata having only one of
+ * them proves little, so the match also has to be American.
  */
-export function pickWikidata(name: string, entities: WdEntity[]): WdCandidate | null {
+export function pickWikidata(name: string, entities: WdEntity[], shared = false): WdCandidate | null {
   const key = nameKey(name);
   const candidates = entities
     .filter((e) => wikidataNames(e).some((n) => nameKey(n) === key))
+    .filter(canPerform)
     .map(readWikidata)
     .filter((c) => c.human || c.music);
 
   const music = candidates.filter((c) => c.music);
-  if (music.length === 1) return music[0];
-  if (music.length > 1) {
+  if (music.length === 1 && !shared) return music[0];
+  if (music.length > 0) {
     const local = music.filter((c) => LOCAL_HINT.test(normalizeName(c.description ?? "")));
     return local.length === 1 ? local[0] : null;
   }
@@ -243,17 +259,22 @@ function mbIsComedy(a: MbArtist): boolean {
   return (a.tags ?? []).some((t) => /\b(comedy|stand up|standup|comedian)\b/.test(normalizeName(t.name)));
 }
 
-/** One exact-name artist (preferring US/NYC when there are several), or null. */
-export function pickMusicBrainz(name: string, artists: MbArtist[]): MbCandidate | null {
+/** MusicBrainz artists with exactly this name. */
+export function exactMusicBrainz(name: string, artists: MbArtist[]): MbArtist[] {
   const key = nameKey(name);
-  const exact = artists.filter(
+  return artists.filter(
     (a) =>
       (a.score ?? 100) >= 90 &&
       [a.name, ...(a.aliases ?? []).map((x) => x.name)].some((n) => nameKey(n) === key),
   );
+}
+
+/** One exact-name artist (preferring US/NYC when there are several, or the name is `shared`), or null. */
+export function pickMusicBrainz(name: string, artists: MbArtist[], shared = false): MbCandidate | null {
+  const exact = exactMusicBrainz(name, artists);
   let pick: MbArtist | undefined;
-  if (exact.length === 1) pick = exact[0];
-  else if (exact.length > 1) {
+  if (exact.length === 1 && !shared) pick = exact[0];
+  else if (exact.length > 0) {
     const local = exact.filter((a) => a.country === "US" || /new york|brooklyn/i.test(a.area?.name ?? ""));
     if (local.length === 1) pick = local[0];
   }
@@ -312,10 +333,14 @@ export interface SpCandidate {
   comedy: boolean;
 }
 
+export function exactSpotify(name: string, artists: SpArtist[]): SpArtist[] {
+  const key = nameKey(name);
+  return artists.filter((a) => nameKey(a.name) === key);
+}
+
 /** Exactly one Spotify artist with this exact name, or null. Same-name acts are common. */
 export function pickSpotify(name: string, artists: SpArtist[]): SpCandidate | null {
-  const key = nameKey(name);
-  const exact = artists.filter((a) => nameKey(a.name) === key);
+  const exact = exactSpotify(name, artists);
   if (exact.length !== 1) return null;
   const a = exact[0];
   return {

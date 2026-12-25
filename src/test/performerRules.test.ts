@@ -82,6 +82,28 @@ describe("pickWikidata", () => {
     expect(pickWikidata("John Smith", items)).toBeNull();
   });
 
+  it("needs an American match when other sources know several acts by the name", () => {
+    const singer = [wd("Q7", "Andrew Choi", "South Korean singer and songwriter", human)];
+    expect(pickWikidata("Andrew Choi", singer)?.id).toBe("Q7");
+    expect(pickWikidata("Andrew Choi", singer, true)).toBeNull();
+    const local = [wd("Q8", "Joe Martin", "American bassist", human)];
+    expect(pickWikidata("Joe Martin", local, true)?.id).toBe("Q8");
+  });
+
+  it("ignores the dead, albums, offices and one-word nicknames", () => {
+    const music = { P434: ["mb"] };
+    expect(pickWikidata("Ray Barretto", [wd("Q11", "Ray Barretto", "American percussionist (1929\u20132006)", human)])).toBeNull();
+    expect(pickWikidata("Elvis", [wd("Q12", "Elvis", "American singer", { ...human, P570: ["1977"] })])).toBeNull();
+    expect(pickWikidata("Shake", [wd("Q13", "Shake", "album by Siegel\u2013Schwall Band", music)])).toBeNull();
+    expect(pickWikidata("DOS", [wd("Q14", "DOS", "executive department of the U.S. federal government", music)])).toBeNull();
+    const aliased = wd("Q15", "System of a Down", "Armenian-American heavy metal band", music);
+    aliased.aliases = { en: [{ value: "SOAD" }] };
+    expect(pickWikidata("SOAD", [aliased])).toBeNull();
+    // Still going: a birth year or a founding year alone isn't a life span.
+    expect(pickWikidata("Gary Bartz", [wd("Q16", "Gary Bartz", "American jazz saxophonist (born 1940)", human)])?.id).toBe("Q16");
+    expect(pickWikidata("Mosaic", [wd("Q17", "Mosaic", "American vocal band (2002-)")])?.id).toBe("Q17");
+  });
+
   it("does not call a common name a comedian when several people share it", () => {
     const items = [wd("Q5", "Chris Brown", "American comedian", human), wd("Q6", "Chris Brown", "British politician", human)];
     expect(pickWikidata("Chris Brown", items)).toBeNull();

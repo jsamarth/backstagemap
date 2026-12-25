@@ -44,3 +44,64 @@ describe("Spotify lookups", () => {
     expect(l.spotifyChecked).toBe(true);
   });
 });
+
+describe("names shared by several acts", () => {
+  beforeEach(() => {
+    vi.resetModules();
+    vi.stubEnv("SPOTIFY_CLIENT_ID", "id");
+    vi.stubEnv("SPOTIFY_CLIENT_SECRET", "secret");
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  });
+
+  const singer = {
+    id: "Q1",
+    labels: { en: { value: "Andrew Choi" } },
+    descriptions: { en: { value: "South Korean singer and songwriter" } },
+    claims: { P31: [{ mainsnak: { datavalue: { value: { id: "Q5" } } } }] },
+    sitelinks: { enwiki: { title: "Andrew Choi" } },
+  };
+  /** Wikidata knows only the singer; Spotify knows this many acts by the name, or is down. */
+  function stub(spotifyCount: number | "down", musicBrainzDown = false) {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = new URL(String(input));
+        if (url.hostname === "accounts.spotify.com") return json({ access_token: "test", expires_in: 3600 });
+        if (url.hostname === "api.spotify.com") {
+          if (spotifyCount === "down") return json({}, 500);
+          return json({ artists: { items: Array.from({ length: spotifyCount }, (_, i) => ({ id: `s${i}`, name: "Andrew Choi" })) } });
+        }
+        if (url.hostname === "musicbrainz.org") return musicBrainzDown ? json({}, 500) : json({ artists: [] });
+        return url.searchParams.get("action") === "wbgetentities" ? json({ entities: { Q1: singer } }) : json({ search: [{ id: "Q1" }] });
+      }),
+    );
+  }
+
+  it("links nobody when the name is shared", async () => {
+    stub(3);
+    const { lookupPerformer } = await import("../../api/_lib/performers");
+    const l = await lookupPerformer("Andrew Choi");
+    expect(l.kind).toBe("unknown");
+    expect(l.wikipedia_url).toBeNull();
+    expect(l.spotify_url).toBeNull();
+  });
+
+  it("links the act when the name is its own", async () => {
+    stub(1);
+    const { lookupPerformer } = await import("../../api/_lib/performers");
+    const l = await lookupPerformer("Andrew Choi");
+    expect(l.wikipedia_url).toContain("Andrew_Choi");
+    expect(l.spotify_url).toContain("s0");
+  });
+
+  it("trusts no match when nothing can say whether the name is shared", async () => {
+    stub("down", true);
+    const { lookupPerformer } = await import("../../api/_lib/performers");
+    const l = await lookupPerformer("Andrew Choi");
+    expect(l.inconclusive).toBe(true);
+    expect(l.kind).toBe("unknown");
+  });
+});
