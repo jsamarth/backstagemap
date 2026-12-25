@@ -71,8 +71,3 @@ export const NYC_NEIGHBORHOODS: Record<string, string[]> = {
     'jersey_city',
   ],
 }
-
-export const ALL_NEIGHBORHOODS: { neighborhood: string; borough: string }[] =
-  Object.entries(NYC_NEIGHBORHOODS).flatMap(([borough, neighborhoods]) =>
-    neighborhoods.map(neighborhood => ({ neighborhood, borough }))
-  )
