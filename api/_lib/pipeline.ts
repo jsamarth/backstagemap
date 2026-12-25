@@ -5,6 +5,7 @@ import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import OpenAI from "openai";
 import { FirecrawlBudgetError, reserveFirecrawlCall } from "./firecrawlBudget.js";
 import { isMusicVenue, prioritizeVenues } from "./musicVenues.js";
+import { ROBOT_NAME, RobotsBlockedError, forgetRobots, robotsAllow } from "./robots.js";
 import {
   FAIL_THRESHOLD,
   STALE_EVENT_DAYS,
@@ -24,7 +25,7 @@ import {
 } from "./scrapeRules.js";
 
 const MODEL = "gpt-4o-mini";
-const USER_AGENT = "Mozilla/5.0 (compatible; BackstageMapBot/1.0; +https://www.backstagemap.com)";
+export const USER_AGENT = "Mozilla/5.0 (compatible; BackstageMapBot/1.0; +https://www.backstagemap.com)";
 const MIN_PAGE_CHARS = 1200; // Shorter plain-fetch pages are usually JavaScript shells.
 const MAX_MODEL_CHARS = 60_000;
 const VENUE_TIMEOUT_MS = 150_000;
@@ -70,10 +71,17 @@ function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise
 
 type PageText = { text: string; provider: "fetch" | "firecrawl"; warning?: string };
 
+async function checkRobots(url: string): Promise<void> {
+  if (!(await robotsAllow(url, USER_AGENT))) {
+    throw new RobotsBlockedError(`${url} is off limits to ${ROBOT_NAME} in the site's robots.txt`);
+  }
+}
+
 /** Reads a page through Firecrawl, which runs its JavaScript. Spends one call of today's allowance. */
 async function renderPage(supabase: SupabaseClient, url: string, likely = true): Promise<string> {
   const key = process.env.FIRECRAWL_API_KEY;
   if (!key) throw new Error("FIRECRAWL_API_KEY is not set");
+  await checkRobots(url);
   if (!(await reserveFirecrawlCall(supabase, likely))) {
     throw new FirecrawlBudgetError(`${url} needs Firecrawl, but today's allowance is spent`);
   }
@@ -95,9 +103,11 @@ async function renderPage(supabase: SupabaseClient, url: string, likely = true):
 /**
  * Reads a page as text. Tries a plain fetch first (free), and only uses Firecrawl
  * for pages that need JavaScript, which keeps Firecrawl credits for where they matter.
- * Throws FirecrawlBudgetError when a page needs Firecrawl and today's allowance is spent.
+ * Throws FirecrawlBudgetError when a page needs Firecrawl and today's allowance is spent,
+ * and RobotsBlockedError when the site asks robots not to read the page.
  */
 export async function getPageText(supabase: SupabaseClient, url: string, likely = true): Promise<PageText> {
+  await checkRobots(url);
   let fetchProblem = "";
   let thinText = "";
   try {
@@ -106,6 +116,8 @@ export async function getPageText(supabase: SupabaseClient, url: string, likely 
       { headers: { "user-agent": USER_AGENT, accept: "text/html,application/xhtml+xml" }, redirect: "follow" },
       15_000,
     );
+    // A redirect can lead to another site, with rules of its own.
+    if (res.url && new URL(res.url).origin !== new URL(url).origin) await checkRobots(res.url);
     const type = res.headers.get("content-type") ?? "";
     if (res.ok && type.includes("html")) {
       const text = pageToText(await res.text(), res.url || url);
@@ -116,6 +128,7 @@ export async function getPageText(supabase: SupabaseClient, url: string, likely 
       fetchProblem = `HTTP ${res.status} ${type}`.trim();
     }
   } catch (err) {
+    if (err instanceof RobotsBlockedError) throw err;
     fetchProblem = (err as Error).message;
   }
 
@@ -123,7 +136,7 @@ export async function getPageText(supabase: SupabaseClient, url: string, likely 
     try {
       return { text: await renderPage(supabase, url, likely), provider: "firecrawl" };
     } catch (err) {
-      if (err instanceof FirecrawlBudgetError) throw err;
+      if (err instanceof FirecrawlBudgetError || err instanceof RobotsBlockedError) throw err;
       fetchProblem += `; ${(err as Error).message}`;
     }
   }
@@ -204,7 +217,7 @@ export async function rereadWithBrowser(
     const text = await renderPage(supabase, source);
     return { events: cleanEvents(await analyzeCalendar(openai, venue.name, text, today), today, text), source };
   } catch (err) {
-    if (err instanceof FirecrawlBudgetError) throw err;
+    if (err instanceof FirecrawlBudgetError || err instanceof RobotsBlockedError) throw err;
     console.warn(`[pipeline] second look failed for ${source}: ${(err as Error).message}`);
     return null;
   }
@@ -223,7 +236,7 @@ export type DueVenue = {
 export type VenueResult = {
   venueId: string;
   name: string;
-  status: "extracted" | "no_events" | "error" | "deferred";
+  status: "extracted" | "no_events" | "error" | "deferred" | "blocked";
   events: number;
   removed: number;
   provider?: string;
@@ -287,7 +300,8 @@ export async function processVenue(
   const subUrls = resolveSubUrls(homeResult.urls, venue.website_url);
   let calendarEvents: ExtractedEvent[] = [];
   let calendarSource = venue.website_url;
-  let calendarSkipped = false;
+  // Why a calendar page went unread, if one did.
+  let calendarSkipped: FirecrawlBudgetError | RobotsBlockedError | null = null;
   const readByFetch = new Set(home.provider === "fetch" ? [venue.website_url] : []);
   if (subUrls.length > 0) {
     const pages = await Promise.allSettled(subUrls.map((u) => getPageText(supabase, u, likely)));
@@ -297,8 +311,8 @@ export async function processVenue(
         if (parts.length === 0) calendarSource = subUrls[i];
         parts.push(`## Source: ${subUrls[i]}\n\n${p.value.text}`);
         if (p.value.provider === "fetch") readByFetch.add(subUrls[i]);
-      } else if (p.reason instanceof FirecrawlBudgetError) {
-        calendarSkipped = true;
+      } else if (p.reason instanceof FirecrawlBudgetError || p.reason instanceof RobotsBlockedError) {
+        calendarSkipped = p.reason;
       }
     });
     if (parts.length > 0) {
@@ -320,9 +334,7 @@ export async function processVenue(
 
   const total = homeEvents.length + calendarEvents.length;
   // An unread calendar says nothing about the venue's shows, so don't mark it empty.
-  if (total === 0 && calendarSkipped) {
-    throw new FirecrawlBudgetError("A calendar page needs Firecrawl, but today's allowance is spent");
-  }
+  if (total === 0 && calendarSkipped) throw calendarSkipped;
   // Only prune when this scrape found shows, or when a venue came up empty twice in a row,
   // so one bad read never wipes a venue's listings.
   const removed =
@@ -453,6 +465,7 @@ export async function runScrapeBatch({ limit, concurrency, budgetMs, venueId }: 
   const today = nycToday(now);
   const supabase = serviceClient();
   const openai = openaiClient();
+  forgetRobots();
 
   const pruned = await pruneEvents(supabase, now);
 
@@ -490,7 +503,11 @@ export async function runScrapeBatch({ limit, concurrency, budgetMs, venueId }: 
         // Out of Firecrawl allowance isn't a failure: the venue keeps its shows and status,
         // and comes up again in a day.
         const deferred = err instanceof FirecrawlBudgetError;
-        if (deferred) {
+        const blocked = err instanceof RobotsBlockedError;
+        if (blocked) {
+          // Not a failure either: note why, and look again after the venue's usual wait.
+          await supabase.from("venues").update({ scrape_error: message.slice(0, 1000) }).eq("id", venue.id);
+        } else if (deferred) {
           await supabase
             .from("venues")
             .update({ last_scraped_at: deferredScrapedAt(venue.scrape_status, now) })
@@ -498,7 +515,7 @@ export async function runScrapeBatch({ limit, concurrency, budgetMs, venueId }: 
         } else {
           await recordFailure(supabase, venue, message);
         }
-        const status = deferred ? "deferred" : "error";
+        const status = blocked ? "blocked" : deferred ? "deferred" : "error";
         results.push({ venueId: venue.id, name: venue.name, status, events: 0, removed: 0, error: message });
       }
       await supabase.from("scrape_logs").insert({
@@ -524,6 +541,7 @@ export async function runScrapeBatch({ limit, concurrency, budgetMs, venueId }: 
     events: results.reduce((n, r) => n + r.events, 0),
     errors: results.filter((r) => r.status === "error").length,
     deferred: results.filter((r) => r.status === "deferred").length,
+    blocked: results.filter((r) => r.status === "blocked").length,
     seconds: Math.round((Date.now() - began) / 1000),
     results,
   };
