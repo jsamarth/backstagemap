@@ -1,6 +1,7 @@
 import { useMemo, useRef, useState, useEffect } from "react";
 import ReactMap, { Marker } from "react-map-gl/maplibre";
 import type { MapRef } from "react-map-gl/maplibre";
+import { Link } from "react-router-dom";
 import "maplibre-gl/dist/maplibre-gl.css";
 import type { EventWithVenue, EventTypeKey } from "@/types";
 import { EVENT_TYPE_HEX } from "@/types";
@@ -195,7 +196,10 @@ export function MapView({ events, selectedVenueId, onSelectVenue, flyToVenue }: 
             <p>Discover live music in NYC.</p>
             <div className="border-t border-border pt-1.5 space-y-1">
               <p>Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer" className="underline hover:text-foreground">OpenStreetMap</a> contributors</p>
-              <p>Tiles © <a href="https://openfreemap.org" target="_blank" rel="noopener noreferrer" className="underline hover:text-foreground">OpenFreeMap</a></p>
+              <p>Map design © <a href="https://www.openmaptiles.org/" target="_blank" rel="noopener noreferrer" className="underline hover:text-foreground">OpenMapTiles</a></p>
+              <p>Tiles by <a href="https://openfreemap.org" target="_blank" rel="noopener noreferrer" className="underline hover:text-foreground">OpenFreeMap</a></p>
+              <p><Link to="/?contact=listing" onClick={() => setAboutOpen(false)} className="underline hover:text-foreground">Correct or remove a listing</Link></p>
+              <p><Link to="/privacy" className="underline hover:text-foreground">Privacy policy</Link></p>
             </div>
           </div>
         </>

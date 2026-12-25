@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
-import type { EventWithVenue } from "@/types";
+import { EVENT_COLUMNS, type EventWithVenue } from "@/types";
 import { nycToday } from "@/lib/dates";
 
 export function useEventDeepLink(
@@ -13,7 +13,7 @@ export function useEventDeepLink(
     queryFn: async (): Promise<EventWithVenue | null> => {
       const { data, error } = await supabase
         .from("events")
-        .select("*, venues(*)")
+        .select(`${EVENT_COLUMNS}, venues(*)`)
         .eq("id", eventId!)
         .maybeSingle();
       if (error) throw error;
@@ -29,7 +29,7 @@ export function useEventDeepLink(
     queryFn: async (): Promise<EventWithVenue[] | null> => {
       const { data, error } = await supabase
         .from("events")
-        .select("*, venues(*)")
+        .select(`${EVENT_COLUMNS}, venues(*)`)
         .eq("venue_id", venueId!)
         .gte("date", nycToday())
         .order("date", { ascending: true });

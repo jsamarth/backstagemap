@@ -1,5 +1,27 @@
+import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
-import { LogoMark } from "@/components/LogoMark";
+
+function Section({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <section className="text-muted-foreground space-y-2">
+      <h2 className="font-display font-semibold text-base text-foreground mb-3">{title}</h2>
+      {children}
+    </section>
+  );
+}
+
+function External({ href, children }: { href: string; children: ReactNode }) {
+  return (
+    <a
+      href={href}
+      target="_blank"
+      rel="noopener noreferrer"
+      className="underline hover:text-foreground transition-colors"
+    >
+      {children}
+    </a>
+  );
+}
 
 export default function Privacy() {
   return (
@@ -12,142 +34,74 @@ export default function Privacy() {
         </div>
 
         <h1 className="font-display text-3xl font-bold mb-2">Privacy Policy</h1>
-        <p className="text-sm text-muted-foreground mb-8">Last updated: April 9, 2025</p>
+        <p className="text-sm text-muted-foreground mb-8">Last updated: December 25, 2026</p>
 
         <div className="space-y-8 text-sm leading-relaxed">
-          <section>
-            <p className="text-muted-foreground">
-              BackstageMap is a free tool for discovering live music events in NYC. This page explains
-              what data is collected when you use the site and why.
+          <p className="text-muted-foreground">
+            BackstageMap is a free map of live music in New York City. This page explains what the site
+            collects when you use it, and why. You don't need an account, and we don't sell your data.
+          </p>
+
+          <Section title="What you send us">
+            <p>
+              The feedback and listing request forms ask for your name, your email address and a message.
+              We store them in our database, hosted by <External href="https://supabase.com/privacy">Supabase</External>,
+              and use them only to read your message, act on it and reply. We don't publish them.
             </p>
-          </section>
+          </Section>
 
-          <section>
-            <h2 className="font-display font-semibold text-base mb-3">Analytics</h2>
-            <p className="text-muted-foreground mb-3">
-              We use analytics tools to understand how the site is used — things like which pages
-              are visited, how long sessions last, and what devices people use. No personally
-              identifiable information is collected through analytics.
+          <Section title="What we count">
+            <p>
+              When you open a show, follow its source link, or vote on whether its details are right, we add
+              one to a total for that show in our database. The total doesn't say who you are.
             </p>
+          </Section>
 
-            <div className="space-y-4">
-              <div>
-                <h3 className="font-medium mb-1">Google Analytics 4</h3>
-                <p className="text-muted-foreground">
-                  We use Google Analytics 4 (GA4) to collect aggregated usage data. GA4 uses cookies
-                  and may collect your IP address (anonymized), browser type, device type, and pages
-                  visited. This data is processed by Google and subject to{" "}
-                  <a
-                    href="https://policies.google.com/privacy"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="underline hover:text-foreground transition-colors"
-                  >
-                    Google's Privacy Policy
-                  </a>
-                  . You can opt out using the{" "}
-                  <a
-                    href="https://tools.google.com/dlpage/gaoptout"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="underline hover:text-foreground transition-colors"
-                  >
-                    Google Analytics Opt-out Browser Add-on
-                  </a>
-                  .
-                </p>
-              </div>
-
-              <div>
-                <h3 className="font-medium mb-1">Vercel Analytics</h3>
-                <p className="text-muted-foreground">
-                  We use Vercel Web Analytics to track page views and visitor counts. Vercel Analytics
-                  is privacy-friendly by design — it does not use cookies, does not fingerprint
-                  browsers, and does not collect personally identifiable information. Data is aggregated
-                  and processed by Vercel. See{" "}
-                  <a
-                    href="https://vercel.com/docs/analytics/privacy-policy"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="underline hover:text-foreground transition-colors"
-                  >
-                    Vercel's Analytics Privacy Policy
-                  </a>
-                  .
-                </p>
-              </div>
-
-              <div>
-                <h3 className="font-medium mb-1">Vercel Speed Insights</h3>
-                <p className="text-muted-foreground">
-                  We use Vercel Speed Insights to measure real-world page performance (Core Web Vitals
-                  such as load time, layout shift, and input delay). This data helps us improve the
-                  site experience. Speed Insights does not use cookies and does not collect personally
-                  identifiable information. See{" "}
-                  <a
-                    href="https://vercel.com/docs/speed-insights/privacy-policy"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="underline hover:text-foreground transition-colors"
-                  >
-                    Vercel Speed Insights Privacy Policy
-                  </a>
-                  .
-                </p>
-              </div>
-            </div>
-          </section>
-
-          <section>
-            <h2 className="font-display font-semibold text-base mb-3">Local Storage</h2>
-            <p className="text-muted-foreground">
-              We store a small amount of data in your browser's local storage to improve your
-              experience:
+          <Section title="Analytics">
+            <p>
+              <External href="https://policies.google.com/technologies/partner-sites">Google Analytics 4</External> tells
+              us which pages are visited, roughly where visitors are, how long visits last and which devices people
+              use. It sets cookies to tell visitors and visits apart. You can block it with
+              the <External href="https://tools.google.com/dlpage/gaoptout">Google Analytics opt-out add-on</External>.
             </p>
-            <ul className="mt-2 space-y-1 text-muted-foreground list-disc list-inside">
-              <li>Whether you've seen the welcome screen (so we don't show it every visit)</li>
-              <li>Your bookmarked events (if you're not signed in)</li>
-              <li>Which events you've viewed or rated (to avoid duplicate counts)</li>
+            <p>
+              <External href="https://vercel.com/docs/analytics/privacy-policy">Vercel Web Analytics</External> counts
+              page views, and <External href="https://vercel.com/docs/speed-insights/privacy-policy">Vercel Speed Insights</External> measures
+              how fast pages load. Vercel says neither uses cookies.
+            </p>
+          </Section>
+
+          <Section title="Services that load the site">
+            <p>
+              Your browser gets the site from Vercel, listings from Supabase, map images
+              from <External href="https://openfreemap.org">OpenFreeMap</External> and fonts from Google. As with any
+              website, each of them receives your IP address and basic browser details when it answers.
+            </p>
+          </Section>
+
+          <Section title="Your location">
+            <p>
+              If you let the site use your location, it is used in your browser to center the map. We don't
+              send it to our database or save it.
+            </p>
+          </Section>
+
+          <Section title="What stays in your browser">
+            <p>We keep these in your browser's local storage:</p>
+            <ul className="space-y-1 list-disc list-inside">
+              <li>Whether you've seen the welcome screen</li>
+              <li>The shows you've saved</li>
+              <li>Which shows you've opened or voted on, so we don't count you twice</li>
             </ul>
-            <p className="mt-2 text-muted-foreground">
-              This data stays on your device and is never sent to our servers. You can clear it at
-              any time by clearing your browser's site data.
-            </p>
-          </section>
+            <p>Clearing your browser's data for this site removes them.</p>
+          </Section>
 
-          <section>
-            <h2 className="font-display font-semibold text-base mb-3">Account Data</h2>
-            <p className="text-muted-foreground">
-              If you create an account or sign in with Google, we store your email address and
-              saved events using{" "}
-              <a
-                href="https://supabase.com/privacy"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="underline hover:text-foreground transition-colors"
-              >
-                Supabase
-              </a>
-              . This data is used solely to sync your bookmarks across devices. We do not share
-              it with third parties.
+          <Section title="Corrections, removals and questions">
+            <p>
+              To see, correct or delete a message you sent us, to have a listing corrected or removed, or to ask
+              about this policy, <Link to="/?contact=listing" className="underline hover:text-foreground transition-colors">send us a request</Link>.
             </p>
-          </section>
-
-          <section>
-            <h2 className="font-display font-semibold text-base mb-3">Cookies</h2>
-            <p className="text-muted-foreground">
-              Google Analytics uses cookies to distinguish visitors and sessions. Vercel Analytics
-              and Speed Insights do not use cookies. If you have an account, Supabase uses a
-              session cookie to keep you signed in.
-            </p>
-          </section>
-
-          <section>
-            <h2 className="font-display font-semibold text-base mb-3">Contact</h2>
-            <p className="text-muted-foreground">
-              Questions about this policy? Use the feedback button on the map or reach out directly.
-            </p>
-          </section>
+          </Section>
         </div>
       </div>
     </div>
