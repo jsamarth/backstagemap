@@ -1,5 +1,6 @@
 import * as Dialog from "@radix-ui/react-dialog";
 import type { ReactNode } from "react";
+import { cn } from "@/lib/utils";
 
 interface SheetProps {
   title: string;
@@ -30,6 +31,17 @@ export function Sheet({ title, lead, image, onClose, children }: SheetProps) {
   );
 }
 
-export function SheetButtons({ children }: { children: ReactNode }) {
-  return <div className="flex flex-wrap gap-2 pt-6">{children}</div>;
+/** `stick` keeps the buttons in view while a long sheet scrolls behind them. */
+export function SheetButtons({ stick, children }: { stick?: boolean; children: ReactNode }) {
+  return (
+    <div
+      className={cn(
+        "flex flex-wrap gap-2 pt-6",
+        stick &&
+          "sticky bottom-[calc(-26px-env(safe-area-inset-bottom,0px))] -mx-4 mt-6 border-t bg-background px-4 pb-[calc(16px+env(safe-area-inset-bottom,0px))] pt-4 md:-bottom-[30px] md:-mx-[30px] md:px-[30px]",
+      )}
+    >
+      {children}
+    </div>
+  );
 }

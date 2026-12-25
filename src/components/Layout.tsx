@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, type CSSProperties } from "react";
 import { useTheme } from "next-themes";
 import { Bookmark, CalendarDays, Clock, Contrast, Map as MapIcon, Search, Star, type LucideIcon } from "lucide-react";
 import { Link, NavLink, Outlet, useLocation, useNavigationType, useSearchParams } from "react-router-dom";
@@ -162,7 +162,15 @@ export function Layout() {
   }, [pathname, how]);
 
   return (
-    <div className="flex min-h-dvh flex-col max-md:pb-[calc(58px+env(safe-area-inset-bottom,0px))]">
+    <div
+      style={import.meta.env.VITE_SAMPLE_DATA ? ({ "--banner": "32px" } as CSSProperties) : undefined}
+      className="flex min-h-dvh flex-col max-md:pb-[calc(58px+env(safe-area-inset-bottom,0px))]"
+    >
+      {import.meta.env.VITE_SAMPLE_DATA && (
+        <p className="bg-accent px-4 py-1.5 text-sm leading-5 font-semibold text-accent-foreground md:px-7">
+          Preview. Every show and venue here is made up.
+        </p>
+      )}
       <Header />
       <main className="flex-1">
         <Outlet />

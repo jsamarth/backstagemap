@@ -34,10 +34,11 @@ const dir = mkdtempSync(path.join(tmpdir(), "areas-"));
 const input = path.join(dir, "in.json");
 const output = path.join(dir, "out.json");
 writeFileSync(input, JSON.stringify({ type: "FeatureCollection", features: [...nyc, ...jerseyCity] }));
-// Simplifies shared borders together, so neighbors never overlap or leave gaps.
+// Simplifies shared borders together, so neighbors never overlap or leave gaps, and drops specks
+// such as the scrap of the Williamsburg shore that the city's file counts as East Village.
 execFileSync(
   "bunx",
-  ["mapshaper@0.6.113", "-i", input, "snap", "-dissolve", "fields=name", "-simplify", "12%", "keep-shapes", "-o", output, "format=geojson", "precision=0.0001"],
+  ["mapshaper@0.6.113", "-i", input, "snap", "-dissolve", "fields=name", "-simplify", "12%", "keep-shapes", "-filter-islands", "min-area=5000m2", "-o", output, "format=geojson", "precision=0.0001"],
   { stdio: "inherit" },
 );
 writeFileSync("src/data/areas.json", readFileSync(output, "utf8"));

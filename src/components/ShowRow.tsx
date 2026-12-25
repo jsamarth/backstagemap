@@ -28,10 +28,10 @@ export function ShowRow({ show, dated, narrow, hideVenue }: ShowRowProps) {
         to={showPath(show)}
         className={cn(
           "group grid min-w-0 flex-1 gap-[3px] py-3.5",
-          !narrow && "md:grid-cols-[190px_1fr_auto] md:items-baseline md:gap-x-5 md:py-4",
+          !narrow && "md:grid-cols-[210px_1fr_auto] md:items-baseline md:gap-x-5 md:py-4",
         )}
       >
-        <span className={cn("text-xl font-extrabold leading-none stretch-tight", !narrow && "md:text-[24px]")}>{when}</span>
+        <span className={cn("text-xl font-extrabold stretch-tight", !narrow && "md:text-[24px]", "leading-none")}>{when}</span>
         <span className="min-w-0 [overflow-wrap:anywhere]">
           <ShowName show={show} className={cn("text-xl", !narrow && "md:text-[21px]")} />
           {!hideVenue && (

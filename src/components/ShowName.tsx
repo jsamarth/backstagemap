@@ -6,9 +6,11 @@ export function ShowName({ show, className }: { show: EventWithVenue; className?
   return (
     <b
       className={cn(
-        "box-decoration-clone font-[750] leading-[1.22] stretch-snug group-hover:underline",
+        "box-decoration-clone font-[750] stretch-snug group-hover:underline",
         show.price_type === "free" && "-ml-1 bg-accent px-1 py-px text-accent-foreground",
         className,
+        // Last, because a font size resets it.
+        "leading-[1.22]",
       )}
     >
       {show.event_name}

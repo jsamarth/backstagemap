@@ -42,7 +42,7 @@ export default function TonightPage() {
           )
         }
       >
-        <DayStrip className="max-w-full max-md:-mx-4 max-md:mt-3.5 max-md:border-x-0" />
+        <DayStrip className="md:max-w-full max-md:-mx-4 max-md:mt-3.5 max-md:border-x-0" />
       </PageHead>
       <FilterStrip shows={shows}>
         <div role="group" aria-label="Jump to a time of day" className="grid grid-cols-3 pr-4 md:hidden">

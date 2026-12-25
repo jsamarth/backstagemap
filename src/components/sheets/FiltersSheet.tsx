@@ -87,7 +87,7 @@ export function FiltersSheet() {
           </Option>
         ))}
       </Group>
-      <SheetButtons>
+      <SheetButtons stick>
         <button type="button" onClick={closeSheet} className={button("solid")}>
           Show {countShows(inTime.filter((e) => matches(e, filters)).length)}
         </button>

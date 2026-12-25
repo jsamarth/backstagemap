@@ -49,6 +49,10 @@ export default function MapPage() {
   const pickVenue = (id: string) => {
     countHumanAction("map");
     setVenueId((current) => (current === id ? null : id));
+    // Zoomed in, the map also shows venues next door to the picked neighborhood.
+    const show = everywhere.find((e) => e.venue_id === id);
+    const area = show && areaOf(show);
+    if (areas.length && area && !areas.includes(area)) setFilters({ ...filters, areas: [area] });
   };
 
   const groups = byVenue(here);
@@ -68,26 +72,26 @@ export default function MapPage() {
 
   return (
     <div className="md:grid md:grid-cols-[400px_minmax(0,1fr)] md:items-start xl:grid-cols-[460px_minmax(0,1fr)]">
-      <div className="flex flex-col max-md:border-b-4 md:order-last md:sticky md:top-[--top] md:h-[calc(100dvh-var(--top))] md:border-l">
+      <div className="flex flex-col max-md:border-b-4 md:order-last md:sticky md:top-[--top] md:h-[calc(100dvh-var(--top)-var(--banner,0px))] md:border-l">
         <nav
           aria-label="Time of day"
-          className="no-scrollbar flex flex-none gap-1 overflow-x-auto bg-bar px-4 py-2 text-bar-foreground [&_:focus-visible]:outline-accent"
+          className="no-scrollbar flex flex-none overflow-x-auto bg-bar px-3 py-2 md:gap-1 md:px-4 text-bar-foreground [&_:focus-visible]:outline-accent"
         >
-          {[{ key: null, label: "All night" }, ...TIMES_OF_DAY].map(({ key, label }) => (
+          {[{ key: null, label: "All" }, ...TIMES_OF_DAY].map(({ key, label }) => (
             <button
               key={label}
               type="button"
               aria-pressed={time === key}
               onClick={() => setTime(key)}
               className={cn(
-                "min-h-11 flex-none whitespace-nowrap px-3 text-xl font-extrabold stretch-tight md:px-4",
+                "min-h-11 flex-none whitespace-nowrap px-2 text-[17px] font-extrabold stretch-tight md:px-4 md:text-xl",
                 time === key && "bg-accent text-accent-foreground",
               )}
             >
               {label}
             </button>
           ))}
-          <FiltersButton className="ml-auto" />
+          <FiltersButton className="ml-auto max-md:px-2.5" />
         </nav>
         <div className="h-[430px] max-h-[56dvh] md:h-auto md:max-h-none md:flex-1">
           <AreaMap
@@ -112,7 +116,7 @@ export default function MapPage() {
             {picked && areas.length ? `Back to ${areas.join(", ")}` : "Show all neighborhoods"}
           </button>
         )}
-        <h1 className={cn(H1, "pt-4 text-4xl md:pt-5 md:text-[46px]")}>{title}</h1>
+        <h1 className={cn(H1, "pt-4 text-4xl leading-[.95] md:pt-5 md:text-[46px] md:leading-[.95]")}>{title}</h1>
         <p className="pb-4 pt-3 text-[17px] md:text-lg">{lead}</p>
 
         {!picked && !areas.length && counts.length > 0 && (

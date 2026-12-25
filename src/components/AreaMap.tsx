@@ -169,7 +169,9 @@ export function AreaMap({ shows, quietVenues, areas, onPickArea, venueId, onPick
           minZoom={9.5}
           maxBounds={NYC_LIMITS}
           interactiveLayerIds={["areas"]}
-          onLoad={(e) => {
+          // Not onLoad: that waits for the street tiles, and the neighborhoods should work without them.
+          onStyleData={(e) => {
+            if (ready) return;
             e.target.touchZoomRotate.disableRotation();
             setZoom(e.target.getZoom());
             setReady(true);

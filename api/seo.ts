@@ -76,6 +76,12 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     return res.redirect(302, "/");
   }
 
+  // Previews show made-up listings (see vite.config.ts), so there is nothing to look up.
+  if (process.env.VERCEL_ENV === "preview" && process.env.LIVE_PREVIEW !== "1") {
+    res.setHeader("Content-Type", "text/html; charset=utf-8");
+    return res.status(200).send(template);
+  }
+
   let meta: PageMeta | null = null;
   try {
     if (UUID_RE.test(id)) {

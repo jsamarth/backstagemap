@@ -25,8 +25,10 @@ export function Column({ id, big, small, compact, children }: ColumnProps) {
     >
       <h2
         className={cn(
-          "pt-3 font-extrabold leading-none stretch-narrow md:flex md:items-baseline md:gap-1.5 md:pb-1.5 md:pt-3.5",
+          "pt-3 font-extrabold stretch-narrow md:flex md:items-baseline md:gap-1.5 md:pb-1.5 md:pt-3.5",
           compact ? "text-[42px] md:text-[clamp(44px,4.6vw,68px)]" : "text-[62px] md:text-[clamp(58px,6.8vw,100px)]",
+          // Last, because a font size resets it.
+          "leading-none md:leading-none",
         )}
       >
         {big}
