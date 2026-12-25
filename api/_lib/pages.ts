@@ -156,6 +156,8 @@ function page(content: string, mapHref = "/"): string {
     `<footer class="border-t border-border"><div class="mx-auto max-w-2xl space-y-2 px-4 py-6 text-xs text-muted-foreground">` +
     `<p>${SITE_NAME} is a free map of live music in New York City. Listings come from venues' own websites and are rechecked regularly, but they can change. Check with the venue before you go.</p>` +
     `<p><a class="${LINK}" href="/live-music/nyc">All live music</a> · <a class="${LINK}" href="/?contact=listing">Correct or remove a listing</a> · <a class="${LINK}" href="/privacy">Privacy</a></p>` +
+    // The same credit as in the map's About box, which these pages don't have.
+    `<p>Venue locations from <a class="${LINK}" href="https://docs.overturemaps.org/attribution">Overture Maps</a>, © 2024 Foursquare Labs, Inc., and NYC Open Data</p>` +
     `</div></footer></div>`
   );
 }
