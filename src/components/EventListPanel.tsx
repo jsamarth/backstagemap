@@ -63,6 +63,36 @@ export function LoadError({ onRetry }: { onRetry: () => void }) {
   );
 }
 
+/** Ordinary links, so people and search engines can reach the pages for common searches. */
+const BROWSE = [
+  { href: "/live-music/this-weekend", label: "This weekend" },
+  { href: "/open-mics/nyc", label: "Open mics" },
+  { href: "/jam-sessions/nyc", label: "Jam sessions" },
+  { href: "/jazz/nyc", label: "Jazz" },
+  { href: "/live-music/brooklyn", label: "Brooklyn" },
+  { href: "/live-music/manhattan", label: "Manhattan" },
+  { href: "/live-music/nyc", label: "All pages" },
+];
+
+function BrowseLinks() {
+  return (
+    // Bottom padding on phones keeps the links clear of the floating Map button.
+    <nav
+      aria-label="Browse live music"
+      className="px-4 pt-1 pb-[calc(5.5rem+env(safe-area-inset-bottom,0px))] md:pb-4 text-xs text-muted-foreground font-body"
+    >
+      <span className="block mb-2">Browse as a page</span>
+      <span className="flex flex-wrap gap-x-4 gap-y-2">
+        {BROWSE.map(({ href, label }) => (
+          <a key={href} href={href} className="underline underline-offset-2 hover:text-foreground">
+            {label}
+          </a>
+        ))}
+      </span>
+    </nav>
+  );
+}
+
 interface EventListPanelProps extends EmptyStateProps {
   events: EventWithVenue[];
   isLoading: boolean;
@@ -99,8 +129,7 @@ export function EventListPanel({ events, isLoading, loadFailed, onRetry, date, o
       ) : sorted.length === 0 ? (
         <EmptyState {...empty} />
       ) : (
-        // Bottom padding on phones keeps the last show clear of the floating Map button.
-        <ul className="p-3 pb-[calc(5.5rem+env(safe-area-inset-bottom,0px))] md:pb-3 space-y-2">
+        <ul className="p-3 space-y-2">
           {sorted.map((event, i) => {
             const type = event.event_type as EventTypeKey;
             const time = formatTime(event.time_start);
@@ -134,6 +163,8 @@ export function EventListPanel({ events, isLoading, loadFailed, onRetry, date, o
           })}
         </ul>
       )}
+
+      {!isLoading && <BrowseLinks />}
     </section>
   );
 }

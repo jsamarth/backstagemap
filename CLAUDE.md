@@ -51,6 +51,15 @@ src/
 
 The Supabase client is initialized in `src/integrations/supabase/client.ts` using `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY`. The generated types in `src/integrations/supabase/types.ts` reflect the live schema — regenerate them with the Supabase CLI when the schema changes. Migrations live in `supabase/migrations/`.
 
+### Pages for search engines
+
+`vercel.json` sends every page through `api/seo.ts`, so its raw HTML has real content. The build renames `index.html` to `app.html`, because Vercel serves a file before any rewrite.
+
+- `/`, `/event/...` and `/venue/...?map=1` fill in `app.html`, which then starts the React app.
+- `/venue/...` and topic pages such as `/open-mics/brooklyn` fill in `page.html`: plain HTML with no React, only `src/plainPage.ts` for visit counts.
+- `api/_lib/topics.ts` decides which topic pages exist and which shows are on them. Free pages stay off until `FREE_IS_RELIABLE` is true.
+- `bun run dev` doesn't run `api/`, so venue links open the app and topic pages aren't there. `tests/pagesServer.ts` serves the built site as Vercel would.
+
 ### Path Alias
 
 `@/` maps to `src/` throughout the codebase (configured in `vite.config.ts` and `tsconfig.app.json`).

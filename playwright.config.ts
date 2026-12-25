@@ -3,6 +3,8 @@ import { localSupabase } from "./tests/localSupabase";
 
 // Its own port, and never an already running dev server: that one may be using the live database.
 const PORT = 8090;
+const PAGES_PORT = 8091;
+export const PAGES_URL = `http://127.0.0.1:${PAGES_PORT}`;
 const { url, anonKey } = localSupabase();
 
 export default defineConfig({
@@ -17,12 +19,27 @@ export default defineConfig({
     trace: "on-first-retry",
     launchOptions: { executablePath: process.env.PLAYWRIGHT_CHROMIUM_PATH || undefined },
   },
-  webServer: {
-    command: `bun run dev --host 127.0.0.1 --port ${PORT} --strictPort`,
-    url: `http://127.0.0.1:${PORT}`,
-    reuseExistingServer: false,
-    env: { VITE_SUPABASE_URL: url, VITE_SUPABASE_ANON_KEY: anonKey, VITE_COUNTED_HOSTS: "127.0.0.1" },
-  },
+  webServer: [
+    {
+      command: `bun run dev --host 127.0.0.1 --port ${PORT} --strictPort`,
+      url: `http://127.0.0.1:${PORT}`,
+      reuseExistingServer: false,
+      env: { VITE_SUPABASE_URL: url, VITE_SUPABASE_ANON_KEY: anonKey, VITE_COUNTED_HOSTS: "127.0.0.1" },
+    },
+    {
+      // The site as it is deployed, for the pages that api/seo.ts writes.
+      command: "bunx vite build && mv dist/index.html dist/app.html && bun tests/pagesServer.ts",
+      url: PAGES_URL,
+      reuseExistingServer: false,
+      env: {
+        PORT: String(PAGES_PORT),
+        VITE_SUPABASE_URL: url,
+        VITE_SUPABASE_ANON_KEY: anonKey,
+        VITE_SUPABASE_PUBLISHABLE_KEY: anonKey,
+        VITE_COUNTED_HOSTS: "127.0.0.1",
+      },
+    },
+  ],
   projects: [
     { name: "desktop", use: { ...devices["Desktop Chrome"] } },
     { name: "phone", use: { ...devices["Pixel 7"] }, testMatch: /site\.spec\.ts/ },

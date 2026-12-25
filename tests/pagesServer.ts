@@ -1,0 +1,67 @@
+// Serves the built site the way Vercel does: files first, then vercel.json's redirects and
+// rewrites, with the functions in api/ run for real. Start it with bun after a build.
+
+import { createServer } from "node:http";
+import { existsSync, readFileSync, statSync } from "node:fs";
+import path from "node:path";
+import seo from "../api/seo";
+import sitemap from "../api/sitemap";
+import config from "../vercel.json";
+
+const PORT = Number(process.env.PORT ?? 8091);
+const FUNCTIONS: Record<string, typeof seo> = { "/api/seo": seo, "/api/sitemap": sitemap };
+const MIME: Record<string, string> = {
+  ".html": "text/html",
+  ".js": "text/javascript",
+  ".css": "text/css",
+  ".png": "image/png",
+  ".svg": "image/svg+xml",
+  ".txt": "text/plain",
+};
+
+/** Matches the small part of Vercel's path syntax that vercel.json uses. */
+function match(source: string, pathname: string): Record<string, string> | null {
+  const names: string[] = [];
+  const pattern = source.replace(/:(\w+)(\([^)]*\))?/g, (_, name, group) => {
+    names.push(name);
+    return group ?? "([^/]+)";
+  });
+  const found = pathname.match(new RegExp(`^${pattern}$`));
+  return found && Object.fromEntries(names.map((name, i) => [name, found[i + 1]]));
+}
+
+const fill = (to: string, params: Record<string, string>) => to.replace(/:(\w+)/g, (all, name) => params[name] ?? all);
+
+createServer(async (req, res) => {
+  let url = new URL(req.url!, `http://127.0.0.1:${PORT}`);
+  const file = () => path.join("dist", path.normalize(url.pathname));
+  const isFile = () => existsSync(file()) && statSync(file()).isFile();
+
+  for (const { source, destination } of config.redirects) {
+    const params = match(source, url.pathname);
+    if (params) return res.writeHead(307, { Location: fill(destination, params) }).end();
+  }
+  if (!isFile()) {
+    for (const { source, destination } of config.rewrites) {
+      const params = match(source, url.pathname);
+      if (!params) continue;
+      const to = new URL(fill(destination, params), url);
+      url.searchParams.forEach((value, key) => to.searchParams.has(key) || to.searchParams.set(key, value));
+      url = to;
+      break;
+    }
+  }
+  if (isFile()) {
+    res.setHeader("Content-Type", MIME[path.extname(file())] ?? "application/octet-stream");
+    return res.end(readFileSync(file()));
+  }
+  const run = FUNCTIONS[url.pathname];
+  if (!run) return res.writeHead(404).end("No such function");
+
+  const query = Object.fromEntries(url.searchParams);
+  const response = Object.assign(res, {
+    status: (code: number) => ((res.statusCode = code), response),
+    send: (body: string) => (res.end(body), response),
+  });
+  await run(Object.assign(req, { query }) as never, response as never);
+}).listen(PORT, "127.0.0.1", () => console.log(`Built site on http://127.0.0.1:${PORT}`));
