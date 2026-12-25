@@ -41,5 +41,6 @@ supabase/.temp/
 .worktrees/
 
 # Doc files
-docs/supabase/.branches/
+docs/
+supabase/.branches/
 supabase/.temp/
