@@ -55,6 +55,13 @@ export default function Privacy() {
               When you open a show, follow its source link, or vote on whether its details are right, we add
               one to a total for that show in our database. The total doesn't say who you are.
             </p>
+            <p>
+              We also keep daily totals of how many visits came from real people. The first time each day that you
+              move the map, use a filter, open a show or venue, or follow a source link, we add one to that day's
+              total for that action. We don't store your name, your IP address or anything that connects one day's
+              visit to another. To leave your browser out of these daily totals,{" "}
+              <Link to="/?count=off" className="underline hover:text-foreground transition-colors">open this link</Link>.
+            </p>
           </Section>
 
           <Section title="Analytics">
@@ -92,6 +99,7 @@ export default function Privacy() {
               <li>Whether you've seen the welcome screen</li>
               <li>The shows you've saved</li>
               <li>Which shows you've opened or voted on, so we don't count you twice</li>
+              <li>Which actions we've already counted today, or that you asked not to be counted</li>
             </ul>
             <p>Clearing your browser's data for this site removes them.</p>
           </Section>

@@ -416,6 +416,10 @@ export type Database = {
         Args: { p_event_id: string }
         Returns: undefined
       }
+      record_human_action: {
+        Args: { p_action: string; p_new_visit: boolean }
+        Returns: undefined
+      }
     }
     Enums: {
       event_type: "live_band" | "dj" | "open_mic" | "jam_session"

@@ -4,6 +4,7 @@ import { forwardRef } from "react";
 import { MapView } from "@/components/MapView";
 
 const mockToast = vi.fn();
+vi.mock("@/lib/humanVisits", () => ({ countHumanAction: vi.fn() }));
 vi.mock("@/hooks/use-toast", () => ({ useToast: () => ({ toast: mockToast }) }));
 
 // Mock react-map-gl/maplibre — MapLibre requires WebGL which doesn't exist in jsdom

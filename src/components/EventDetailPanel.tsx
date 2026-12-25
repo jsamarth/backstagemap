@@ -5,6 +5,7 @@ import type { EventWithVenue, EventTypeKey } from "@/types";
 import { EVENT_TYPE_LABELS, EVENT_TYPE_COLORS, formatNeighborhood, PRICE_TYPE_LABELS } from "@/types";
 import { format } from "date-fns";
 import { useEventAnalytics } from "@/hooks/useEventAnalytics";
+import { countHumanAction } from "@/lib/humanVisits";
 import { shareOrCopy } from "@/lib/share";
 import { PerformerLinks } from "@/components/PerformerLinks";
 
@@ -54,6 +55,7 @@ export function EventDetailPanel({
 
   const handleSourceClick = () => {
     trackSourceClick(event.id);
+    countHumanAction("ticket");
   };
 
   return (

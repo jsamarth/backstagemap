@@ -181,3 +181,96 @@ test("sends feedback", async ({ page }) => {
   await page.getByRole("button", { name: "Send feedback" }).click();
   await expect(page.getByText("Your feedback has been received.", { exact: true })).toBeVisible();
 });
+
+type Counted = { p_action: string; p_new_visit: boolean };
+
+/** Lets the counter treat the test browser as a person, and collects what it sends. */
+async function watchCounter(page: Page, human = true): Promise<Counted[]> {
+  const sent: Counted[] = [];
+  if (human) await page.addInitScript(() => Object.defineProperty(navigator, "webdriver", { get: () => false }));
+  await page.route("**/rest/v1/rpc/record_human_action", (route) => {
+    sent.push(route.request().postDataJSON());
+    return route.fulfill({ status: 204 });
+  });
+  return sent;
+}
+
+test("counts a visit once, and only after a real action", async ({ page }) => {
+  const sent = await watchCounter(page);
+  // Clicks "Tomorrow" from a script, as a simple bot would. Not page.evaluate: that acts as a real gesture.
+  await page.addInitScript(() => {
+    if (sessionStorage.getItem("scripted")) return;
+    const timer = setInterval(() => {
+      const tomorrow = document.querySelector<HTMLButtonElement>("button[aria-pressed=false]");
+      if (!tomorrow) return;
+      clearInterval(timer);
+      sessionStorage.setItem("scripted", "1");
+      tomorrow.click();
+    }, 50);
+  });
+  await openSite(page);
+  await expect(list(page).getByText("Tomorrow Session")).toBeVisible();
+  await page.waitForTimeout(300);
+  expect(sent, "loading the page or a scripted click is not an action").toEqual([]);
+
+  await page.getByRole("button", { name: "Any date", exact: true }).click();
+  await page.getByRole("button", { name: "Tonight", exact: true }).click();
+  await list(page).getByText("Sample Quartet").click();
+  const click = page.waitForRequest("**/rpc/increment_source_url_click");
+  await page.getByRole("link", { name: "Source" }).filter({ visible: true }).click();
+  await click;
+  const once = [
+    { p_action: "filter", p_new_visit: true },
+    { p_action: "show", p_new_visit: false },
+    { p_action: "ticket", p_new_visit: false },
+  ];
+  await expect.poll(() => sent).toEqual(once);
+
+  await openSite(page);
+  await page.getByRole("button", { name: "Tomorrow", exact: true }).click();
+  await page.waitForTimeout(300);
+  expect(sent, "a second visit the same day adds nothing").toEqual(once);
+
+  await page.evaluate(() =>
+    localStorage.setItem("backstagemap_visit", JSON.stringify({ day: "2020-01-01", actions: ["filter"] })),
+  );
+  await page.getByRole("button", { name: "Any date", exact: true }).click();
+  await expect.poll(() => sent.at(-1), "a new day is a new visit").toEqual({ p_action: "filter", p_new_visit: true });
+});
+
+test("counts moving the map, but not when the site moves it", async ({ page }) => {
+  const sent = await watchCounter(page);
+  await openSite(page, `/event/${QUARTET}/sample-quartet`);
+  await page.waitForTimeout(2000);
+  expect(sent, "a shared link flies to its venue by itself").toEqual([]);
+
+  await openSite(page);
+  await showMapOnly(page);
+  const { width, height } = page.viewportSize()!;
+  await page.mouse.move(width / 2, height / 2);
+  await page.mouse.down();
+  await page.mouse.move(width / 2 + 80, height / 2 + 60, { steps: 8 });
+  await page.mouse.up();
+  await expect.poll(() => sent).toEqual([{ p_action: "map", p_new_visit: true }]);
+});
+
+test("doesn't count automated browsers or a browser that opted out", async ({ page }) => {
+  const sent = await watchCounter(page, false);
+  await openSite(page);
+  await page.getByRole("button", { name: "Tomorrow", exact: true }).click();
+  await page.waitForTimeout(300);
+  expect(sent, "automated").toEqual([]);
+
+  await page.addInitScript(() => Object.defineProperty(navigator, "webdriver", { get: () => false }));
+  await openSite(page, "/?count=off");
+  await expect(page.getByText("Visits from this browser aren't counted", { exact: true })).toBeVisible();
+  await expect(page).toHaveURL("/");
+  await openSite(page);
+  await page.getByRole("button", { name: "Tomorrow", exact: true }).click();
+  await page.waitForTimeout(300);
+  expect(sent, "opted out").toEqual([]);
+
+  await openSite(page, "/?count=on");
+  await page.getByRole("button", { name: "Tomorrow", exact: true }).click();
+  await expect.poll(() => sent).toEqual([{ p_action: "filter", p_new_visit: true }]);
+});
