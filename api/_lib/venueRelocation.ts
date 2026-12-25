@@ -1,6 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { nycToday } from "./scrapeRules.js";
-import { UNCONFIRMED_VENUES, VENUE_LOCATIONS, type VenueLocation } from "./venueLocations.js";
+import { EXCLUDED_VENUES, UNCONFIRMED_VENUES, VENUE_LOCATIONS, type VenueLocation } from "./venueLocations.js";
 
 type StoredVenue = Pick<VenueLocation, "id" | "address" | "latitude" | "longitude" | "neighborhood">;
 
@@ -15,7 +15,8 @@ export function needsUpdate(stored: StoredVenue, next: VenueLocation): boolean {
 
 /**
  * Overwrites the addresses, coordinates and neighborhoods that came from Google Places with the ones in
- * venueLocations.ts, and removes venues no permitted source could confirm. Saves nothing unless `apply` is set.
+ * venueLocations.ts. Removes venues no permitted source could confirm, unless they have upcoming shows, and
+ * the excluded venues together with their shows. Saves nothing unless `apply` is set.
  */
 export async function relocateVenues(supabase: SupabaseClient, { apply }: { apply: boolean }) {
   const { data, error } = await supabase.from("venues").select("id, name, address, latitude, longitude, neighborhood").limit(1000);
@@ -31,13 +32,16 @@ export async function relocateVenues(supabase: SupabaseClient, { apply }: { appl
   const { data: shows, error: showsError } = await supabase
     .from("events")
     .select("venue_id, date")
-    .in("venue_id", UNCONFIRMED_VENUES.map((v) => v.id));
+    .in("venue_id", [...UNCONFIRMED_VENUES, ...EXCLUDED_VENUES].map((v) => v.id));
   if (showsError) throw new Error(showsError.message);
   const today = nycToday();
   const withUpcoming = new Set((shows ?? []).filter((s) => s.date >= today).map((s) => s.venue_id));
-  const removals = candidates.filter((v) => !withUpcoming.has(v.id));
+  const removals = [
+    ...candidates.filter((v) => !withUpcoming.has(v.id)),
+    ...EXCLUDED_VENUES.filter((v) => stored.has(v.id)),
+  ];
 
-  const known = new Set([...VENUE_LOCATIONS, ...UNCONFIRMED_VENUES].map((v) => v.id));
+  const known = new Set([...VENUE_LOCATIONS, ...UNCONFIRMED_VENUES, ...EXCLUDED_VENUES].map((v) => v.id));
   const errors: string[] = [];
   let updated = 0;
   let removed = 0;
@@ -66,7 +70,7 @@ export async function relocateVenues(supabase: SupabaseClient, { apply }: { appl
     toRemove: removals.map((v) => v.name),
     removed,
     keptForUpcomingShows: candidates.filter((v) => withUpcoming.has(v.id)).map((v) => v.name),
-    pastShowsRemoved: (shows ?? []).filter((s) => removals.some((v) => v.id === s.venue_id)).length,
+    showsRemoved: (shows ?? []).filter((s) => removals.some((v) => v.id === s.venue_id)).length,
     // Added after the list was made, so still holding Google's data.
     notCovered: [...stored.values()].filter((v) => !known.has(v.id)).map((v) => v.name),
     errors,

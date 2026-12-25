@@ -1,11 +1,12 @@
 import { describe, expect, it, vi } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { UNCONFIRMED_VENUES, VENUE_LOCATIONS } from "../../api/_lib/venueLocations";
+import { EXCLUDED_VENUES, UNCONFIRMED_VENUES, VENUE_LOCATIONS } from "../../api/_lib/venueLocations";
 import { relocateVenues } from "../../api/_lib/venueRelocation";
 import { getNeighborhoodFromCoords } from "@/trigger/lib/geo";
 
 const [first, second] = VENUE_LOCATIONS;
 const [gone, busy] = UNCONFIRMED_VENUES;
+const [excluded] = EXCLUDED_VENUES;
 
 function fakeSupabase() {
   const update = vi.fn();
@@ -15,11 +16,13 @@ function fakeSupabase() {
     { ...second, name: "Already done" },
     { ...first, id: gone.id, name: gone.name },
     { ...first, id: busy.id, name: busy.name },
+    { ...first, id: excluded.id, name: excluded.name },
     { ...first, id: "new", name: "Added later" },
   ];
   const events = [
     { venue_id: gone.id, date: "2020-01-01" },
     { venue_id: busy.id, date: "2999-01-01" },
+    { venue_id: excluded.id, date: "2999-01-01" },
   ];
   const client = {
     from: (table: string) => ({
@@ -36,7 +39,7 @@ function fakeSupabase() {
 
 describe("venue locations", () => {
   it("lists each venue once, with a source, inside the area the map covers", () => {
-    const ids = [...VENUE_LOCATIONS, ...UNCONFIRMED_VENUES].map((v) => v.id);
+    const ids = [...VENUE_LOCATIONS, ...UNCONFIRMED_VENUES, ...EXCLUDED_VENUES].map((v) => v.id);
     expect(new Set(ids).size).toBe(ids.length);
     for (const v of VENUE_LOCATIONS) {
       expect(v.source).toMatch(/^(overture:.+|nyc-open-data)$/);
@@ -52,16 +55,16 @@ describe("venue locations", () => {
   it("saves nothing without apply", async () => {
     const { client, update, remove } = fakeSupabase();
     const report = await relocateVenues(client, { apply: false });
-    expect(report).toMatchObject({ toUpdate: 1, updated: 0, toRemove: [gone.name], removed: 0, notCovered: ["Added later"] });
+    expect(report).toMatchObject({ toUpdate: 1, updated: 0, toRemove: [gone.name, excluded.name], removed: 0, notCovered: ["Added later"] });
     expect(update).not.toHaveBeenCalled();
     expect(remove).not.toHaveBeenCalled();
   });
 
-  it("updates changed venues and keeps an unconfirmed one that has upcoming shows", async () => {
+  it("updates changed venues and removes excluded ones with their shows, but keeps an unconfirmed one that has upcoming shows", async () => {
     const { client, update, remove } = fakeSupabase();
     const report = await relocateVenues(client, { apply: true });
-    expect(report).toMatchObject({ updated: 1, removed: 1, keptForUpcomingShows: [busy.name], errors: [] });
+    expect(report).toMatchObject({ updated: 1, removed: 2, showsRemoved: 2, keptForUpcomingShows: [busy.name], errors: [] });
     expect(update.mock.calls.map(([id]) => id)).toEqual([first.id]);
-    expect(remove.mock.calls).toEqual([[gone.id]]);
+    expect(remove.mock.calls).toEqual([[gone.id], [excluded.id]]);
   });
 });
