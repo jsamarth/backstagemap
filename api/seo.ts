@@ -13,6 +13,9 @@ const supabase = createClient(
   process.env.VITE_SUPABASE_PUBLISHABLE_KEY ?? process.env.VITE_SUPABASE_ANON_KEY!,
 );
 
+// Previews show made-up listings, which only the app knows about (see vite.config.ts).
+const IS_SAMPLE = process.env.VERCEL_ENV === "preview" && process.env.LIVE_PREVIEW !== "1";
+
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** app.html starts the map; page.html is a plain page. The build makes both (see vercel.json). */
@@ -74,7 +77,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   const id = String(req.query.id ?? "");
   const tonight = tonightNyc();
   // "?map=1" opens a venue on the map instead of its page.
-  const plain = type === "topic" || (type === "venue" && !req.query.map);
+  const plain = !IS_SAMPLE && (type === "topic" || (type === "venue" && !req.query.map));
 
   let template: string;
   try {
@@ -86,6 +89,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   }
 
   res.setHeader("Content-Type", "text/html; charset=utf-8");
+  if (IS_SAMPLE) return res.status(200).send(template);
 
   let meta: PageMeta | null = null;
   try {

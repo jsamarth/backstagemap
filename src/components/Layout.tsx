@@ -1,0 +1,201 @@
+import { useEffect, type CSSProperties } from "react";
+import { useTheme } from "next-themes";
+import { Bookmark, CalendarDays, Clock, Contrast, Map as MapIcon, Search, Star, type LucideIcon } from "lucide-react";
+import { Link, NavLink, Outlet, useLocation, useNavigationType, useSearchParams } from "react-router-dom";
+import { DateSheet } from "@/components/sheets/DateSheet";
+import { FiltersSheet } from "@/components/sheets/FiltersSheet";
+import { ListingSheet } from "@/components/sheets/ListingSheet";
+import { ShareSheet } from "@/components/sheets/ShareSheet";
+import { WelcomeSheet } from "@/components/sheets/WelcomeSheet";
+import { useSite } from "@/hooks/useSite";
+import { useToast } from "@/hooks/use-toast";
+import { setCounted } from "@/lib/humanVisits";
+import { GUIDES } from "@/lib/shows";
+import { cn } from "@/lib/utils";
+
+const [JAMS, FREE_BROOKLYN] = GUIDES;
+
+const NAV = [
+  { to: "/", label: "Map" },
+  { to: "/tonight", label: "Tonight" },
+  { to: "/week", label: "This week" },
+  { to: JAMS.path, label: "Open mics and jams" },
+  { to: "/picks", label: "Picks for you" },
+];
+
+const TABS: { to: string; label: string; Icon: LucideIcon }[] = [
+  { to: "/", label: "Map", Icon: MapIcon },
+  { to: "/tonight", label: "Tonight", Icon: Clock },
+  { to: "/week", label: "Week", Icon: CalendarDays },
+  { to: "/picks", label: "Picks", Icon: Star },
+  { to: "/saved", label: "Saved", Icon: Bookmark },
+];
+
+const FOOTER = [
+  { to: JAMS.path, label: "Open mics and jams" },
+  { to: FREE_BROOKLYN.path, label: "Free in Brooklyn tonight" },
+  { to: "/worth-going-out", label: "Worth going out for" },
+  { to: "/feedback", label: "Feedback" },
+  { to: "/privacy", label: "Privacy" },
+];
+
+const TOOL = "flex min-h-11 min-w-11 items-center justify-center gap-2 whitespace-nowrap px-2.5 font-semibold";
+
+function Header() {
+  const { saved, tonight, setDate, date } = useSite();
+  const { resolvedTheme, setTheme } = useTheme();
+  const other = resolvedTheme === "dark" ? "light" : "dark";
+
+  return (
+    <header className="sticky top-0 z-30 flex h-[--top] items-center gap-2 border-b bg-background px-4 md:gap-4 md:px-7 xl:gap-7">
+      <Link to="/" className="flex min-h-11 items-center gap-2.5 whitespace-nowrap text-lg font-bold">
+        <img src="/logo-no-bg.png" alt="" className="size-8 object-contain" />
+        <span className="max-lg:md:sr-only">Backstage Map</span>
+      </Link>
+      <nav aria-label="Main" className="hidden flex-1 gap-1 md:flex">
+        {NAV.map(({ to, label }) => (
+          <NavLink
+            key={to}
+            to={to}
+            end
+            // The tab says "Tonight", so it leads back to tonight from any other date.
+            onClick={to === "/tonight" && date !== tonight ? () => setDate(tonight) : undefined}
+            className={({ isActive }) =>
+              cn(
+                "flex min-h-11 items-center whitespace-nowrap px-2 font-semibold xl:px-3",
+                isActive && "bg-accent text-accent-foreground",
+              )
+            }
+          >
+            {label}
+          </NavLink>
+        ))}
+      </nav>
+      <div className="ml-auto flex gap-1">
+        <Link to="/search" aria-label="Search" className={TOOL}>
+          <Search className="size-5" aria-hidden />
+          <span className="hidden xl:inline">Search</span>
+        </Link>
+        <Link to="/saved" className={cn(TOOL, "max-md:hidden")}>
+          <Bookmark className="size-5" aria-hidden />
+          Saved {saved.length}
+        </Link>
+        <button type="button" onClick={() => setTheme(other)} aria-label={`Switch to ${other} theme`} className={TOOL}>
+          <Contrast className="size-5" aria-hidden />
+          <span className="hidden capitalize xl:inline">{other}</span>
+        </button>
+      </div>
+    </header>
+  );
+}
+
+function Tabs() {
+  const { tonight, setDate, date } = useSite();
+  return (
+    <nav
+      aria-label="Main"
+      className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 bg-bar pb-[env(safe-area-inset-bottom,0px)] text-bar-foreground md:hidden [&_:focus-visible]:outline-accent"
+    >
+      {TABS.map(({ to, label, Icon }) => (
+        <NavLink
+          key={to}
+          to={to}
+          end
+          onClick={to === "/tonight" && date !== tonight ? () => setDate(tonight) : undefined}
+          className={({ isActive }) =>
+            cn(
+              "grid min-h-[58px] content-center justify-items-center gap-[3px] text-[13px] font-semibold",
+              isActive && "bg-accent text-accent-foreground",
+            )
+          }
+        >
+          <Icon className="size-5" aria-hidden />
+          {label}
+        </NavLink>
+      ))}
+    </nav>
+  );
+}
+
+const PLAIN_PAGES = [
+  { href: "/live-music/this-weekend", label: "This weekend" },
+  { href: "/live-music/brooklyn", label: "Brooklyn" },
+  { href: "/live-music/manhattan", label: "Manhattan" },
+  { href: "/live-music/nyc", label: "All pages" },
+];
+
+function Footer() {
+  return (
+    <footer className="flex flex-wrap items-center gap-x-6 gap-y-1 bg-muted px-4 py-5 md:p-7">
+      {FOOTER.map(({ to, label }) => (
+        <Link key={to} to={to} className="inline-flex min-h-11 items-center underline underline-offset-[3px]">
+          {label}
+        </Link>
+      ))}
+      {/* Ordinary links to the pages api/seo.ts writes, so search engines can find them. Previews don't have those. */}
+      {!import.meta.env.VITE_SAMPLE_DATA &&
+        PLAIN_PAGES.map(({ href, label }) => (
+          <a key={href} href={href} className="inline-flex min-h-11 items-center underline underline-offset-[3px]">
+            {label}
+          </a>
+        ))}
+      <p className="basis-full text-sm text-muted-foreground">Listings can change. Check with the venue before you go.</p>
+    </footer>
+  );
+}
+
+/** Handles "/?contact=listing", and "/?count=off", which leaves this browser out of the visit totals. */
+function useLinkOptions() {
+  const [params, setParams] = useSearchParams();
+  const { openSheet } = useSite();
+  const { toast } = useToast();
+  const contact = params.get("contact");
+  const count = params.get("count");
+
+  useEffect(() => {
+    if (contact !== "listing" && count !== "off" && count !== "on") return;
+    if (contact === "listing") openSheet({ name: "listing", about: "" });
+    if (count) {
+      setCounted(count === "on");
+      toast({
+        title: count === "on" ? "Visits from this browser are counted" : "Visits from this browser aren't counted",
+      });
+    }
+    setParams({}, { replace: true });
+  }, [contact, count, openSheet, setParams, toast]);
+}
+
+export function Layout() {
+  const { pathname } = useLocation();
+  const { sheet } = useSite();
+  useLinkOptions();
+  const how = useNavigationType();
+  useEffect(() => {
+    // Going back keeps the place in the list.
+    if (how !== "POP") window.scrollTo(0, 0);
+  }, [pathname, how]);
+
+  return (
+    <div
+      style={import.meta.env.VITE_SAMPLE_DATA ? ({ "--banner": "32px" } as CSSProperties) : undefined}
+      className="flex min-h-dvh flex-col max-md:pb-[calc(58px+env(safe-area-inset-bottom,0px))]"
+    >
+      {import.meta.env.VITE_SAMPLE_DATA && (
+        <p className="bg-accent px-4 py-1.5 text-sm leading-5 font-semibold text-accent-foreground md:px-7">
+          Preview. Every show and venue here is made up.
+        </p>
+      )}
+      <Header />
+      <main className="flex-1">
+        <Outlet />
+      </main>
+      <Footer />
+      <Tabs />
+      {sheet?.name === "filters" && <FiltersSheet />}
+      {sheet?.name === "date" && <DateSheet />}
+      {sheet?.name === "share" && <ShareSheet show={sheet.show} />}
+      {sheet?.name === "listing" && <ListingSheet about={sheet.about} />}
+      <WelcomeSheet />
+    </div>
+  );
+}

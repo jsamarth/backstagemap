@@ -8,6 +8,7 @@ import {
   homepageSystemPrompt,
   htmlToText,
   isGrounded,
+  mergeShows,
   normalizeName,
   nycToday,
   pageToText,
@@ -57,7 +58,7 @@ describe("cleanEvents", () => {
         { ...music, event_name: "Comedy Night", is_music_event: false },
         { ...music, date: "2026-12-19" },
         { ...music, date: "2027-12-21" },
-        { ...music, price_type: "donation" },
+        { ...music, event_type: "karaoke" },
         { event_name: "No date" },
       ],
       "2026-12-20",
@@ -68,6 +69,34 @@ describe("cleanEvents", () => {
   it("removes near-duplicates on the same date", () => {
     const out = cleanEvents([music, { ...music, event_name: "late set - the cords!" }], "2026-12-20");
     expect(out).toHaveLength(1);
+  });
+
+  it("keeps a second set that day as an extra time on the same show", () => {
+    const out = cleanEvents(
+      [{ ...music, time_start: "21:30", time_end: "23:00" }, { ...music, time_start: "19:00" }, { ...music, time_start: "0:30" }],
+      "2026-12-20",
+    );
+    expect(out).toHaveLength(1);
+    expect(out[0]).toMatchObject({ time_start: "19:00", later_times: ["21:30", "00:30"], time_end: null });
+  });
+
+  it("keeps a price and genre only when their words are on the page", () => {
+    const page = "Mon Dec 21 Late Set: The Cords. Garage rock. $10 at the door. Late Set: Others";
+    const [stated] = cleanEvents([{ ...music, price_text: "$10 at the door", genre_text: "garage rock" }], "2026-12-20", page);
+    expect(stated).toMatchObject({ price_type: "cover", price_amount: 10, genres: ["rock"] });
+    const [guessed] = cleanEvents(
+      [{ ...music, price_type: "free", price_amount: null, price_text: "Free entry", genre_text: "jazz" }],
+      "2026-12-20",
+      page,
+    );
+    expect(guessed).toMatchObject({ price_type: null, price_amount: null, genres: [] });
+  });
+
+  it("fills in what a second listing of the show knows", () => {
+    const [home] = cleanEvents([{ ...music, time_start: null }], "2026-12-20", "Late Set: The Cords");
+    const [calendar] = cleanEvents([{ ...music, price_text: "$10" }], "2026-12-20", "Late Set: The Cords $10");
+    expect(mergeShows([home, calendar])).toEqual([{ ...calendar, price_type: "cover", price_amount: 10 }]);
+    expect(mergeShows([home])[0]).toBe(home);
   });
 });
 

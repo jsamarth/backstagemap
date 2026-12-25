@@ -4,7 +4,7 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import OpenAI from "openai";
 import { FirecrawlBudgetError, reserveFirecrawlCall } from "./firecrawlBudget.js";
-import { isMusicVenue, prioritizeVenues } from "./musicVenues.js";
+import { fallbackGenres, isMusicVenue, prioritizeVenues } from "./musicVenues.js";
 import { ROBOT_NAME, RobotsBlockedError, forgetRobots, robotsAllow } from "./robots.js";
 import {
   FAIL_THRESHOLD,
@@ -16,9 +16,11 @@ import {
   extractEventsTool,
   homepageSystemPrompt,
   identifyCalendarUrlsTool,
+  mergeShows,
   nycToday,
   pageToText,
   resolveSubUrls,
+  showKey,
   subUrlsSystemPrompt,
   viewcyTimesToNewYork,
   type ExtractedEvent,
@@ -243,23 +245,48 @@ export type VenueResult = {
   error?: string;
 };
 
+/** What is known about who plays this venue's saved shows, such as "American jazz cellist", by show. */
+async function performerNotes(supabase: SupabaseClient, venueId: string, today: string): Promise<Map<string, string[]>> {
+  const { data, error } = await supabase
+    .from("events")
+    .select("date, event_name, event_performers(performers(kind, description))")
+    .eq("venue_id", venueId)
+    .gte("date", today);
+  // Only a genre depends on this, so a failed read shouldn't cost the venue its shows.
+  if (error) console.warn(`[pipeline] performer notes failed for ${venueId}: ${error.message}`);
+  type Row = {
+    date: string;
+    event_name: string;
+    event_performers: { performers: { kind: string; description: string | null } | null }[];
+  };
+  return new Map(
+    ((data ?? []) as unknown as Row[]).map((row) => [
+      showKey(row),
+      row.event_performers.flatMap(({ performers: p }) => (p?.kind === "musician" && p.description ? [p.description] : [])),
+    ]),
+  );
+}
+
 async function upsertEvents(
   supabase: SupabaseClient,
-  venueId: string,
+  venue: Pick<DueVenue, "id" | "name">,
   events: ExtractedEvent[],
   sourceUrl: string,
   parsedAt: string,
+  notes: Map<string, string[]>,
 ) {
   if (events.length === 0) return;
   const rows = events.map((e) => ({
-    venue_id: venueId,
+    venue_id: venue.id,
     event_name: e.event_name,
     artist_name: e.artist_name ?? null,
     date: e.date,
     time_start: e.time_start ?? null,
     time_end: e.time_end ?? null,
+    later_times: e.later_times,
     price_type: e.price_type,
-    price_amount: e.price_amount ?? null,
+    price_amount: e.price_amount,
+    genres: e.genres.length > 0 ? e.genres : fallbackGenres(venue.name, notes.get(showKey(e))),
     description: e.description ?? null,
     event_type: e.event_type,
     source_url: sourceUrl,
@@ -294,7 +321,8 @@ export async function processVenue(
   const home = await getPageText(supabase, venue.website_url, likely);
   const homeResult = await analyzeHomepage(openai, home.text, today);
   const homeEvents = cleanEvents(homeResult.events, today, home.text);
-  await upsertEvents(supabase, venue.id, homeEvents, venue.website_url, new Date().toISOString());
+  const notes = await performerNotes(supabase, venue.id, today);
+  await upsertEvents(supabase, venue, homeEvents, venue.website_url, new Date().toISOString(), notes);
 
   // Follow up to 3 calendar pages the model pointed to.
   const subUrls = resolveSubUrls(homeResult.urls, venue.website_url);
@@ -318,9 +346,11 @@ export async function processVenue(
     if (parts.length > 0) {
       const calendarText = parts.join("\n\n---\n\n");
       const raw = await analyzeCalendar(openai, venue.name, calendarText, today);
-      const homeKeys = new Set(homeEvents.map((e) => `${e.date}|${e.event_name}`));
-      calendarEvents = cleanEvents(raw, today, calendarText).filter((e) => !homeKeys.has(`${e.date}|${e.event_name}`));
-      await upsertEvents(supabase, venue.id, calendarEvents, calendarSource, new Date().toISOString());
+      // The calendar often knows more than the homepage, such as a second set or a price, so a
+      // show on both is merged and saved again. mergeShows returns the others as the same objects.
+      const saved = new Set(homeEvents);
+      calendarEvents = mergeShows([...homeEvents, ...cleanEvents(raw, today, calendarText)]).filter((e) => !saved.has(e));
+      await upsertEvents(supabase, venue, calendarEvents, calendarSource, new Date().toISOString(), notes);
     }
   }
 
@@ -328,11 +358,11 @@ export async function processVenue(
     const second = await rereadWithBrowser(supabase, openai, venue, subUrls, readByFetch, today);
     if (second) {
       calendarEvents = second.events;
-      await upsertEvents(supabase, venue.id, calendarEvents, second.source, new Date().toISOString());
+      await upsertEvents(supabase, venue, calendarEvents, second.source, new Date().toISOString(), notes);
     }
   }
 
-  const total = homeEvents.length + calendarEvents.length;
+  const total = mergeShows([...homeEvents, ...calendarEvents]).length;
   // An unread calendar says nothing about the venue's shows, so don't mark it empty.
   if (total === 0 && calendarSkipped) throw calendarSkipped;
   // Only prune when this scrape found shows, or when a venue came up empty twice in a row,
@@ -376,6 +406,7 @@ export async function previewVenue(venueId?: string) {
   const home = await getPageText(supabase, venue.website_url);
   const homeResult = await analyzeHomepage(openai, home.text, today);
   const subUrls = resolveSubUrls(homeResult.urls, venue.website_url);
+  let rawEvents = homeResult.events;
   let calendar: ExtractedEvent[] = [];
   let droppedAsUngrounded = 0;
   const homepageEvents = cleanEvents(homeResult.events, today, home.text);
@@ -391,6 +422,7 @@ export async function previewVenue(venueId?: string) {
       .join("\n\n---\n\n");
     if (text) {
       const raw = await analyzeCalendar(openai, venue.name, text, today);
+      rawEvents = [...rawEvents, ...raw];
       calendar = cleanEvents(raw, today, text);
       droppedAsUngrounded = cleanEvents(raw, today).length - calendar.length;
     }
@@ -409,6 +441,11 @@ export async function previewVenue(venueId?: string) {
     homepageEvents,
     calendarEvents: calendar,
     secondLook: second,
+    // What the model copied from the page, to compare with the prices and genres kept above.
+    quotes: rawEvents.map((e) => {
+      const { event_name, price_text, genre_text } = e as Record<string, unknown>;
+      return { event_name, price_text, genre_text };
+    }),
     droppedAsUngrounded:
       droppedAsUngrounded + cleanEvents(homeResult.events, today).length - homepageEvents.length,
     seconds: Math.round((Date.now() - began) / 1000),

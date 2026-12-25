@@ -30,7 +30,15 @@
       "destination": "/api/seo?type=home"
     },
     {
-      "source": "/privacy",
+      "source": "/:page(tonight|week|search|saved|picks|worth-going-out|feedback|privacy)",
+      "destination": "/app.html"
+    },
+    {
+      "source": "/tonight/:guide",
+      "destination": "/app.html"
+    },
+    {
+      "source": "/open-mics-and-jams/nyc",
       "destination": "/app.html"
     },
     {
