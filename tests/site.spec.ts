@@ -96,7 +96,7 @@ const filterCases = [
   { icon: "map-pin", option: "Bushwick", shows: ["Sample Headliner"] },
   { icon: "clock", option: "Late Night (11pm+)", shows: ["Sample Late Set"] },
   { icon: "music", option: "Open mic / jam", shows: ["Sample Open Mic"] },
-  { icon: "dollar-sign", option: "Free", shows: ["Sample Open Mic", "Sample Quartet", "Wrong Listing"] },
+  { icon: "dollar-sign", option: "Free", shows: ["Sample Open Mic", "Sample Quartet"] },
 ];
 for (const { icon, option, shows } of filterCases) {
   test(`filters by ${option}`, async ({ page }) => {
@@ -106,6 +106,32 @@ for (const { icon, option, shows } of filterCases) {
     await expect(list(page).getByRole("listitem")).toContainText(shows);
   });
 }
+
+test("quick filters narrow the list in one tap", async ({ page }) => {
+  await openSite(page);
+  const chips = list(page).getByRole("group", { name: "Quick filters" });
+  // Only genres that tonight's shows have are offered.
+  await expect(chips.getByRole("button")).toHaveText(["Free", "Open mics & jams", "Electronic", "Indie", "Jazz", "Rock"]);
+
+  await chips.getByRole("button", { name: "Jazz" }).click();
+  await expect(list(page).getByRole("listitem")).toHaveCount(1);
+  await expect(list(page).getByRole("listitem")).toContainText("8 PM & 10:30 PM");
+  await chips.getByRole("button", { name: "Rock" }).click();
+  await expect(list(page).getByRole("listitem")).toContainText(["Sample Headliner", "Sample Quartet"]);
+
+  await chips.getByRole("button", { name: "Free" }).click();
+  await expect(list(page).getByRole("listitem")).toContainText(["Sample Quartet"]);
+  await page.locator("button:has(svg.lucide-rotate-ccw)").click();
+  await expect(list(page).getByRole("listitem")).toHaveCount(5);
+
+  await chips.getByRole("button", { name: "Open mics & jams" }).click();
+  await expect(list(page).getByRole("listitem")).toContainText(["Sample Open Mic"]);
+});
+
+test("says when a price isn't listed", async ({ page }) => {
+  await openSite(page);
+  await expect(list(page).getByRole("listitem").filter({ hasText: "Wrong Listing" })).toContainText("Price not listed");
+});
 
 test("a map pin opens its venue, then a show", async ({ page }) => {
   await openSite(page);

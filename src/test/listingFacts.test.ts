@@ -1,0 +1,84 @@
+import { describe, expect, it } from "vitest";
+import { eventTypeFrom, genresIn, isPlainKaraoke, priceFromQuote, quotable, quoteOnPage } from "../../api/_lib/listingFacts";
+import { fallbackGenres } from "../../api/_lib/musicVenues";
+import { extractJsonLdEvents } from "../../api/_lib/scrapeRules";
+
+const price = (quote: string | null, said = {}) => {
+  const p = priceFromQuote(quote === null ? null : quotable(quote), said);
+  return [p.price_type, p.price_amount];
+};
+
+describe("prices", () => {
+  it("reads free entry", () => {
+    for (const q of ["FREE", "Never a cover, no cover ever", "No Cover", "price: 0", "Free with RSVP", "No cover, $20 minimum"]) {
+      expect(price(q), q).toEqual(["free", null]);
+    }
+  });
+  it("doesn't take other kinds of free for free entry", () => {
+    for (const q of ["Feel free to dance", "Free parking", "Free before 11pm", "Smoke-free venue", null, "8 PM"]) {
+      expect(price(q), String(q)).toEqual([null, null]);
+    }
+  });
+  it("reads amounts, lowest first unless the model named another one on the page", () => {
+    expect(price("$15 adv / $20 door")).toEqual(["cover", 15]);
+    expect(price("$15 adv / $20 at the bar", { amount: 20 })).toEqual(["ticketed", 20]);
+    expect(price("Tickets $33.85", { amount: 30 })).toEqual(["ticketed", 33.85]);
+    expect(price("Free before 11, $10 after", { type: "free" })).toEqual(["ticketed", 10]);
+    expect(price("price: 25 to price: 40")).toEqual(["ticketed", 25]);
+  });
+  it("keeps cover and tickets without an amount", () => {
+    expect(price("Cover charge")).toEqual(["cover", null]);
+    expect(price("Buy Tickets")).toEqual(["ticketed", null]);
+  });
+  it("only accepts words that are on the page", () => {
+    const page = quotable("Doors 7PM \n  “No   Cover”");
+    expect(quoteOnPage('"no cover"', page)).toBe('"no cover"');
+    expect(quoteOnPage("$10", page)).toBeNull();
+    expect(quoteOnPage("", page)).toBeNull();
+  });
+  it("reads offers in structured data", () => {
+    const ld = (offers: unknown) =>
+      extractJsonLdEvents(
+        `<script type="application/ld+json">${JSON.stringify({ "@type": "MusicEvent", name: "A", startDate: "2026-12-30", offers })}</script>`,
+      )[0];
+    expect(ld({ price: "20.00" })).toContain("price: 20");
+    expect(ld({ "@type": "AggregateOffer", lowPrice: 15, highPrice: 30, url: "https://x.y" })).toContain("price: 15 to price: 30");
+    expect(ld([{ price: 10 }, { price: 25 }])).toContain("price: 10 to price: 25");
+    expect(ld({ url: "https://x.y" })).not.toContain("price");
+  });
+});
+
+describe("genres", () => {
+  it("finds genres named in the listing", () => {
+    expect(genresIn("Edsel Gomez Latin Jazz Trio")).toEqual(["jazz", "latin"]);
+    expect(genresIn("Apache Brown - Blues / Funk")).toEqual(["blues", "rnb_soul"]);
+    expect(genresIn("Holiday pop-up", null)).toEqual([]);
+    expect(genresIn("Mercury Lounge House Band")).toEqual([]);
+  });
+  it("gives up when a listing names everything", () => {
+    expect(genresIn("rock, pop, country, hip hop and disco")).toEqual([]);
+  });
+  it("falls back to who plays, then to the venue", () => {
+    expect(fallbackGenres("Dizzy's Club", ["American blues guitarist"])).toEqual(["blues"]);
+    expect(fallbackGenres("Dizzy's Club")).toEqual(["jazz"]);
+    expect(fallbackGenres("Winnie's Jazz Club")).toEqual(["jazz"]);
+    expect(fallbackGenres("Elsewhere")).toEqual([]);
+  });
+});
+
+describe("open mics and jams", () => {
+  it("corrects the type from the name", () => {
+    expect(eventTypeFrom("live_band", "Songwriters Open Mic")).toBe("open_mic");
+    expect(eventTypeFrom("live_band", "Monthly Jazz Jam presented by Ridgewood Jazz")).toBe("jam_session");
+    expect(eventTypeFrom("live_band", "Sunday Night Traditional Irish Seisiún")).toBe("jam_session");
+    expect(eventTypeFrom("open_mic", "Open Decks w/ Steen")).toBe("dj");
+    expect(eventTypeFrom("jam_session", "Aeterna Fuse")).toBe("live_band");
+    expect(eventTypeFrom("jam_session", "A Tribute to Pearl Jam")).toBe("live_band");
+    expect(eventTypeFrom("jam_session", "Live Music w/ Ivan", "Bring your horn, open jam all night")).toBe("jam_session");
+    expect(eventTypeFrom("live_band", "SonAhead: The Birthday Jam")).toBe("live_band");
+  });
+  it("drops karaoke without live music", () => {
+    expect(isPlainKaraoke("Karaoke Night")).toBe(true);
+    expect(isPlainKaraoke("Piano Karaoke with Joe McGinty")).toBe(false);
+  });
+});

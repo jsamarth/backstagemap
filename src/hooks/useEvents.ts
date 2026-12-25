@@ -1,7 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { EVENT_COLUMNS, type EventWithVenue, type FilterState } from "@/types";
-import { nycToday } from "@/lib/dates";
+import { nycTonight } from "@/lib/dates";
+import { endedLastNight, startTimes } from "@/lib/eventFormat";
 import { fetchAllPages } from "@/lib/fetchAllPages";
 
 export function useEvents(filters: FilterState) {
@@ -11,7 +12,7 @@ export function useEvents(filters: FilterState) {
       let query = supabase
         .from("events")
         .select(`${EVENT_COLUMNS}, venues(*)`)
-        .gte("date", nycToday())
+        .gte("date", nycTonight())
         .order("date", { ascending: true })
         .order("time_start", { ascending: true, nullsFirst: false })
         .order("id");
@@ -37,7 +38,7 @@ export function useEvents(filters: FilterState) {
 
       // Shows the performer job found aren't music (e.g. a comedian's tour). Before the
       // performers migration the column doesn't exist, so nothing is hidden.
-      let results = (data as EventWithVenue[]).filter((e) => !e.hidden_reason);
+      let results = (data as EventWithVenue[]).filter((e) => !e.hidden_reason && !endedLastNight(e));
 
       // Client-side neighborhood filter
       if (filters.neighborhoods.length > 0) {
@@ -49,12 +50,14 @@ export function useEvents(filters: FilterState) {
       // Client-side time-of-day filter
       if (filters.timeOfDay.length > 0) {
         results = results.filter((e) => {
-          if (!e.time_start) return true;
-          const hour = parseInt(e.time_start.split(":")[0], 10);
-          if (filters.timeOfDay.includes("afternoon") && hour >= 12 && hour < 18) return true;
-          if (filters.timeOfDay.includes("evening") && hour >= 18 && hour < 23) return true;
-          if (filters.timeOfDay.includes("late_night") && (hour >= 23 || hour < 5)) return true;
-          return false;
+          const times = startTimes(e);
+          if (times.length === 0) return true;
+          return times.some((t) => {
+            const hour = parseInt(t.split(":")[0], 10);
+            if (filters.timeOfDay.includes("afternoon") && hour >= 12 && hour < 18) return true;
+            if (filters.timeOfDay.includes("evening") && hour >= 18 && hour < 23) return true;
+            return filters.timeOfDay.includes("late_night") && (hour >= 23 || hour < 5);
+          });
         });
       }
 

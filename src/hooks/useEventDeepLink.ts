@@ -1,7 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { EVENT_COLUMNS, type EventWithVenue } from "@/types";
-import { nycToday } from "@/lib/dates";
+import { nycTonight } from "@/lib/dates";
+import { endedLastNight } from "@/lib/eventFormat";
 
 export function useEventDeepLink(
   eventId: string | null,
@@ -31,10 +32,10 @@ export function useEventDeepLink(
         .from("events")
         .select(`${EVENT_COLUMNS}, venues(*)`)
         .eq("venue_id", venueId!)
-        .gte("date", nycToday())
+        .gte("date", nycTonight())
         .order("date", { ascending: true });
       if (error) throw error;
-      return data ? (data as EventWithVenue[]).filter((e) => !e.hidden_reason) : null;
+      return data ? (data as EventWithVenue[]).filter((e) => !e.hidden_reason && !endedLastNight(e)) : null;
     },
     enabled: !!venueId,
   });
