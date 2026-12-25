@@ -13,7 +13,7 @@ on:
     inputs:
       batches:
         description: "Scrape batches to start (6 venues each)"
-        default: "12"
+        default: "1"
       venue_id:
         description: "Scrape only this venue, now (its id from the venue page's address)"
         default: ""
@@ -28,7 +28,7 @@ concurrency:
 
 env:
   # Lower this to spend fewer OpenAI and Firecrawl credits. Each batch scrapes up to 6 venues.
-  SCRAPE_BATCHES: ${{ inputs.batches || '12' }}
+  SCRAPE_BATCHES: ${{ inputs.batches || '1' }}
   SECONDS_BETWEEN_BATCHES: "120"
   VENUE_ID: ${{ inputs.venue_id }}
 
