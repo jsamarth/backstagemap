@@ -112,6 +112,8 @@ Files are written by the html-scrape workflow and read by the ai-parse workflow.
 
 ## 5. Workflow 1 — Venue Discovery
 
+> Removed on 2026-12-25. Google's terms do not allow storing Places names, addresses or coordinates. Venue locations now come from `api/_lib/venueLocations.ts`; new venues need a source that permits storage, such as Overture Maps.
+
 **Purpose:** Find real NYC music venues and add them to the `venues` table.
 
 **Cron:** Weekly, Mondays at 10:00 UTC (5am ET)

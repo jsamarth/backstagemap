@@ -203,6 +203,7 @@ export function MapView({ events, selectedVenueId, onSelectVenue, flyToVenue }: 
               <p>Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer" className="underline hover:text-foreground">OpenStreetMap</a> contributors</p>
               <p>Map design © <a href="https://www.openmaptiles.org/" target="_blank" rel="noopener noreferrer" className="underline hover:text-foreground">OpenMapTiles</a></p>
               <p>Tiles by <a href="https://openfreemap.org" target="_blank" rel="noopener noreferrer" className="underline hover:text-foreground">OpenFreeMap</a></p>
+              <p>Venue locations from <a href="https://docs.overturemaps.org/attribution" target="_blank" rel="noopener noreferrer" className="underline hover:text-foreground">Overture Maps</a>, © 2024 Foursquare Labs, Inc., and NYC Open Data</p>
               <p><Link to="/?contact=listing" onClick={() => setAboutOpen(false)} className="underline hover:text-foreground">Correct or remove a listing</Link></p>
               <p><Link to="/privacy" className="underline hover:text-foreground">Privacy policy</Link></p>
             </div>
