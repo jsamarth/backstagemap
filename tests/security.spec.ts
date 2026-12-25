@@ -56,7 +56,8 @@ for (const [who, connect] of Object.entries(visitors)) {
       const { data: row } = await admin.from(table).select("*").order(key).limit(1).single();
       expect(row, "the sample data has a row to attack").toBeTruthy();
 
-      const read = await client.from(table).select("*").eq(key, row[key]);
+      // Visitors may read only some event columns, so this asks for the key alone.
+      const read = await client.from(table).select(key).eq(key, row[key]);
       expect(read.data?.length).toBeGreaterThan(0);
 
       const inserted = await client.from(table).insert(add);
@@ -92,3 +93,14 @@ test("bookmarks in the database are private to their owner", async () => {
   const forged = await other.client.from("bookmarks").insert({ user_id: owner.userId, event_id: QUARTET });
   expect(forged.error?.code).toBe("42501");
 });
+
+for (const [who, connect] of Object.entries(visitors)) {
+  test(`${who} can't read a venue's own event descriptions`, async () => {
+    const client = await connect();
+    const { data: row } = await admin.from("events").select("description").eq("id", QUARTET).single();
+    expect(row?.description).toBeTruthy();
+    const read = await client.from("events").select("description").eq("id", QUARTET);
+    expect(read.data).toBeNull();
+    expect(read.error?.code).toBe("42501");
+  });
+}

@@ -15,6 +15,10 @@ export interface SeoVenue {
   website_url?: string | null;
 }
 
+// No description on purpose: it can be the venue's own copyrighted text, so no page repeats it.
+export const SEO_EVENT_FIELDS =
+  "id, event_name, artist_name, date, time_start, time_end, event_type, price_type, price_amount, source_url, hidden_reason";
+
 export interface SeoEvent {
   id: string;
   event_name: string;
@@ -22,7 +26,6 @@ export interface SeoEvent {
   date: string; // YYYY-MM-DD
   time_start: string | null; // HH:MM[:SS]
   time_end: string | null;
-  description: string | null;
   event_type: string;
   price_type: string;
   price_amount: number | null;
@@ -153,7 +156,6 @@ function eventLd(e: SeoEvent) {
     url: eventUrl(e),
   };
   if (e.time_end) ld.endDate = isoDateTime(e.date, e.time_end);
-  if (e.description) ld.description = truncate(e.description, 500);
   if (e.venues) {
     ld.location = placeLd(e.venues);
     ld.organizer = { "@type": "Organization", name: e.venues.name, url: e.venues.website_url ?? venueUrl(e.venues) };
@@ -180,8 +182,7 @@ export function buildEventMeta(e: SeoEvent): PageMeta {
 
   const title = truncate(`${e.event_name}${where} · ${when} | ${SITE_NAME}`, 70);
   const description = truncate(
-    e.description ||
-      `${type}${where}${hood} on ${when}${time ? ` at ${time}` : ""}. ${priceText(e)}. Find more hidden live music in NYC on ${SITE_NAME}.`,
+    `${type}${where}${hood} on ${when}${time ? ` at ${time}` : ""}. ${priceText(e)}. Find more hidden live music in NYC on ${SITE_NAME}.`,
     160,
   );
 
@@ -195,7 +196,6 @@ export function buildEventMeta(e: SeoEvent): PageMeta {
 
   const body =
     `<main><h1>${escapeHtml(e.event_name)}</h1><ul>${details}</ul>` +
-    (e.description ? `<p>${escapeHtml(e.description)}</p>` : "") +
     `<p><a href="${SITE_URL}/">More hidden live music in NYC</a></p></main>`;
 
   return { title, description, canonical: eventUrl(e), jsonLd: eventLd(e), body };

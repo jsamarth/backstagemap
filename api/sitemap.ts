@@ -32,7 +32,7 @@ export default async function handler(_req: VercelRequest, res: VercelResponse) 
       fetchAll<{ id: string; event_name: string; created_at: string; hidden_reason?: string | null }>((from, to) =>
         supabase
           .from("events")
-          .select("*")
+          .select("id, event_name, created_at, hidden_reason")
           .gte("date", today)
           .order("date")
           .order("id")

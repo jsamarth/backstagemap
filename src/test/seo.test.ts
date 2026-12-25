@@ -32,7 +32,6 @@ const event: SeoEvent = {
   date: "2026-12-05",
   time_start: "19:30:00",
   time_end: null,
-  description: null,
   event_type: "open_mic",
   price_type: "free",
   price_amount: null,

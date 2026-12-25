@@ -3,6 +3,7 @@ import { createClient } from "@supabase/supabase-js";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import {
+  SEO_EVENT_FIELDS,
   SITE_URL,
   buildEventMeta,
   buildVenueMeta,
@@ -43,7 +44,7 @@ function todayNyc(): string {
 async function eventPage(id: string): Promise<PageMeta | null> {
   const { data } = await supabase
     .from("events")
-    .select(`*, venues(${VENUE_FIELDS})`)
+    .select(`${SEO_EVENT_FIELDS}, venues(${VENUE_FIELDS})`)
     .eq("id", id)
     .maybeSingle();
   return data && !data.hidden_reason ? buildEventMeta(data as unknown as SeoEvent) : null;
@@ -54,7 +55,7 @@ async function venuePage(id: string): Promise<PageMeta | null> {
   if (!venue) return null;
   const { data: events } = await supabase
     .from("events")
-    .select("*")
+    .select(SEO_EVENT_FIELDS)
     .eq("venue_id", id)
     .gte("date", todayNyc())
     .order("date", { ascending: true })

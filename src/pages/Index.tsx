@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from "react";
-import { useParams, useNavigate } from "react-router-dom";
+import { useParams, useNavigate, useSearchParams } from "react-router-dom";
 import { useEventDeepLink } from "@/hooks/useEventDeepLink";
 import { slugify } from "@/lib/utils";
 import { useToast } from "@/hooks/use-toast";
@@ -38,6 +38,7 @@ export default function Index() {
     venueId?: string;
   }>();
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
   const { toast } = useToast();
 
   const flyToKeyRef = useRef<string | null>(null);
@@ -52,6 +53,8 @@ export default function Index() {
   const [selectedEvent, setSelectedEvent] = useState<EventWithVenue | null>(null);
   const [savedOpen, setSavedOpen] = useState(false);
   const [feedbackOpen, setFeedbackOpen] = useState(false);
+  // Set when the form asks to correct or remove a listing: the show it is about, or "".
+  const [listingRequest, setListingRequest] = useState<string | null>(null);
   const [flyToVenue, setFlyToVenue] = useState<{ lng: number; lat: number } | null>(null);
 
   const { data: events = [], isLoading, isLoadingError, isPaused, isPending, refetch } = useEvents(filters);
@@ -110,6 +113,14 @@ export default function Index() {
       });
     }
   }, [deepLinkedVenueEvents]);
+
+  // "/?contact=listing" opens the correct-or-remove form
+  useEffect(() => {
+    if (searchParams.get("contact") !== "listing") return;
+    setListingRequest("");
+    setFeedbackOpen(true);
+    setSearchParams({}, { replace: true });
+  }, [searchParams, setSearchParams]);
 
   // Redirect on stale/invalid deep links
   useEffect(() => {
@@ -197,7 +208,10 @@ export default function Index() {
         onChange={setFilters}
         onSavedClick={() => setSavedOpen(true)}
         savedCount={bookmarks.length}
-        onFeedbackClick={() => setFeedbackOpen(true)}
+        onFeedbackClick={() => {
+          setListingRequest(null);
+          setFeedbackOpen(true);
+        }}
       />
 
       {/* Tonight / Tomorrow / Weekend / Any date, and the list-or-map toggle */}
@@ -283,6 +297,10 @@ export default function Index() {
               addBookmark(selectedEvent);
             }
           }}
+          onReportListing={() => {
+            setListingRequest(`${selectedEvent.event_name} at ${selectedEvent.venues.name}, ${selectedEvent.date}`);
+            setFeedbackOpen(true);
+          }}
         />
       )}
 
@@ -304,7 +322,7 @@ export default function Index() {
       <WelcomeModal />
 
       {/* Feedback modal */}
-      <FeedbackModal open={feedbackOpen} onOpenChange={setFeedbackOpen} />
+      <FeedbackModal open={feedbackOpen} onOpenChange={setFeedbackOpen} listing={listingRequest} />
 
       {/* Loading state */}
       {!listOpen && (isLoading || deepLinkLoading) && (

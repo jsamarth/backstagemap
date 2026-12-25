@@ -14,6 +14,8 @@ interface EventDetailPanelProps {
   onBack?: () => void;
   isBookmarked: boolean;
   onToggleBookmark: () => void;
+  /** Opens the form for asking to correct or remove this listing. */
+  onReportListing: () => void;
 }
 
 export function EventDetailPanel({
@@ -22,6 +24,7 @@ export function EventDetailPanel({
   onBack,
   isBookmarked,
   onToggleBookmark,
+  onReportListing,
 }: EventDetailPanelProps) {
   const eventType = event.event_type as EventTypeKey;
   const { trackView, trackSourceClick, getRating, submitVote } = useEventAnalytics();
@@ -68,6 +71,7 @@ export function EventDetailPanel({
           onSourceClick={handleSourceClick}
           onVote={handleVote}
           existingRating={existingRating}
+          onReportListing={onReportListing}
         />
       </div>
 
@@ -85,6 +89,7 @@ export function EventDetailPanel({
           onSourceClick={handleSourceClick}
           onVote={handleVote}
           existingRating={existingRating}
+          onReportListing={onReportListing}
         />
       </div>
 
@@ -105,6 +110,7 @@ function PanelContent({
   onSourceClick,
   onVote,
   existingRating,
+  onReportListing,
 }: {
   event: EventWithVenue;
   eventType: EventTypeKey;
@@ -116,6 +122,7 @@ function PanelContent({
   onSourceClick: () => void;
   onVote: (v: "up" | "down") => void;
   existingRating: "up" | "down" | null;
+  onReportListing: () => void;
 }) {
   const [localRating, setLocalRating] = useState<"up" | "down" | null>(existingRating);
   const [voted, setVoted] = useState(!!existingRating);
@@ -229,11 +236,6 @@ function PanelContent({
         )}
       </div>
 
-      {/* Description */}
-      {event.description && (
-        <p className="text-sm text-muted-foreground font-body leading-relaxed">{event.description}</p>
-      )}
-
       <PerformerLinks eventId={event.id} />
 
       {/* Actions */}
@@ -283,6 +285,14 @@ function PanelContent({
           <ThumbsDown className="w-4 h-4" />
         </Button>
       </div>
+
+      <button
+        type="button"
+        onClick={onReportListing}
+        className="text-xs text-muted-foreground font-body underline underline-offset-2 hover:text-foreground transition-colors"
+      >
+        Correct or remove this listing
+      </button>
     </div>
   );
 }

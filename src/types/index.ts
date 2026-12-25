@@ -2,7 +2,14 @@ import type { Tables } from "@/integrations/supabase/types";
 import { z } from 'zod'
 
 export type Venue = Tables<"venues">;
-export type Event = Tables<"events">;
+/** What the site reads about a show. `description` is left out: it can be the venue's own copyrighted text. */
+export type Event = Pick<
+  Tables<"events">,
+  | "id" | "venue_id" | "event_name" | "artist_name" | "date" | "time_start" | "time_end"
+  | "price_type" | "price_amount" | "event_type" | "source_url" | "hidden_reason"
+>;
+export const EVENT_COLUMNS =
+  "id, venue_id, event_name, artist_name, date, time_start, time_end, price_type, price_amount, event_type, source_url, hidden_reason";
 export type Bookmark = Tables<"bookmarks">;
 
 export type EventWithVenue = Event & {

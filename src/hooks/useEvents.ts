@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
-import type { EventWithVenue, FilterState } from "@/types";
+import { EVENT_COLUMNS, type EventWithVenue, type FilterState } from "@/types";
 import { nycToday } from "@/lib/dates";
 import { fetchAllPages } from "@/lib/fetchAllPages";
 
@@ -10,7 +10,7 @@ export function useEvents(filters: FilterState) {
     queryFn: async (): Promise<EventWithVenue[]> => {
       let query = supabase
         .from("events")
-        .select("*, venues(*)")
+        .select(`${EVENT_COLUMNS}, venues(*)`)
         .gte("date", nycToday())
         .order("date", { ascending: true })
         .order("time_start", { ascending: true, nullsFirst: false })

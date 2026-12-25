@@ -42,3 +42,5 @@ supabase/.temp/
 
 # Doc files
 docs/
+supabase/.branches/
+supabase/.temp/

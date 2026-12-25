@@ -134,7 +134,27 @@ test("saves a show, keeps it after a reload, and removes it", async ({ page }) =
 
 test("a shared link opens its show", async ({ page }) => {
   await openSite(page, `/event/${QUARTET}/sample-quartet`);
-  await expect(visible(page, "A made-up jazz set.")).toBeVisible();
+  await expect(visible(page, "Sample Quartet").first()).toBeVisible();
+  // The venue's own description stays off the page.
+  await expect(page.getByText("A made-up jazz set.")).toHaveCount(0);
+});
+
+test("asks to correct or remove a show's listing", async ({ page }) => {
+  await openSite(page, `/event/${QUARTET}/sample-quartet`);
+  await visible(page, "Correct or remove this listing").click();
+  const form = page.getByRole("dialog");
+  await expect(form.getByText("Sample Quartet at Test Cellar", { exact: false })).toBeVisible();
+  await form.getByPlaceholder("Name").fill("Test Venue");
+  await form.getByPlaceholder("Email").fill("venue@example.com");
+  await form.getByPlaceholder("What should we change or remove?").fill("Please take this down.");
+  await form.getByRole("button", { name: "Send request" }).click();
+  await expect(page.getByText("Your request has been received.", { exact: true })).toBeVisible();
+});
+
+test("the privacy page links to the listing form", async ({ page }) => {
+  await openSite(page, "/privacy");
+  await page.getByRole("link", { name: "send us a request" }).click();
+  await expect(page.getByRole("dialog").getByText("Correct or remove a listing")).toBeVisible();
 });
 
 test("a link to a hidden show goes back to the map", async ({ page }) => {
