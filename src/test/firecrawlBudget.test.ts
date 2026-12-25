@@ -61,7 +61,8 @@ describe("getPageText", () => {
     const fetchMock = vi.fn(async () => html("Loading"));
     vi.stubGlobal("fetch", fetchMock);
     await expect(getPageText(fakeDb(30).client, "https://venue.test")).rejects.toBeInstanceOf(FirecrawlBudgetError);
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    // The site was asked for its robots.txt and the page; Firecrawl was not called.
+    expect(fetchMock.mock.calls.map((c) => String(c[0]))).toEqual(["https://venue.test/robots.txt", "https://venue.test"]);
   });
 
   it("still reads ordinary pages without touching the allowance", async () => {
