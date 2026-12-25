@@ -33,6 +33,8 @@ const show = (event_name: string, venues: SeoVenue, more: Partial<SeoEvent> = {}
 const cellar = venue("Test Cellar", "east_williamsburg");
 const loft = venue("Test Loft", "bushwick_(west)");
 const club = venue("Smalls Jazz Club", "west_village");
+/** A page's text with ordinary spaces. */
+const text = (html: string) => html.replace(/&nbsp;/g, " ");
 const names = (events: SeoEvent[]) => events.map((e) => e.event_name);
 
 describe("tonight and the weekend", () => {
@@ -89,17 +91,19 @@ describe("buildTopicPage", () => {
   it("answers the search in its first sentence", () => {
     const later = show("Later", loft, { date: "2026-12-28" });
     const page = buildTopicPage(brooklyn, [show("Sample Quartet", cellar), later], TONIGHT);
-    expect(page.body).toContain(
-      "BackstageMap lists 1 show in Brooklyn tonight, Friday, December 25: Sample Quartet at Test Cellar (8 PM). " +
-        "Another 1 is listed over the following two weeks.",
+    expect(text(page.body)).toContain(
+      "BackstageMap lists 1 show in Brooklyn tonight, Friday, December 25, and 1 more over the following two weeks.",
     );
+    expect(text(page.body)).toContain("On tonight: Sample Quartet at Test Cellar (8 PM).");
+    expect(page.body, "times stay on one line").toContain("(8&nbsp;PM)");
     expect(page.canonical).toBe("https://www.backstagemap.com/live-music/brooklyn");
     expect(page.noindex, "too few shows for search results").toBe(true);
   });
 
   it("points to the next show when there is none tonight", () => {
     const page = buildTopicPage(brooklyn, [show("Later", loft, { date: "2026-12-28" })], TONIGHT);
-    expect(page.body).toContain("no shows listed in Brooklyn tonight, Friday, December 25. The next is on Monday, December 28: Later at Test Loft (8 PM).");
+    expect(text(page.body)).toContain("no shows listed in Brooklyn tonight, Friday, December 25.");
+    expect(text(page.body)).toContain("Next, on Monday, December 28: Later at Test Loft (8 PM).");
   });
 
   it("escapes listing text and never calls a show free", () => {
@@ -113,7 +117,7 @@ describe("buildVenuePage", () => {
   it("describes the venue from its listings and links to it on the map", () => {
     const page = buildVenuePage({ venue: cellar, upcoming: [show("Sample Quartet", cellar)], past: [], city: [], tonight: TONIGHT });
     expect(page.title).toBe("Test Cellar: upcoming live music in East Williamsburg | BackstageMap");
-    expect(page.body).toContain("lists 1 upcoming show at Test Cellar. Tonight: Sample Quartet at 8 PM.");
+    expect(text(page.body)).toContain("lists 1 upcoming show at Test Cellar. Tonight: Sample Quartet at 8 PM.");
     expect(page.body).toContain("East Williamsburg, Brooklyn");
     expect(page.body).toContain('href="/venue/v-Test Cellar/test-cellar?map=1"');
     expect((page.jsonLd as Record<string, unknown>)["@type"]).toBe("MusicVenue");

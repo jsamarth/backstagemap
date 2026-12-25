@@ -58,7 +58,7 @@ export const PLACES: Place[] = [
     ["greenpoint", "Greenpoint", ["greenpoint"]],
     ["fort-greene-clinton-hill", "Fort Greene and Clinton Hill", ["fort_greene", "clinton_hill"]],
     ["park-slope", "Park Slope", ["park_slope"]],
-    ["gowanus-red-hook", "Gowanus, Carroll Gardens and Red Hook", ["carroll_gardens_cobble_hill_gowanus_red_hook"]],
+    ["gowanus-red-hook", "Gowanus and Red Hook", ["carroll_gardens_cobble_hill_gowanus_red_hook"]],
     ["brooklyn-heights", "Brooklyn Heights", ["brooklyn_heights"]],
     ["crown-heights", "Crown Heights", ["crown_heights_(north)", "crown_heights_(south)"]],
   ]),

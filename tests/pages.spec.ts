@@ -43,7 +43,7 @@ test("a short topic address opens the whole city", async ({ page }) => {
 
 test("a venue page opens the venue on the map", async ({ page }) => {
   await page.goto(`/venue/${CELLAR}/test-cellar`);
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Test Cellar: upcoming live music");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Test Cellar");
   await page.getByRole("link", { name: "Open the map" }).click();
   await expect(page.getByText("2 upcoming events").filter({ visible: true })).toBeVisible();
 });
@@ -71,4 +71,16 @@ test("the sitemap lists pages with shows and not hidden ones", async ({ request 
   expect(xml).toContain("/venue/00000000-0000-4000-8000-0000000000a1/test-cellar</loc>");
   expect(xml).not.toContain("hidden-comedy-hour");
   expect(xml).not.toContain("/free-live-music");
+});
+
+test("headings stay on one line on a small phone", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 700 });
+  for (const path of ["/live-music/brooklyn", "/live-music/gowanus-red-hook", "/jam-sessions/nyc", `/venue/${CELLAR}/test-cellar`]) {
+    await page.goto(path);
+    await page.evaluate(() => document.fonts.ready);
+    const broken = await page.locator("h2").evaluateAll((all) =>
+      all.filter((h) => h.getBoundingClientRect().height > 1.5 * parseFloat(getComputedStyle(h).lineHeight)).map((h) => h.textContent),
+    );
+    expect(broken, path).toEqual([]);
+  }
 });
