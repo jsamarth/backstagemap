@@ -233,7 +233,7 @@ function busiestVenues(events: SeoEvent[]): string {
 }
 
 function topicTitle(topic: Topic, tonight: string): string {
-  const title = topic.when === "upcoming" ? `${topic.heading}: tonight and this week` : topic.heading;
+  const title = topic.when === "upcoming" ? `${topic.heading}: tonight and coming up` : topic.heading;
   const dated = topic.when === "tonight" ? `${title}, ${formatDate(tonight).replace(/, \d{4}$/, "")}` : title;
   return `${dated} | ${SITE_NAME}`;
 }
