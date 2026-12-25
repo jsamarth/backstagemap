@@ -1,48 +1,39 @@
-import { useState, useCallback } from "react";
+import { useCallback, useState } from "react";
 import type { EventWithVenue } from "@/types";
 
 const STORAGE_KEY = "backstagemap_bookmarks";
 
-function loadFromStorage(): EventWithVenue[] {
+function load(): EventWithVenue[] {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    return raw ? JSON.parse(raw) : [];
+    const raw = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "[]");
+    return Array.isArray(raw) ? raw : [];
   } catch {
     return [];
   }
 }
 
-function saveToStorage(events: EventWithVenue[]) {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(events));
-}
-
+/** Shows saved on this device. */
 export function useBookmarks() {
-  const [bookmarked, setBookmarked] = useState<EventWithVenue[]>(loadFromStorage);
+  const [saved, setSaved] = useState<EventWithVenue[]>(load);
 
-  const addBookmark = useCallback((event: EventWithVenue) => {
-    setBookmarked((prev) => {
-      if (prev.some((e) => e.id === event.id)) return prev;
-      const next = [...prev, event];
-      saveToStorage(next);
+  const update = useCallback((change: (prev: EventWithVenue[]) => EventWithVenue[]) => {
+    setSaved((prev) => {
+      const next = change(prev);
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+      } catch {
+        // Storage is full or blocked: the show stays saved until the page closes.
+      }
       return next;
     });
   }, []);
 
-  const removeBookmark = useCallback((eventId: string) => {
-    setBookmarked((prev) => {
-      const next = prev.filter((e) => e.id !== eventId);
-      saveToStorage(next);
-      return next;
-    });
-  }, []);
-
-  const isBookmarked = useCallback(
-    (eventId: string) => bookmarked.some((e) => e.id === eventId),
-    [bookmarked]
+  const isSaved = useCallback((id: string) => saved.some((e) => e.id === id), [saved]);
+  const toggleSaved = useCallback(
+    (show: EventWithVenue) =>
+      update((prev) => (prev.some((e) => e.id === show.id) ? prev.filter((e) => e.id !== show.id) : [...prev, show])),
+    [update],
   );
 
-  // Shape expected by SavedEventsPanel: { id, events: EventWithVenue }[]
-  const bookmarks = bookmarked.map((e) => ({ id: e.id, events: e }));
-
-  return { bookmarks, isBookmarked, addBookmark, removeBookmark };
+  return { saved, isSaved, toggleSaved };
 }

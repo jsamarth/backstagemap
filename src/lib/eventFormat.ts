@@ -1,6 +1,6 @@
 import { format } from "date-fns";
 import type { EventWithVenue } from "@/types";
-import { nycToday, nycTonight, NYC_TZ, type DatePreset } from "@/lib/dates";
+import { nycToday, nycTonight, NYC_TZ } from "@/lib/dates";
 
 export function formatTime(t: string | null): string | null {
   if (!t) return null;
@@ -16,7 +16,7 @@ export function priceLabel(e: Pick<EventWithVenue, "price_type" | "price_amount"
   if (e.price_type === "free") return "Free";
   if (e.price_amount != null) return `$${e.price_amount}`;
   if (e.price_type === "cover") return "Cover";
-  return e.price_type === "ticketed" ? "Tickets" : "Price not listed";
+  return e.price_type === "ticketed" ? "Ticketed" : "Price not listed";
 }
 
 /** Every start time of a show, as HH:MM. */
@@ -54,38 +54,35 @@ export function hasEnded(
   return daysSince * DAY + minutes(clock) >= end;
 }
 
-export function dayLabel(date: string): string {
-  return format(new Date(date + "T12:00:00"), "EEE, MMM d");
+const asDate = (date: string) => new Date(date + "T12:00:00");
+
+/** "Sat, Dec 26" */
+export const dayLabel = (date: string) => format(asDate(date), "EEE, MMM d");
+/** "Saturday, December 26" */
+export const longDay = (date: string) => format(asDate(date), "EEEE, MMMM d");
+/** "Sat 26" */
+export const shortDay = (date: string) => format(asDate(date), "EEE d");
+
+/** "Tonight", "Tomorrow", or the day's name within a week, then its date. */
+export function nightName(date: string, tonight: string): string {
+  const days = Math.round((asDate(date).getTime() - asDate(tonight).getTime()) / 86_400_000);
+  if (days === 0) return "Tonight";
+  if (days === 1) return "Tomorrow";
+  return format(asDate(date), days > 1 && days < 7 ? "EEEE" : "EEEE, MMM d");
 }
 
+export const countShows = (n: number) => `${n} ${n === 1 ? "show" : "shows"}`;
+
+/** Sorts a night's times: 00:30 comes after 23:00. */
+const nightOrder = (t: string) => (t < "05:00" ? `1${t}` : `0${t}`);
+
 /** Sorted by date, then start time, with unknown start times last. */
-export function sortEvents(events: EventWithVenue[]): EventWithVenue[] {
+export function sortEvents<T extends Pick<EventWithVenue, "date" | "time_start">>(events: T[]): T[] {
   return [...events].sort((a, b) => {
     const d = a.date.localeCompare(b.date);
     if (d !== 0) return d;
     if (!a.time_start) return b.time_start ? 1 : 0;
     if (!b.time_start) return -1;
-    return a.time_start.localeCompare(b.time_start);
+    return nightOrder(a.time_start).localeCompare(nightOrder(b.time_start));
   });
-}
-
-export function headline(
-  count: number,
-  preset: DatePreset | null,
-  date: string | null,
-  weekendName = "This weekend",
-): string {
-  const shows = `${count} show${count === 1 ? "" : "s"}`;
-  switch (preset) {
-    case "tonight":
-      return `${shows} tonight`;
-    case "tomorrow":
-      return `${shows} tomorrow`;
-    case "weekend":
-      return `${shows} ${weekendName.toLowerCase()}`;
-    case "any":
-      return `${count} upcoming show${count === 1 ? "" : "s"}`;
-    default:
-      return date ? `${shows} on ${dayLabel(date)}` : shows;
-  }
 }

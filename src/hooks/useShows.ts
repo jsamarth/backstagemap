@@ -1,0 +1,114 @@
+import { useQuery } from "@tanstack/react-query";
+import type { PostgrestError } from "@supabase/supabase-js";
+import { genresIn } from "@api/_lib/listingFacts";
+import { fallbackGenres } from "@api/_lib/musicVenues";
+import { supabase } from "@/integrations/supabase/client";
+import { nycTonight } from "@/lib/dates";
+import { hasEnded } from "@/lib/eventFormat";
+import { fetchAllPages } from "@/lib/fetchAllPages";
+import { EVENT_COLUMNS, EVENT_COLUMNS_BEFORE_SHOW_FACTS, VENUE_COLUMNS, type EventWithVenue } from "@/types";
+
+const FIVE_MINUTES = 5 * 60 * 1000;
+
+// Until the show_facts migration has run, asking for its columns fails. Then the site asks
+// without them, and works out genres from names, the way the scraper would.
+let hasShowFacts = true;
+const MISSING_OR_NOT_GRANTED = ["42703", "42501"];
+
+async function read(run: (columns: string) => Promise<EventWithVenue[]>): Promise<EventWithVenue[]> {
+  if (hasShowFacts) {
+    try {
+      return await run(`${EVENT_COLUMNS}, venues(${VENUE_COLUMNS})`);
+    } catch (err) {
+      if (!MISSING_OR_NOT_GRANTED.includes((err as PostgrestError).code)) throw err;
+      hasShowFacts = false;
+    }
+  }
+  const rows = await run(`${EVENT_COLUMNS_BEFORE_SHOW_FACTS}, venues(${VENUE_COLUMNS})`);
+  return rows.map((e) => {
+    const named = genresIn(e.event_name, e.artist_name);
+    return { ...e, later_times: null, genres: named.length ? named : fallbackGenres(e.venues.name) };
+  });
+}
+
+/** Leaves out what the performer job found isn't music, and what is already over. */
+const isOn = (e: EventWithVenue) => !e.hidden_reason && !hasEnded(e);
+
+/** Shows from one date to another, or every show from a date on when `to` is null. */
+export function useShows(from: string, to: string | null, enabled = true) {
+  const result = useQuery({
+    queryKey: ["shows", from, to],
+    enabled,
+    staleTime: FIVE_MINUTES,
+    queryFn: async () => {
+      const rows = await read((columns) =>
+        fetchAllPages((first, last) => {
+          let query = supabase
+            .from("events")
+            .select(columns)
+            .gte("date", from)
+            .order("date", { ascending: true })
+            .order("time_start", { ascending: true, nullsFirst: false })
+            .order("id");
+          if (to) query = query.lte("date", to);
+          return query.range(first, last).returns<EventWithVenue[]>();
+        }),
+      );
+      return rows.filter(isOn);
+    },
+  });
+  return {
+    shows: result.data ?? [],
+    isLoading: result.isLoading && !result.isPaused,
+    // The database failed, or the visitor is offline. Not the same as no shows.
+    loadFailed: result.isLoadingError || (result.isPending && result.isPaused),
+    retry: () => void result.refetch(),
+  };
+}
+
+export type ShowsResult = ReturnType<typeof useShows>;
+
+/** One show, or null when it is gone or hidden. */
+export function useShow(id: string) {
+  return useQuery({
+    queryKey: ["show", id],
+    staleTime: FIVE_MINUTES,
+    queryFn: async () => {
+      const rows = await read(async (columns) => {
+        const { data, error } = await supabase.from("events").select(columns).eq("id", id).returns<EventWithVenue[]>();
+        // 22P02: the link holds something that isn't an id.
+        if (error?.code === "22P02") return [];
+        if (error) throw error;
+        return data ?? [];
+      });
+      return rows.find((e) => !e.hidden_reason) ?? null;
+    },
+  });
+}
+
+/** A venue and its coming shows, or null when there is no such venue. */
+export function useVenue(id: string) {
+  return useQuery({
+    queryKey: ["venue", id],
+    staleTime: FIVE_MINUTES,
+    queryFn: async () => {
+      const { data: venue, error } = await supabase.from("venues").select(VENUE_COLUMNS).eq("id", id).maybeSingle();
+      if (error?.code === "22P02") return null;
+      if (error) throw error;
+      if (!venue) return null;
+      const shows = await read(async (columns) => {
+        const { data, error } = await supabase
+          .from("events")
+          .select(columns)
+          .eq("venue_id", id)
+          .gte("date", nycTonight())
+          .order("date", { ascending: true })
+          .order("time_start", { ascending: true, nullsFirst: false })
+          .returns<EventWithVenue[]>();
+        if (error) throw error;
+        return data ?? [];
+      });
+      return { venue, shows: shows.filter(isOn) };
+    },
+  });
+}

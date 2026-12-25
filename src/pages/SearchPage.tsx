@@ -1,0 +1,92 @@
+import { useDeferredValue, useMemo } from "react";
+import { Link, useSearchParams } from "react-router-dom";
+import { LoadError } from "@/components/LoadError";
+import { ShowRow } from "@/components/ShowRow";
+import { Skeleton } from "@/components/Skeleton";
+import { usePageTitle } from "@/hooks/usePageTitle";
+import { useShows } from "@/hooks/useShows";
+import { useSite } from "@/hooks/useSite";
+import { byVenue, plain, searchShows } from "@/lib/shows";
+import { H1, H2, option } from "@/lib/ui";
+import { venuePath } from "@/lib/utils";
+
+const MOST_SHOWS = 40;
+const MOST_VENUES = 8;
+
+export default function SearchPage() {
+  const { tonight } = useSite();
+  // Kept in the address, so going back from a show returns to the same results.
+  const [params, setParams] = useSearchParams();
+  const query = params.get("q") ?? "";
+  const asked = useDeferredValue(query);
+  const { shows, isLoading, loadFailed, retry } = useShows(tonight, null);
+  usePageTitle("Search live music in NYC");
+
+  const found = useMemo(() => searchShows(shows, asked), [shows, asked]);
+  const venues = useMemo(() => {
+    const words = plain(asked);
+    if (!words) return [];
+    return byVenue(shows).filter((v) => plain(v.venue.name).includes(words)).slice(0, MOST_VENUES);
+  }, [shows, asked]);
+  const searching = asked.trim() !== "";
+
+  return (
+    <div className="max-w-[1240px] px-4 pb-9 pt-7 md:px-7 md:pb-12">
+      <h1 className={`${H1} pb-5`}>Search</h1>
+      <input
+        type="search"
+        autoFocus
+        aria-label="Search artists, venues and neighborhoods"
+        placeholder="Artist, venue or area"
+        value={query}
+        onChange={(e) => setParams(e.target.value ? { q: e.target.value } : {}, { replace: true })}
+        className="w-full rounded-none border-[1.5px] border-foreground bg-background px-3.5 py-[13px] text-2xl font-extrabold stretch-tight placeholder:text-muted-foreground md:text-[32px]"
+      />
+      {loadFailed ? (
+        <div className="-mx-4 md:-mx-7">
+          <LoadError onRetry={retry} />
+        </div>
+      ) : (
+        searching &&
+        (isLoading ? (
+          <div className="pt-9">
+            <Skeleton />
+          </div>
+        ) : (
+          <>
+            {venues.length > 0 && (
+              <section className="pt-9">
+                <h2 className={`${H2} pb-4`}>Venues</h2>
+                <div className="flex flex-wrap gap-1.5">
+                  {venues.map(({ venue }) => (
+                    <Link key={venue.id} to={venuePath(venue)} className={`${option(false)} inline-flex items-center`}>
+                      {venue.name}
+                    </Link>
+                  ))}
+                </div>
+              </section>
+            )}
+            {found.length > 0 && (
+              <section aria-label="Shows" className="pt-9">
+                <h2 className={`${H2} pb-4`}>
+                  {found.length} upcoming {found.length === 1 ? "show" : "shows"}
+                </h2>
+                <ul>
+                  {found.slice(0, MOST_SHOWS).map((e) => (
+                    <ShowRow key={e.id} show={e} dated />
+                  ))}
+                </ul>
+                {found.length > MOST_SHOWS && <p className="border-t pt-4">These are the first {MOST_SHOWS}. Add a word to narrow it down.</p>}
+              </section>
+            )}
+            {!found.length && !venues.length && (
+              <p className="max-w-[700px] pt-9 text-lg">
+                Nothing coming up matches that. Try a venue name, an artist or a neighborhood.
+              </p>
+            )}
+          </>
+        ))
+      )}
+    </div>
+  );
+}

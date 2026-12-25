@@ -1,0 +1,69 @@
+import type { ReactNode } from "react";
+import { useSite } from "@/hooks/useSite";
+import { NO_FILTERS, filterCount, stylesOf, STYLES, type StyleKey } from "@/lib/shows";
+import { barChip } from "@/lib/ui";
+import { cn } from "@/lib/utils";
+import type { EventWithVenue } from "@/types";
+
+const toggle = <T,>(list: T[], value: T) => (list.includes(value) ? list.filter((v) => v !== value) : [...list, value]);
+
+/** Opens the full list of filters, and says how many are on. */
+export function FiltersButton({ className }: { className?: string }) {
+  const { filters, openSheet } = useSite();
+  const on = filterCount(filters);
+  return (
+    <button
+      type="button"
+      onClick={() => openSheet({ name: "filters" })}
+      className={cn("min-h-11 flex-none whitespace-nowrap border border-current px-3.5 font-bold", className)}
+    >
+      Filters{on > 0 && ` (${on})`}
+    </button>
+  );
+}
+
+interface FilterStripProps {
+  /** The shows being filtered, so only styles that lead somewhere are offered. */
+  shows: EventWithVenue[];
+  children?: ReactNode;
+}
+
+/** The black strip that stays under the header: one-tap filters, and whatever a page adds below them. */
+export function FilterStrip({ shows, children }: FilterStripProps) {
+  const { filters, setFilters } = useSite();
+  const has = new Set<StyleKey>(shows.flatMap(stylesOf));
+  const none = filterCount(filters) === 0;
+  return (
+    <nav
+      aria-label="Filters"
+      className="sticky top-[--top] z-20 bg-bar py-1.5 pl-4 text-bar-foreground [&_:focus-visible]:outline-accent md:px-7 md:py-2"
+    >
+      <div className="no-scrollbar flex gap-1 overflow-x-auto pr-4 md:pr-0">
+        <button type="button" aria-pressed={none} onClick={() => setFilters(NO_FILTERS)} className={barChip(none)}>
+          All
+        </button>
+        <button
+          type="button"
+          aria-pressed={filters.prices.includes("free")}
+          onClick={() => setFilters({ ...filters, prices: toggle(filters.prices, "free") })}
+          className={barChip(filters.prices.includes("free"))}
+        >
+          Free
+        </button>
+        {STYLES.filter(({ key }) => key !== "live" && (has.has(key) || filters.styles.includes(key))).map(({ key, label }) => (
+          <button
+            key={key}
+            type="button"
+            aria-pressed={filters.styles.includes(key)}
+            onClick={() => setFilters({ ...filters, styles: toggle(filters.styles, key) })}
+            className={barChip(filters.styles.includes(key))}
+          >
+            {label}
+          </button>
+        ))}
+        <FiltersButton className="max-md:-order-1 md:ml-auto" />
+      </div>
+      {children}
+    </nav>
+  );
+}

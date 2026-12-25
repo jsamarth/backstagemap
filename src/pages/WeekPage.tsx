@@ -1,0 +1,90 @@
+import { useMemo } from "react";
+import { useNavigate } from "react-router-dom";
+import { Column, Columns, NothingHere } from "@/components/Columns";
+import { FilterStrip } from "@/components/FilterStrip";
+import { Highlight } from "@/components/Highlight";
+import { LoadError } from "@/components/LoadError";
+import { PageHead } from "@/components/PageHead";
+import { ShowCell } from "@/components/ShowCell";
+import { Skeleton } from "@/components/Skeleton";
+import { usePageTitle } from "@/hooks/usePageTitle";
+import { useShows } from "@/hooks/useShows";
+import { useSite } from "@/hooks/useSite";
+import { addDaysISO } from "@/lib/dates";
+import { countShows, longDay, shortDay, sortEvents } from "@/lib/eventFormat";
+import { matches } from "@/lib/shows";
+import type { EventWithVenue } from "@/types";
+
+const SHOWN = 6;
+
+/** A few shows for a busy night: free ones first, then back in order of start time. */
+const sample = (shows: EventWithVenue[]) =>
+  sortEvents([...shows].sort((a, b) => Number(b.price_type === "free") - Number(a.price_type === "free")).slice(0, SHOWN));
+
+export default function WeekPage() {
+  const { tonight, filters, setDate } = useSite();
+  const navigate = useNavigate();
+  const last = addDaysISO(tonight, 6);
+  const { shows, isLoading, loadFailed, retry } = useShows(tonight, last);
+  const nights = useMemo(
+    () =>
+      Array.from({ length: 7 }, (_, i) => {
+        const night = addDaysISO(tonight, i);
+        return { night, shows: shows.filter((e) => e.date === night && matches(e, filters)) };
+      }),
+    [shows, tonight, filters],
+  );
+  usePageTitle("Live music this week in NYC");
+
+  return (
+    <>
+      <PageHead
+        title="This week, night by night"
+        lead={
+          <>
+            {longDay(tonight)} to {longDay(last)}. <Highlight>Highlighted</Highlight> means free.
+          </>
+        }
+      />
+      <FilterStrip shows={shows} />
+      {loadFailed ? (
+        <LoadError onRetry={retry} />
+      ) : (
+        <Columns>
+          {nights.map(({ night, shows }) => {
+            const [day, number] = shortDay(night).split(" ");
+            return (
+              <Column key={night} big={day} small={number} compact>
+                {isLoading ? (
+                  <Skeleton />
+                ) : (
+                  <>
+                    {shows.length ? (
+                      <ul>
+                        {sample(shows).map((e) => (
+                          <ShowCell key={e.id} show={e} />
+                        ))}
+                      </ul>
+                    ) : (
+                      <NothingHere>Nothing matches</NothingHere>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDate(night);
+                        navigate("/tonight");
+                      }}
+                      className="min-h-11 text-left font-bold underline underline-offset-[3px]"
+                    >
+                      {shows.length > SHOWN ? `All ${countShows(shows.length)}` : "Open this night"}
+                    </button>
+                  </>
+                )}
+              </Column>
+            );
+          })}
+        </Columns>
+      )}
+    </>
+  );
+}
