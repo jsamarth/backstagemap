@@ -11,24 +11,28 @@ import { EVENT_COLUMNS, EVENT_COLUMNS_BEFORE_SHOW_FACTS, VENUE_COLUMNS, type Eve
 const FIVE_MINUTES = 5 * 60 * 1000;
 
 // Until the show_facts migration has run, asking for its columns fails. Then the site asks
-// without them, and works out genres from names, the way the scraper would.
+// without them.
 let hasShowFacts = true;
 const MISSING_OR_NOT_GRANTED = ["42703", "42501"];
+
+/** Shows saved before genres existed get them from names, the way the scraper would. */
+function withGenres(e: EventWithVenue): EventWithVenue {
+  if (e.genres) return e;
+  const named = genresIn(e.event_name, e.artist_name);
+  return { ...e, genres: named.length ? named : fallbackGenres(e.venues.name) };
+}
 
 async function read(run: (columns: string) => Promise<EventWithVenue[]>): Promise<EventWithVenue[]> {
   if (hasShowFacts) {
     try {
-      return await run(`${EVENT_COLUMNS}, venues(${VENUE_COLUMNS})`);
+      return (await run(`${EVENT_COLUMNS}, venues(${VENUE_COLUMNS})`)).map(withGenres);
     } catch (err) {
       if (!MISSING_OR_NOT_GRANTED.includes((err as PostgrestError).code)) throw err;
       hasShowFacts = false;
     }
   }
   const rows = await run(`${EVENT_COLUMNS_BEFORE_SHOW_FACTS}, venues(${VENUE_COLUMNS})`);
-  return rows.map((e) => {
-    const named = genresIn(e.event_name, e.artist_name);
-    return { ...e, later_times: null, genres: named.length ? named : fallbackGenres(e.venues.name) };
-  });
+  return rows.map((e) => withGenres({ ...e, later_times: null }));
 }
 
 /** Leaves out what the performer job found isn't music, and what is already over. */
