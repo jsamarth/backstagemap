@@ -1,8 +1,9 @@
 import type { VercelRequest, VercelResponse } from "@vercel/node";
 import { createClient } from "@supabase/supabase-js";
 import { comingShows, fetchAll } from "./_lib/listings.js";
+import { tonightNyc } from "./_lib/nights.js";
 import { SITE_URL, buildSitemap, eventUrl, venueUrl } from "./_lib/seo.js";
-import { liveTopics, tonightNyc } from "./_lib/topics.js";
+import { liveTopics } from "./_lib/topics.js";
 
 const supabase = createClient(
   process.env.VITE_SUPABASE_URL ?? process.env.NEXT_PUBLIC_SUPABASE_URL!,

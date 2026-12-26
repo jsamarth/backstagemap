@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { buildHomePage, buildTopicPage, buildVenuePage } from "../../api/_lib/pages";
 import type { SeoEvent, SeoVenue } from "../../api/_lib/seo";
-import { TOPICS, findTopic, liveTopics, neighborhoodLabel, tonightNyc, topicEvents, weekend } from "../../api/_lib/topics";
+import { tonightNyc } from "../../api/_lib/nights";
+import { TOPICS, findTopic, liveTopics, neighborhoodLabel, topicEvents, weekend } from "../../api/_lib/topics";
 
 const TONIGHT = "2026-12-25"; // a Friday
+const NOW = new Date("2026-12-25T22:00:00Z"); // 5 PM in New York
 
 let nextId = 0;
 const venue = (name: string, neighborhood: string | null, address = "1 Test St, New York, NY"): SeoVenue => ({
@@ -90,7 +92,7 @@ describe("buildTopicPage", () => {
 
   it("answers the search in its first sentence", () => {
     const later = show("Later", loft, { date: "2026-12-28" });
-    const page = buildTopicPage(brooklyn, [show("Sample Quartet", cellar), later], TONIGHT);
+    const page = buildTopicPage(brooklyn, [show("Sample Quartet", cellar), later], TONIGHT, NOW);
     expect(text(page.body)).toContain(
       "BackstageMap lists 1 show in Brooklyn tonight, Friday, December 25, and 1 more over the following two weeks.",
     );
@@ -101,13 +103,32 @@ describe("buildTopicPage", () => {
   });
 
   it("points to the next show when there is none tonight", () => {
-    const page = buildTopicPage(brooklyn, [show("Later", loft, { date: "2026-12-28" })], TONIGHT);
-    expect(text(page.body)).toContain("no shows listed in Brooklyn tonight, Friday, December 25.");
+    const page = buildTopicPage(brooklyn, [show("Later", loft, { date: "2026-12-28" })], TONIGHT, NOW);
+    expect(text(page.body)).toContain("no upcoming shows listed in Brooklyn tonight, Friday, December 25.");
     expect(text(page.body)).toContain("Next, on Monday, December 28: Later at Test Loft (8 PM).");
   });
 
+  it("leaves out shows that are over, without dropping out of search results", () => {
+    const at = (hour: string, name: string, v = cellar) => show(name, v, { time_start: `${hour}:00:00` });
+    const events = [at("00", "Midnight"), at("10", "Brunch"), at("12", "Noon"), at("15", "Matinee"), at("20", "Evening", loft)];
+    const page = buildTopicPage(brooklyn, events, TONIGHT, NOW);
+    for (const over of ["Midnight", "Brunch", "Noon"]) expect(page.body).not.toContain(over);
+    expect(text(page.body)).toContain("lists 2 shows in Brooklyn tonight");
+    expect(JSON.stringify(page.jsonLd)).not.toContain("Brunch");
+    expect(page.noindex).toBe(false);
+  });
+
+  it("gives a venue with many shows in a day one row that holds them all", () => {
+    const slots = [17, 18, 19, 20].map((h) => show(`Slot ${h}`, cellar, { time_start: `${h}:00:00` }));
+    const { body } = buildTopicPage(brooklyn, [...slots, show("Other", loft)], TONIGHT, NOW);
+    expect(body.match(/<details>/g)).toHaveLength(1);
+    expect(body).toContain("See all 4 shows");
+    for (const s of slots) expect(body.split(`/event/${s.id}/`)).toHaveLength(2);
+    expect(buildTopicPage(brooklyn, slots.slice(1), TONIGHT, NOW).body).not.toContain("<details>");
+  });
+
   it("escapes listing text and never calls a show free", () => {
-    const page = buildTopicPage(brooklyn, [show("<script>x</script>", cellar, { price_type: "free" })], TONIGHT);
+    const page = buildTopicPage(brooklyn, [show("<script>x</script>", cellar, { price_type: "free" })], TONIGHT, NOW);
     expect(page.body).not.toContain("<script>");
     expect(page.body).not.toMatch(/>Free</);
   });
@@ -115,7 +136,7 @@ describe("buildTopicPage", () => {
 
 describe("buildVenuePage", () => {
   it("describes the venue from its listings and links to it on the map", () => {
-    const page = buildVenuePage({ venue: cellar, upcoming: [show("Sample Quartet", cellar)], past: [], city: [], tonight: TONIGHT });
+    const page = buildVenuePage({ venue: cellar, upcoming: [show("Sample Quartet", cellar)], past: [], city: [], tonight: TONIGHT, now: NOW });
     expect(page.title).toBe("Test Cellar: upcoming live music in East Williamsburg | BackstageMap");
     expect(text(page.body)).toContain("lists 1 upcoming show at Test Cellar. Tonight: Sample Quartet at 8 PM.");
     expect(page.body).toContain("East Williamsburg, Brooklyn");
@@ -123,9 +144,16 @@ describe("buildVenuePage", () => {
     expect((page.jsonLd as Record<string, unknown>)["@type"]).toBe("MusicVenue");
   });
 
+  it("moves tonight's finished shows to the recent ones", () => {
+    const upcoming = [show("Brunch Set", cellar, { time_start: "11:00:00" }), show("Evening Set", cellar)];
+    const { body } = buildVenuePage({ venue: cellar, upcoming, past: [], city: [], tonight: TONIGHT, now: NOW });
+    expect(text(body)).toContain("lists 1 upcoming show at Test Cellar. Tonight: Evening Set");
+    expect(body.indexOf("Brunch Set")).toBeGreaterThan(body.indexOf("Recent shows"));
+  });
+
   it("offers nearby shows when the venue has none", () => {
     const near = venue("Next Door", "williamsburg");
-    const page = buildVenuePage({ venue: cellar, upcoming: [], past: [], city: [show("Neighbor", near)], tonight: TONIGHT });
+    const page = buildVenuePage({ venue: cellar, upcoming: [], past: [], city: [show("Neighbor", near)], tonight: TONIGHT, now: NOW });
     expect(page.body).toContain("no upcoming shows listed at Test Cellar right now");
     expect(page.body).toContain("Neighbor");
     expect((page.jsonLd as Record<string, unknown>).event).toBeUndefined();
@@ -135,7 +163,7 @@ describe("buildVenuePage", () => {
 describe("buildHomePage", () => {
   it("lists tonight's shows with links", () => {
     const quartet = show("Sample Quartet", cellar);
-    const page = buildHomePage([quartet, show("Later", loft, { date: "2026-12-28" })], TONIGHT);
+    const page = buildHomePage([quartet, show("Later", loft, { date: "2026-12-28" })], TONIGHT, NOW);
     expect(page.body).toContain("<h1");
     expect(page.body).toContain(`/event/${quartet.id}/sample-quartet`);
     expect(page.body).not.toContain("Later");

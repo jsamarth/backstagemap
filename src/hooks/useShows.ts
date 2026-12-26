@@ -4,7 +4,7 @@ import { genresIn } from "@api/_lib/listingFacts";
 import { fallbackGenres } from "@api/_lib/musicVenues";
 import { supabase } from "@/integrations/supabase/client";
 import { nycTonight } from "@/lib/dates";
-import { hasEnded } from "@/lib/eventFormat";
+import { hasEnded } from "@api/_lib/nights";
 import { fetchAllPages } from "@/lib/fetchAllPages";
 import { EVENT_COLUMNS, EVENT_COLUMNS_BEFORE_SHOW_FACTS, VENUE_COLUMNS, type EventWithVenue } from "@/types";
 

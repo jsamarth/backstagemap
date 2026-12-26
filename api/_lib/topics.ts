@@ -2,7 +2,8 @@
 // belong on each. Pure code, so the site, the sitemap and the tests all agree.
 
 import { NEIGHBORHOODS } from "./neighborhoods.js";
-import { addDays, nycToday } from "./scrapeRules.js";
+import { nightOrder } from "./nights.js";
+import { addDays } from "./scrapeRules.js";
 import type { SeoEvent, SeoVenue } from "./seo.js";
 
 /**
@@ -16,13 +17,6 @@ export const MAX_TOPIC_WEEKS = 4;
 /** Fewer shows or venues than this and a page isn't worth showing in search results. */
 export const MIN_SHOWS = 5;
 export const MIN_VENUES = 2;
-
-const LATE_NIGHT_HOURS = 4;
-
-/** The date "tonight" means in New York: it runs until 4 AM. */
-export function tonightNyc(now: Date = new Date()): string {
-  return nycToday(new Date(now.getTime() - LATE_NIGHT_HOURS * 3_600_000));
-}
 
 /** Friday to Sunday, starting today once the weekend has begun. */
 export function weekend(tonight: string): { start: string; end: string } {
@@ -252,9 +246,9 @@ export function topicEvents(topic: Topic, upcoming: SeoEvent[], tonight: string)
   );
 }
 
-/** By date, then start time, with unknown times last. */
+/** By date, then start time, with small hours after the evening and unknown times last. */
 export function sortShows(events: SeoEvent[]): SeoEvent[] {
-  const key = (e: SeoEvent) => `${e.date} ${e.time_start ?? "99"} ${e.event_name}`;
+  const key = (e: SeoEvent) => `${e.date} ${e.time_start ? nightOrder(e.time_start) : "99"} ${e.event_name}`;
   return [...events].sort((a, b) => (key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0));
 }
 
