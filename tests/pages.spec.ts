@@ -1,5 +1,7 @@
 import { expect, test } from "@playwright/test";
+import { createClient } from "@supabase/supabase-js";
 import { PAGES_URL } from "../playwright.config";
+import { localSupabase } from "./localSupabase";
 
 // The built site with the functions in api/ behind it, on the same sample data (supabase/seed.sql).
 const CELLAR = "00000000-0000-4000-8000-0000000000a1";
@@ -103,6 +105,25 @@ test("the sitemap lists pages with shows and not hidden ones", async ({ request 
   expect(xml).toContain("/venue/00000000-0000-4000-8000-0000000000a1/test-cellar</loc>");
   expect(xml).not.toContain("hidden-comedy-hour");
   expect(xml).not.toContain("/free-live-music");
+});
+
+test("a venue with nothing coming up has a page but isn't in the sitemap", async ({ request }) => {
+  const { url, serviceRoleKey } = localSupabase();
+  const admin = createClient(url, serviceRoleKey, { auth: { persistSession: false } });
+  const { data, error } = await admin
+    .from("venues")
+    .insert({ name: "Quiet Room", address: "9 Sample St, New York, NY", venue_type: "bar", latitude: 40.75, longitude: -73.98 })
+    .select("id")
+    .single();
+  expect(error).toBeNull();
+  try {
+    const page = await request.get(`/venue/${data!.id}/quiet-room`);
+    expect(page.status()).toBe(200);
+    expect(await page.text()).not.toContain('content="noindex"');
+    expect(await (await request.get("/sitemap.xml")).text()).not.toContain("quiet-room");
+  } finally {
+    await admin.from("venues").delete().eq("id", data!.id);
+  }
 });
 
 test("headings stay on one line on a small phone", async ({ page }) => {
