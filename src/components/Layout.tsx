@@ -6,7 +6,6 @@ import { DateSheet } from "@/components/sheets/DateSheet";
 import { FiltersSheet } from "@/components/sheets/FiltersSheet";
 import { ListingSheet } from "@/components/sheets/ListingSheet";
 import { ShareSheet } from "@/components/sheets/ShareSheet";
-import { WelcomeSheet } from "@/components/sheets/WelcomeSheet";
 import { useSite } from "@/hooks/useSite";
 import { useToast } from "@/hooks/use-toast";
 import { setCounted } from "@/lib/humanVisits";
@@ -199,7 +198,6 @@ export function Layout() {
       {sheet?.name === "date" && <DateSheet />}
       {sheet?.name === "share" && <ShareSheet show={sheet.show} />}
       {sheet?.name === "listing" && <ListingSheet about={sheet.about} />}
-      <WelcomeSheet />
     </div>
   );
 }

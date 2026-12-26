@@ -24,7 +24,6 @@ const test = base.extend({
     // The site drops shows that are over, so the page's clock stays at noon on the seed's date.
     const night = new Date(Date.now() - 4 * 3_600_000).toLocaleDateString("en-CA", { timeZone: "America/New_York" });
     await page.clock.setFixedTime(new Date(`${night}T17:00:00Z`));
-    await page.addInitScript(() => localStorage.setItem("backstagemap_welcomed", "1"));
     await use(page);
   },
 });
@@ -37,18 +36,17 @@ const pin = (page: Page, name: string | RegExp) => page.locator(".maplibregl-mar
 
 const TONIGHT = ["Sample Open Mic", "Sample Headliner", "Sample Quartet", "Wrong Listing", "Sample Late Set"];
 
-test("welcomes a first-time visitor", async ({ page }) => {
-  await page.addInitScript(() => localStorage.removeItem("backstagemap_welcomed"));
+test("says what the site is for on the opening screen, with nothing in front of the map", async ({ page }) => {
   await page.goto("/");
-  await page.getByRole("button", { name: "Show me tonight" }).click();
-  await expect(page.getByRole("dialog")).toBeHidden();
-  expect(await page.evaluate(() => localStorage.getItem("backstagemap_welcomed"))).toBe("1");
-  await expect(list(page).getByText("Sample Quartet")).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Live music tonight at the small spots in your neighborhood");
+  await expect(page.getByRole("heading", { level: 1 })).toBeInViewport({ ratio: 1 });
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(page.getByText("check with the venue before you head out")).toBeVisible();
 });
 
 test("opens on the map with tonight's shows, and leaves out hidden and past ones", async ({ page }) => {
   await page.goto("/");
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Tonight on the map: live music in New York City");
+  await expect(page.getByRole("heading", { level: 2, name: "Tonight" })).toBeVisible();
   await expect(list(page).getByRole("listitem")).toHaveCount(TONIGHT.length);
   await expect(list(page).getByRole("listitem")).toContainText(TONIGHT);
   // The show with votes against it stays, and one with no stated price says so.
