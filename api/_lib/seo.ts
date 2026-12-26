@@ -108,9 +108,7 @@ export function formatTime(t: string | null): string | null {
 
 function priceText(e: Pick<SeoEvent, "price_type" | "price_amount">): string {
   if (e.price_type === "free") return "Free";
-  if (e.price_amount != null) return `$${e.price_amount}`;
-  if (e.price_type === "cover") return "Cover charge";
-  return e.price_type === "ticketed" ? "Ticketed" : "";
+  return e.price_amount != null ? `$${e.price_amount}` : "";
 }
 
 /** New York's UTC offset on a given date, such as "-05:00" in winter or "-04:00" in summer. */

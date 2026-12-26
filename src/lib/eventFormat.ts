@@ -12,11 +12,22 @@ export function formatTime(t: string | null): string | null {
   return m && m !== "00" ? `${h12}:${m} ${suffix}` : `${h12} ${suffix}`;
 }
 
-export function priceLabel(e: Pick<EventWithVenue, "price_type" | "price_amount">): string {
+type Priced = Pick<EventWithVenue, "price_type" | "price_amount" | "price_confidence">;
+
+/** "Free" or an amount, or null when the venue's site states neither. */
+export function knownPrice(e: Pick<Priced, "price_type" | "price_amount">): string | null {
   if (e.price_type === "free") return "Free";
-  if (e.price_amount != null) return `$${e.price_amount}`;
-  if (e.price_type === "cover") return "Cover";
-  return e.price_type === "ticketed" ? "Ticketed" : "Price not listed";
+  if (e.price_amount == null) return null;
+  return `$${Number.isInteger(e.price_amount) ? e.price_amount : e.price_amount.toFixed(2)}`;
+}
+
+export const priceLabel = (e: Pick<Priced, "price_type" | "price_amount">) => knownPrice(e) ?? "Check venue";
+
+export type Confidence = "low" | "medium" | "high";
+
+/** How sure the site is of the price it shows. Low covers no price, and old ones nobody has confirmed. */
+export function priceConfidence(e: Priced): Confidence {
+  return knownPrice(e) && (e.price_confidence === "high" || e.price_confidence === "medium") ? e.price_confidence : "low";
 }
 
 /** "7 PM", or "7 PM & 9:30 PM" when a show has several sets. */

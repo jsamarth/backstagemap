@@ -8,7 +8,16 @@ export const GENRES = [
 export type Genre = (typeof GENRES)[number];
 
 export type PriceType = "free" | "cover" | "ticketed";
-export type Price = { price_type: PriceType | null; price_amount: number | null };
+/** "high": stated for this show. "medium": on the venue's site, but not tied to this one show. */
+export type PriceConfidence = "high" | "medium";
+export type Price = {
+  price_type: PriceType | null;
+  price_amount: number | null;
+  /** Null when there is no price, or nothing on the page backs it up. */
+  price_confidence: PriceConfidence | null;
+  /** When the show's own page or the venue's info pages were last read for a price. */
+  price_checked_at: string | null;
+};
 export type EventType = "live_band" | "dj" | "open_mic" | "jam_session";
 
 const flat = (s: string) =>
@@ -20,31 +29,65 @@ export const quotable = flat;
 /** The quote in lowercase if it is really on the page, or null. `page` comes from quotable(). */
 export function quoteOnPage(quote: string | null | undefined, page: string): string | null {
   const q = flat(quote ?? "");
-  return q.length > 0 && page.includes(q) ? q : null;
+  return q.length > 0 && forEntry(q, page).includes(q) ? q : null;
 }
+
+/** Where to look for a quote: "free" alone could be copied from "free parking", so those go first. */
+const forEntry = (quote: string, page: string) => (quote === "free" ? page.replace(NOT_FREE_ENTRY, " ") : page);
 
 // ── Price ──────────────────────────────────────────────────────────────────────
 
 // "Free" that isn't about getting in, or only holds for part of the night.
 const NOT_FREE_ENTRY =
-  /\bfeel free\b|\b(?:smoke|gluten|sugar|fee|commission|hassle)[- ]free\b|\bfree (?:parking|wi-?fi|drinks?|food|pizza|shots?|popcorn|snacks|buffet|gifts?|shipping|before|until|till|for members)\b/g;
-const MINIMUM = /\$\s?\d+(?:\.\d+)?[^.;,|]{0,30}\bmin(?:imum)?\b/g;
+  /\bfeel free\b|\b(?:smoke|gluten|sugar|fee|commission|hassle)[- ]free\b|\b(?!cover)\w+-free\b|\bfree (?:[a-z]+ ){0,2}(?:parking|wi-?fi|drinks?|food|pizza|shots?|popcorn|snacks|buffet|gifts?|shipping|before|until|till|for members)\b/g;
+// "$20 minimum", but not "$35 plus a two drink minimum", where $35 is the price.
+const MINIMUM =
+  /\$\s?\d+(?:\.\d+)?(?:(?!\b(?:plus|and|with|w\/|cover|entry|admission|tickets?)\b)[^.;,|+&]){0,30}\bmin(?:imum)?\b/g;
+// Parts of a total: "$20.87 ($15.00 Face value + $5.87 Fees)".
+const PART_OF_PRICE = /\$\s?\d+(?:\.\d+)?\s*(?:face value|(?:in |service |booking |ticket )?fees?\b)/g;
 const AMOUNT = /(?:\$\s?|\bprice: )(\d{1,3}(?:,\d{3})+|\d+)(\.\d{1,2})?/g;
 
 /** Reads a price from the page's own words. No quote, or a quote that names no price, means unknown. */
 export function priceFromQuote(quote: string | null, said: { type?: string | null; amount?: number | null }): Price {
-  if (!quote) return { price_type: null, price_amount: null };
-  const text = quote.replace(MINIMUM, " ").replace(NOT_FREE_ENTRY, " ");
+  const price = (price_type: PriceType | null, price_amount: number | null = null): Price => ({
+    price_type,
+    price_amount,
+    price_confidence: null,
+    price_checked_at: null,
+  });
+  if (!quote) return price(null);
+  const text = quote.replace(MINIMUM, " ").replace(PART_OF_PRICE, " ").replace(NOT_FREE_ENTRY, " ");
   const amounts = [...text.matchAll(AMOUNT)].map((m) => Number(m[1].replace(/,/g, "") + (m[2] ?? ""))).filter((n) => n > 0 && n <= 10_000);
   if (amounts.length > 0) {
     const amount = said.amount != null && amounts.includes(said.amount) ? said.amount : Math.min(...amounts);
     const cover = said.type === "cover" || /\bcover\b|\bdoor\b/.test(text);
-    return { price_type: cover ? "cover" : "ticketed", price_amount: amount };
+    return price(cover ? "cover" : "ticketed", amount);
   }
-  if (/\bfree\b|\bno cover\b|\$\s?0\b|\bprice: 0(?:\.0+)?\b/.test(text)) return { price_type: "free", price_amount: null };
-  if (/\bcover\b/.test(text)) return { price_type: "cover", price_amount: null };
-  if (/\btickets?\b|\btix\b/.test(text)) return { price_type: "ticketed", price_amount: null };
-  return { price_type: null, price_amount: null };
+  // "price: 0" in a page's event data doesn't count: ticket plugins write it when a price is missing.
+  if (/\bfree\b|\b(?:no|never a) cover\b|\$\s?0\b/.test(text)) return price("free");
+  if (/\bcover\b/.test(text)) return price("cover");
+  if (/\btickets?\b|\btix\b/.test(text)) return price("ticketed");
+  return price(null);
+}
+
+/** Free or an amount, which is all the site shows as a price. */
+export const isSettled = (p: Pick<Price, "price_type" | "price_amount">) => p.price_type === "free" || p.price_amount !== null;
+
+/**
+ * Whether the quote stands below this show's name with no other show's name in between, so it
+ * can't be a neighbour's price. `page` comes from quotable().
+ */
+export function belongsToShow(quote: string, name: string, otherNames: string[], page: string): boolean {
+  const own = flat(name);
+  page = forEntry(quote, page);
+  const others = otherNames.map(flat).filter((n) => n.length >= 3 && n !== own && !own.includes(n));
+  for (let at = page.indexOf(quote); at >= 0; at = page.indexOf(quote, at + 1)) {
+    const start = page.lastIndexOf(own, at);
+    if (start < 0 || at - start > 800) continue;
+    const between = page.slice(start + own.length, at);
+    if (!others.some((n) => between.includes(n))) return true;
+  }
+  return false;
 }
 
 // ── Genre ──────────────────────────────────────────────────────────────────────

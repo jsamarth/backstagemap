@@ -2,13 +2,14 @@ import { useMemo } from "react";
 import { Link } from "react-router-dom";
 import { LoadError } from "@/components/LoadError";
 import { PageHead } from "@/components/PageHead";
+import { Price } from "@/components/Price";
 import { ShowName } from "@/components/ShowName";
 import { Skeleton } from "@/components/Skeleton";
 import { usePageTitle } from "@/hooks/usePageTitle";
 import { useShows } from "@/hooks/useShows";
 import { useSite } from "@/hooks/useSite";
 import { addDaysISO } from "@/lib/dates";
-import { dayLabel, priceLabel, timesLabel } from "@/lib/eventFormat";
+import { dayLabel, timesLabel } from "@/lib/eventFormat";
 import { countHumanAction } from "@/lib/humanVisits";
 import { bestOfEachNight, placeOf, styleLabel } from "@/lib/shows";
 import { showPath } from "@/lib/utils";
@@ -50,7 +51,7 @@ export default function WorthPage() {
                       {styleLabel(e)} at {e.venues.name}, {placeOf(e)}.{time && ` Starts at ${time}.`}
                     </span>
                   </span>
-                  <span className="font-bold">{priceLabel(e)}</span>
+                  <Price show={e} className="font-bold" />
                 </Link>
               </li>
             );

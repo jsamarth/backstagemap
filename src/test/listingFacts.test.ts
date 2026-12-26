@@ -10,12 +10,12 @@ const price = (quote: string | null, said = {}) => {
 
 describe("prices", () => {
   it("reads free entry", () => {
-    for (const q of ["FREE", "Never a cover, no cover ever", "No Cover", "price: 0", "Free with RSVP", "No cover, $20 minimum"]) {
+    for (const q of ["FREE", "Never a cover, no cover ever", "No Cover", "Free with RSVP", "No cover, $20 minimum"]) {
       expect(price(q), q).toEqual(["free", null]);
     }
   });
   it("doesn't take other kinds of free for free entry", () => {
-    for (const q of ["Feel free to dance", "Free parking", "Free before 11pm", "Smoke-free venue", null, "8 PM"]) {
+    for (const q of ["Feel free to dance", "Free parking", "Free before 11pm", "Smoke-free venue", null, "8 PM", "price: 0", "Free happy hour drink", "spirit-free cocktails"]) {
       expect(price(q), String(q)).toEqual([null, null]);
     }
   });
@@ -25,6 +25,9 @@ describe("prices", () => {
     expect(price("Tickets $33.85", { amount: 30 })).toEqual(["ticketed", 33.85]);
     expect(price("Free before 11, $10 after", { type: "free" })).toEqual(["ticketed", 10]);
     expect(price("price: 25 to price: 40")).toEqual(["ticketed", 25]);
+    expect(price("$20.87 ($15.00 Face value + $5.87 Fees)")).toEqual(["ticketed", 20.87]);
+    expect(price("Entry is $35 per person plus a two drink minimum")).toEqual(["ticketed", 35]);
+    expect(price("$20 per person minimum")).toEqual([null, null]);
     expect(price("$29.99-$2,249.99")).toEqual(["ticketed", 29.99]);
   });
   it("keeps cover and tickets without an amount", () => {

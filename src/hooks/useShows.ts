@@ -10,7 +10,7 @@ import { EVENT_COLUMNS, EVENT_COLUMNS_BEFORE_SHOW_FACTS, VENUE_COLUMNS, type Eve
 
 const FIVE_MINUTES = 5 * 60 * 1000;
 
-// Until the show_facts migration has run, asking for its columns fails. Then the site asks
+// Until the show_facts and price_confidence migrations have run, asking for its columns fails. Then the site asks
 // without them.
 let hasShowFacts = true;
 const MISSING_OR_NOT_GRANTED = ["42703", "42501"];
@@ -39,7 +39,7 @@ async function read(run: (columns: string) => Promise<EventWithVenue[]>): Promis
     }
   }
   const rows = await run(`${EVENT_COLUMNS_BEFORE_SHOW_FACTS}, venues(${VENUE_COLUMNS})`);
-  return rows.map((e) => withGenres({ ...e, later_times: null }));
+  return rows.map((e) => withGenres({ ...e, later_times: null, price_confidence: null }));
 }
 
 /** Leaves out what isn't live music, and what is already over. */

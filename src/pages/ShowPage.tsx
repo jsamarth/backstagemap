@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { Highlight } from "@/components/Highlight";
 import { LoadError } from "@/components/LoadError";
+import { ConfidenceBars } from "@/components/Price";
 import { ShowRow } from "@/components/ShowRow";
 import { Skeleton } from "@/components/Skeleton";
 import { useEventAnalytics } from "@/hooks/useEventAnalytics";
@@ -11,24 +12,43 @@ import { performerLinks, usePerformers } from "@/hooks/usePerformers";
 import { useShow, useShows } from "@/hooks/useShows";
 import { useSite } from "@/hooks/useSite";
 import { useToast } from "@/hooks/use-toast";
-import { dayLabel, formatTime, longDay, timesLabel } from "@/lib/eventFormat";
+import { dayLabel, formatTime, knownPrice, longDay, priceConfidence, priceLabel, timesLabel, type Confidence } from "@/lib/eventFormat";
 import { countHumanAction } from "@/lib/humanVisits";
 import { areaOf, placeOf, styleLabel } from "@/lib/shows";
 import { button, H1, H2, LINK } from "@/lib/ui";
 import { directionsUrl, venuePath } from "@/lib/utils";
 import type { EventWithVenue } from "@/types";
 
-function priceText(e: EventWithVenue) {
-  if (e.price_type === "free") {
-    return (
-      <Highlight>
-        <strong>Free</strong>
-      </Highlight>
-    );
-  }
-  if (e.price_amount != null) return e.price_type === "cover" ? `$${e.price_amount} cover` : `$${e.price_amount}`;
-  if (e.price_type === "cover") return "Cover charge. Amount not listed";
-  return e.price_type === "ticketed" ? "Ticketed. See the venue listing for the price" : "Not listed. Check with the venue";
+const WHY: Record<Confidence, string> = {
+  high: "The venue's site states this price for this show.",
+  medium: "It's on the venue's site, but may not be for this exact show.",
+  low: "We haven't confirmed this price. Check with the venue.",
+};
+
+function PriceDetails({ show }: { show: EventWithVenue }) {
+  const price = knownPrice(show);
+  const level = priceConfidence(show);
+  const kind = show.price_type === "cover" ? "There is a cover charge" : show.price_type === "ticketed" ? "It has tickets" : null;
+  return (
+    <dd>
+      <span className="flex flex-wrap items-baseline gap-x-3">
+        {price === "Free" ? (
+          <Highlight>
+            <strong>Free</strong>
+          </Highlight>
+        ) : (
+          <strong>{priceLabel(show)}</strong>
+        )}
+        <span className="inline-flex items-baseline gap-2 text-base">
+          <ConfidenceBars level={level} />
+          <span aria-hidden>{level[0].toUpperCase() + level.slice(1)} confidence</span>
+        </span>
+      </span>
+      <span className="mt-0.5 block text-base text-muted-foreground">
+        {price ? WHY[level] : `${kind ? `${kind}, but we` : "We"} haven't found the amount. Check with the venue.`}
+      </span>
+    </dd>
+  );
 }
 
 function Listen({ showId }: { showId: string }) {
@@ -173,7 +193,7 @@ export default function ShowPage() {
             <dt className={term}>Area</dt>
             <dd>{placeOf(show)}</dd>
             <dt className={term}>Price</dt>
-            <dd>{priceText(show)}</dd>
+            <PriceDetails show={show} />
             <dt className={term}>Style</dt>
             <dd>{styleLabel(show)}</dd>
             <Listen showId={show.id} />

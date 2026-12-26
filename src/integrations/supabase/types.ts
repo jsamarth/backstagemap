@@ -154,6 +154,8 @@ export type Database = {
           parsed_at: string | null
           performers_checked_at: string | null
           price_amount: number | null
+          price_checked_at: string | null
+          price_confidence: string | null
           price_type: Database["public"]["Enums"]["price_type"] | null
           recurring: boolean
           source_url: string | null
@@ -175,6 +177,8 @@ export type Database = {
           parsed_at?: string | null
           performers_checked_at?: string | null
           price_amount?: number | null
+          price_checked_at?: string | null
+          price_confidence?: string | null
           price_type?: Database["public"]["Enums"]["price_type"] | null
           recurring?: boolean
           source_url?: string | null
@@ -196,6 +200,8 @@ export type Database = {
           parsed_at?: string | null
           performers_checked_at?: string | null
           price_amount?: number | null
+          price_checked_at?: string | null
+          price_confidence?: string | null
           price_type?: Database["public"]["Enums"]["price_type"] | null
           recurring?: boolean
           source_url?: string | null

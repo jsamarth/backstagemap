@@ -1,7 +1,8 @@
 import { Link } from "react-router-dom";
+import { Price } from "@/components/Price";
 import { ShowName } from "@/components/ShowName";
 import { useSite } from "@/hooks/useSite";
-import { dayLabel, priceLabel, timesLabel } from "@/lib/eventFormat";
+import { dayLabel, timesLabel } from "@/lib/eventFormat";
 import { countHumanAction } from "@/lib/humanVisits";
 import { placeOf } from "@/lib/shows";
 import { cn, showPath } from "@/lib/utils";
@@ -42,7 +43,7 @@ export function ShowRow({ show, dated, narrow, hideVenue }: ShowRowProps) {
             </span>
           )}
         </span>
-        <span className="font-bold">{priceLabel(show)}</span>
+        <Price show={show} className="font-bold" />
       </Link>
       <button
         type="button"

@@ -11,12 +11,12 @@ export const VENUE_COLUMNS = "id, name, address, neighborhood, latitude, longitu
 export type Event = Pick<
   Tables<"events">,
   | "id" | "venue_id" | "event_name" | "artist_name" | "date" | "time_start" | "time_end"
-  | "later_times" | "price_type" | "price_amount" | "genres" | "event_type" | "source_url" | "hidden_reason"
+  | "later_times" | "price_type" | "price_amount" | "price_confidence" | "genres" | "event_type" | "source_url" | "hidden_reason"
 >;
 export const EVENT_COLUMNS =
-  "id, venue_id, event_name, artist_name, date, time_start, time_end, later_times, price_type, price_amount, genres, event_type, source_url, hidden_reason";
-/** The same without the columns that supabase/migrations/20261226000000_show_facts.sql adds. */
-export const EVENT_COLUMNS_BEFORE_SHOW_FACTS = EVENT_COLUMNS.replace(" later_times,", "").replace(" genres,", "");
+  "id, venue_id, event_name, artist_name, date, time_start, time_end, later_times, price_type, price_amount, price_confidence, genres, event_type, source_url, hidden_reason";
+/** The same without the columns that the show_facts and price_confidence migrations add. */
+export const EVENT_COLUMNS_BEFORE_SHOW_FACTS = EVENT_COLUMNS.replace(" later_times,", "").replace(" genres,", "").replace(" price_confidence,", "");
 export type Bookmark = Tables<"bookmarks">;
 
 export type EventWithVenue = Event & {

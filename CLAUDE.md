@@ -35,6 +35,10 @@ Each page in `src/pages/` is a route (see `src/App.tsx`), inside `Layout` (heade
 
 Google Analytics and screen recordings (Microsoft Clarity) load only through `src/lib/consent.ts`, which follows the visitor's country (`api/country.ts`). In the US, Analytics is always on. In Europe, the UK or an unknown country it waits for a yes. Elsewhere it is on until turned off. Recordings always wait for a yes, and Global Privacy Control turns both off. `src/lib/consentPanel.ts` asks on arrival, on the plain pages too, and must never suggest a choice that a visitor doesn't have. Never load either another way. Text people type must stay out of page addresses, because recordings and analytics include them.
 
+### Prices
+
+The site shows "Free", an amount, or "Check venue", each with confidence bars (`src/components/Price.tsx`). A price needs the exact words from the venue's own site (`priceFromQuote` in `api/_lib/listingFacts.ts`). When the calendar has none, `findPrices` in `api/_lib/pipeline.ts` opens the show's own page, then the venue's info pages, with a plain fetch only: no Firecrawl, no ticket sellers. High means the price is stated for that show, medium that it is on the venue's site but not tied to that show, and low is everything else.
+
 ### Neighborhoods
 
 A venue's neighborhood comes only from its coordinates and the city's boundary shapes (`getNeighborhoodFromCoords` in `src/trigger/lib/geo.ts`). `areaName` in `src/lib/areas.ts` turns that key into the name shown, joining halves such as Bushwick (West) and (East). `src/data/areas.json` is what the map draws, built from the same boundaries by `scripts/build-areas.ts`.

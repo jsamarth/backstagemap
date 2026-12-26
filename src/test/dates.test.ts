@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { nycToday, nycTonight } from "@/lib/dates";
-import { countShows, nightName, priceLabel, sortEvents, timesLabel } from "@/lib/eventFormat";
+import { countShows, nightName, priceConfidence, priceLabel, sortEvents, timesLabel } from "@/lib/eventFormat";
 import { hasEnded } from "../../api/_lib/nights";
 import type { EventWithVenue } from "@/types";
 
@@ -64,8 +64,13 @@ describe("list helpers", () => {
     expect(nightName("2026-12-21", "2026-12-20")).toBe("Tomorrow");
     expect(priceLabel({ price_type: "free", price_amount: null })).toBe("Free");
     expect(priceLabel({ price_type: "cover", price_amount: 15 })).toBe("$15");
-    expect(priceLabel({ price_type: "ticketed", price_amount: null })).toBe("Ticketed");
-    expect(priceLabel({ price_type: null, price_amount: null })).toBe("Price not listed");
+    expect(priceLabel({ price_type: "ticketed", price_amount: null })).toBe("Check venue");
+    expect(priceLabel({ price_type: null, price_amount: null })).toBe("Check venue");
+    expect(priceLabel({ price_type: "ticketed", price_amount: 12.5 })).toBe("$12.50");
+    expect(priceConfidence({ price_type: "free", price_amount: null, price_confidence: "high" })).toBe("high");
+    // An old price nobody confirmed, and no price at all.
+    expect(priceConfidence({ price_type: "free", price_amount: null, price_confidence: null })).toBe("low");
+    expect(priceConfidence({ price_type: "ticketed", price_amount: null, price_confidence: "high" })).toBe("low");
     expect(timesLabel({ time_start: "19:00:00", later_times: ["21:30"] })).toBe("7 PM & 9:30 PM");
     expect(timesLabel({ time_start: null, later_times: null })).toBeNull();
   });
