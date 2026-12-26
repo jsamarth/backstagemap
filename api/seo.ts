@@ -111,7 +111,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         title: "Shows didn't load | BackstageMap",
         description: "Please try again in a minute.",
         canonical: `${SITE_URL}/`,
-        body: `<main class="mx-auto max-w-2xl px-4 py-12"><h1 class="font-display text-2xl font-bold">Shows didn't load</h1><p class="mt-3 text-muted-foreground">Please try again in a minute, or <a class="underline" href="/">open the map</a>.</p></main>`,
+        body: `<main class="px-4 py-12"><h1 class="text-4xl font-extrabold stretch-tight">Shows didn't load</h1><p class="mt-3">Please try again in a minute, or <a class="underline" href="/">open the map</a>.</p></main>`,
         noindex: true,
       }),
     );

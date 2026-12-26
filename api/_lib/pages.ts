@@ -3,6 +3,7 @@
 // Class names are Tailwind's; tailwind.config.ts scans this folder.
 
 import {
+  HOME_TITLE,
   SITE_NAME,
   SITE_URL,
   buildVenueLd,
@@ -38,12 +39,6 @@ const TYPE_LABEL: Record<string, string> = {
   dj: "DJ",
   open_mic: "Open mic / jam",
   jam_session: "Open mic / jam",
-};
-const TYPE_DOT: Record<string, string> = {
-  live_band: "bg-pin-live-band",
-  dj: "bg-pin-dj",
-  open_mic: "bg-pin-open-mic",
-  jam_session: "bg-pin-open-mic",
 };
 
 // ── Wording ──────────────────────────────────────────────────────────────────
@@ -97,9 +92,10 @@ function examples(events: SeoEvent[]): string {
 
 // ── Building blocks ──────────────────────────────────────────────────────────
 
-const LINK = "underline underline-offset-2 hover:text-foreground";
-const H2 = "text-balance font-display text-lg font-semibold mt-10 mb-3";
-const CHIP = "inline-block rounded-full border border-border bg-card px-3 py-2 text-sm hover:bg-accent";
+// The same look as the app's pages (src/lib/ui.ts), so moving between the two feels like one site.
+const LINK = "font-bold underline underline-offset-[3px]";
+const H2 = "text-balance text-[22px] font-extrabold leading-none stretch-tight mt-10 mb-4 md:text-[34px]";
+const CHIP = "inline-flex min-h-11 items-center border px-3.5 hover:bg-accent hover:text-accent-foreground";
 
 function showRow(e: SeoEvent, withVenue: boolean, withDate = false): string {
   const v = e.venues;
@@ -107,22 +103,22 @@ function showRow(e: SeoEvent, withVenue: boolean, withDate = false): string {
   const price = e.price_amount != null && e.price_amount > 0 ? `$${e.price_amount}` : "";
   const place = v?.neighborhood ? neighborhoodLabel(v.neighborhood) : "";
   return (
-    `<li class="rounded-lg border border-border bg-card p-3">` +
-    `<p class="flex items-center gap-2 text-xs text-muted-foreground">` +
-    `<span class="h-2 w-2 shrink-0 rounded-full ${TYPE_DOT[e.event_type] ?? "bg-primary"}"></span>` +
-    `<span class="font-semibold text-foreground">${withDate ? `${escapeHtml(shortDate(e.date))}, ` : ""}${escapeHtml(time)}</span>` +
-    `<span>${escapeHtml(TYPE_LABEL[e.event_type] ?? "Live music")}</span>` +
-    (price ? `<span class="ml-auto">${escapeHtml(price)}</span>` : "") +
+    `<li class="border-t py-3.5 md:grid md:grid-cols-[210px_minmax(0,1fr)] md:gap-x-5 md:py-4">` +
+    `<p class="flex flex-wrap items-baseline gap-x-2 md:block">` +
+    `<span class="text-xl font-extrabold leading-tight stretch-tight md:block md:text-2xl md:leading-none">${withDate ? `${escapeHtml(shortDate(e.date))}, ` : ""}${escapeHtml(time)}</span> ` +
+    `<span class="text-sm text-muted-foreground">${escapeHtml(TYPE_LABEL[e.event_type] ?? "Live music")}</span>` +
+    (price ? ` <span class="ml-auto font-bold md:ml-2">${escapeHtml(price)}</span>` : "") +
     `</p>` +
-    `<a data-count="show" class="mt-1 block font-display text-sm font-semibold hover:underline" href="${local(eventUrl(e))}">${escapeHtml(e.event_name)}</a>` +
+    `<div class="min-w-0 [overflow-wrap:anywhere]">` +
+    `<a data-count="show" class="text-xl font-[750] leading-[1.22] stretch-snug hover:underline" href="${local(eventUrl(e))}">${escapeHtml(e.event_name)}</a>` +
     (withVenue && v
-      ? `<p class="text-xs text-muted-foreground"><a data-count="show" class="${LINK}" href="${local(venueUrl(v))}">${escapeHtml(v.name)}</a>${place ? `, ${escapeHtml(place)}` : ""}</p>`
+      ? `<p><a data-count="show" class="underline-offset-[3px] hover:underline" href="${local(venueUrl(v))}">${escapeHtml(v.name)}</a>${place ? `, ${escapeHtml(place)}` : ""}</p>`
       : "") +
-    `</li>`
+    `</div></li>`
   );
 }
 
-const showList = (rows: string[]) => `<ul class="space-y-2">${rows.join("")}</ul>`;
+const showList = (rows: string[]) => `<ul class="border-b">${rows.join("")}</ul>`;
 
 function byDay(events: SeoEvent[], tonight: string, withVenue: boolean): string {
   return [...new Set(events.map((e) => e.date))]
@@ -145,24 +141,34 @@ function topicLinks(heading: string, topics: { topic: Topic; count: number }[]):
   );
 }
 
+const NAV = [
+  ["/", "Map"],
+  ["/tonight", "Tonight"],
+  ["/week", "This week"],
+  ["/open-mics-and-jams/nyc", "Open mics and jams"],
+];
+
 function page(content: string, mapHref = "/"): string {
   return (
     `<div class="min-h-screen bg-background font-body text-foreground">` +
-    `<header class="border-b border-border"><div class="mx-auto flex max-w-2xl items-center justify-between gap-4 px-4 py-3">` +
-    `<a href="/" class="flex items-center gap-2 font-display text-sm font-bold"><img src="/logo-no-bg.png" alt="" width="32" height="32" class="h-8 w-8" />${SITE_NAME}</a>` +
-    `<a href="${mapHref}" class="rounded-full bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90">Open the map</a>` +
-    `</div></header>` +
-    `<main class="mx-auto max-w-2xl px-4 pb-12 pt-8">${content}</main>` +
-    `<footer class="border-t border-border"><div class="mx-auto max-w-2xl space-y-2 px-4 py-6 text-xs text-muted-foreground">` +
-    `<p>${SITE_NAME} is a free map of live music in New York City. Listings come from venues' own websites and are rechecked regularly, but they can change. Check with the venue before you go.</p>` +
+    `<header class="flex items-center gap-4 border-b px-4 py-1.5 md:px-7 md:py-2">` +
+    `<a href="/" class="flex min-h-11 items-center gap-2.5 text-lg font-bold"><img src="/logo-no-bg.png" alt="" width="32" height="32" class="size-8" />${SITE_NAME}</a>` +
+    `<nav aria-label="Main" class="hidden gap-1 lg:flex">` +
+    NAV.map(([href, label]) => `<a href="${href}" class="inline-flex min-h-11 items-center px-3 font-semibold hover:underline">${label}</a>`).join("") +
+    `</nav>` +
+    `<a href="${mapHref}" class="ml-auto inline-flex min-h-11 items-center bg-foreground px-4 font-bold text-background">Open the map</a>` +
+    `</header>` +
+    `<main class="max-w-[1240px] px-4 pb-12 pt-6 md:px-7 md:pt-8">${content}</main>` +
+    `<footer class="space-y-3 bg-muted px-4 py-6 text-sm text-muted-foreground md:px-7">` +
+    `<p class="max-w-[680px]">${SITE_NAME} is a free map of live music in New York City. Listings come from venues' own websites and are rechecked regularly, but they can change. Check with the venue before you go.</p>` +
     `<p><a class="${LINK}" href="/live-music/nyc">All live music</a> · <a class="${LINK}" href="/?contact=listing">Correct or remove a listing</a> · <a class="${LINK}" href="/privacy">Privacy</a></p>` +
     // The same credit as in the map's About box, which these pages don't have.
     `<p>Venue locations from <a class="${LINK}" href="https://docs.overturemaps.org/attribution">Overture Maps</a>, © 2024 Foursquare Labs, Inc., and NYC Open Data</p>` +
-    `</div></footer></div>`
+    `</footer></div>`
   );
 }
 
-const h1 = (text: string) => `<h1 class="text-balance font-display text-2xl font-bold sm:text-3xl">${escapeHtml(text)}</h1>`;
+const h1 = (text: string) => `<h1 class="text-balance text-[clamp(40px,6.4vw,84px)] font-extrabold leading-[.95] tracking-[-.02em] stretch-tight">${escapeHtml(text)}</h1>`;
 /** When a title needs two lines, it breaks before "in the East Village", never inside it. */
 const topicH1 = (text: string) =>
   h1(text).replace(/ (in .+)<\/h1>$/, ' <span class="inline-block">$1</span></h1>');
@@ -171,7 +177,7 @@ const unbroken = (html: string) =>
   html
     .replace(/(\d) (AM|PM)\b/g, "$1&nbsp;$2")
     .replace(/\b(January|February|March|April|May|June|July|August|September|October|November|December) (\d)/g, "$1&nbsp;$2");
-const para = (text: string) => `<p class="mt-3 text-pretty text-muted-foreground">${unbroken(escapeHtml(text))}</p>`;
+const para = (text: string) => `<p class="mt-3 max-w-[680px] text-pretty text-[17px] md:text-lg">${unbroken(escapeHtml(text))}</p>`;
 
 function listLd(name: string, url: string, events: SeoEvent[]) {
   return {
@@ -268,10 +274,10 @@ export function buildTopicPage(topic: Topic, upcoming: SeoEvent[], tonight: stri
       (topic.kind.note ? para(topic.kind.note) : "") +
       byDay(shown, tonight, true) +
       (shown.length < events.length
-        ? `<p class="mt-6 text-sm text-muted-foreground">There are ${events.length - shown.length} more on later dates. <a class="${LINK}" href="/">See them on the map</a>.</p>`
+        ? `<p class="mt-6">There are ${events.length - shown.length} more on later dates. <a class="${LINK}" href="/">See them on the map</a>.</p>`
         : "") +
       (venues
-        ? `<section><h2 class="${H2}">Busiest venues</h2><p class="mb-3 text-sm text-muted-foreground">Most ${escapeHtml(topic.kind.many)} ${venueWindow}.</p><ul class="space-y-1 text-sm text-muted-foreground">${venues}</ul></section>`
+        ? `<section><h2 class="${H2}">Busiest venues</h2><p class="mb-4">Most ${escapeHtml(topic.kind.many)} ${venueWindow}.</p><ul class="space-y-2">${venues}</ul></section>`
         : "") +
       topicLinks(topic.place.name.length <= 20 ? `More in ${topic.place.name}` : "More in this area", samePlace) +
       topicLinks(`${topic.kind.heading} in other areas`, sameKind),
@@ -351,31 +357,31 @@ export function buildVenuePage({ venue, upcoming, past, city, tonight }: VenuePa
 
   const website = venue.website_url && /^https?:\/\//i.test(venue.website_url) ? venue.website_url : null;
   const facts =
-    `<dl class="mt-6 space-y-2 text-sm">` +
-    `<div><dt class="inline font-semibold">Address: </dt><dd class="inline text-muted-foreground">${escapeHtml(venue.address.replace(/, USA$/, ""))}</dd></div>` +
+    `<dl class="mt-6 space-y-2">` +
+    `<div><dt class="inline font-bold">Address: </dt><dd class="inline">${escapeHtml(venue.address.replace(/, USA$/, ""))}</dd></div>` +
     (area
-      ? `<div><dt class="inline font-semibold">Area: </dt><dd class="inline text-muted-foreground">${escapeHtml(area)}</dd></div>`
+      ? `<div><dt class="inline font-bold">Area: </dt><dd class="inline">${escapeHtml(area)}</dd></div>`
       : "") +
     (website
-      ? `<div><dt class="inline font-semibold">Website: </dt><dd class="inline text-muted-foreground"><a class="${LINK}" href="${escapeHtml(website)}" rel="noopener" target="_blank">${escapeHtml(new URL(website).hostname.replace(/^www\./, ""))}</a></dd></div>`
+      ? `<div><dt class="inline font-bold">Website: </dt><dd class="inline"><a class="${LINK}" href="${escapeHtml(website)}" rel="noopener" target="_blank">${escapeHtml(new URL(website).hostname.replace(/^www\./, ""))}</a></dd></div>`
       : "") +
     `</dl>`;
 
   const usual = usualShows(shows);
   const body = page(
     h1(venue.name) +
-      `<p class="mt-1 font-display text-lg font-semibold">Upcoming live music</p>` +
+      `<p class="mt-3 text-2xl font-extrabold leading-none stretch-tight">Upcoming live music</p>` +
       para(lead) +
       (usual ? para(usual) : "") +
       facts +
       byDay(shows, tonight, false) +
       (past.length > 0
-        ? `<section><h2 class="${H2}">Recent shows</h2><ul class="space-y-1 text-sm text-muted-foreground">` +
+        ? `<section><h2 class="${H2}">Recent shows</h2><ul class="space-y-2">` +
           past.map((e) => `<li>${escapeHtml(e.event_name)}, ${escapeHtml(formatDate(e.date))}</li>`).join("") +
           `</ul></section>`
         : "") +
       (nearby.length > 0
-        ? `<section><h2 class="${H2}">Nearby shows</h2><p class="mb-3 text-sm text-muted-foreground">Coming up in ${escapeHtml(place!.name)}.</p>${showList(nearby.map((e) => showRow(e, true, true)))}</section>`
+        ? `<section><h2 class="${H2}">Nearby shows</h2><p class="mb-4">Coming up in ${escapeHtml(place!.name)}.</p>${showList(nearby.map((e) => showRow(e, true, true)))}</section>`
         : "") +
       topicLinks("More live music", topics),
     shows.length > 0 ? `${local(venueUrl(venue))}?map=1` : "/",
@@ -400,7 +406,7 @@ export function buildHomePage(upcoming: SeoEvent[], tonight: string): PageMeta {
       ? `${SITE_NAME} is a free map of live music in New York City. It lists ${plural(tonights.length, "show")} tonight, ${longDate(tonight)}: ${examples(tonights)}${tonights.length > 3 ? " and more" : ""}.`
       : `${SITE_NAME} is a free map of live music in New York City: live bands, DJ nights, open mics and jam sessions.`;
   return {
-    title: `${SITE_NAME}: live music in NYC, on a map`,
+    title: HOME_TITLE,
     description: "Find live music in NYC tonight, from small rooms to big stages: live bands, DJ nights, open mics and jam sessions on one free map.",
     canonical: `${SITE_URL}/`,
     jsonLd: {

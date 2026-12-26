@@ -8,8 +8,9 @@ import { NoMatches } from "@/components/NoMatches";
 import { ShowRow } from "@/components/ShowRow";
 import { Skeleton } from "@/components/Skeleton";
 import { usePageTitle } from "@/hooks/usePageTitle";
-import { useShows } from "@/hooks/useShows";
+import { useShows, useVenue } from "@/hooks/useShows";
 import { useSite } from "@/hooks/useSite";
+import { areaName } from "@/lib/areas";
 import { addDaysISO } from "@/lib/dates";
 import { countShows, dayLabel, longDay, nightName } from "@/lib/eventFormat";
 import { countHumanAction } from "@/lib/humanVisits";
@@ -17,14 +18,25 @@ import { areaCounts, areaOf, byVenue, isAt, matches, TIMES_OF_DAY } from "@/lib/
 import { H1, option } from "@/lib/ui";
 import { cn, venuePath } from "@/lib/utils";
 
-export default function MapPage() {
+interface MapPageProps {
+  /** Starts with this venue picked, in its neighborhood. */
+  openVenueId?: string;
+}
+
+export default function MapPage({ openVenueId }: MapPageProps) {
   const { date, tonight, filters, setFilters, time, setTime } = useSite();
-  const [venueId, setVenueId] = useState<string | null>(null);
+  const [venueId, setVenueId] = useState<string | null>(openVenueId ?? null);
+  const { data: opened } = useVenue(openVenueId ?? "", !!openVenueId);
+  const [leftOpened, setLeftOpened] = useState(false);
   const { shows, isLoading, loadFailed, retry } = useShows(date, date);
-  const { areas } = filters;
+  const openedArea = !leftOpened && opened?.venue.neighborhood ? areaName(opened.venue.neighborhood) : null;
+  const areas = useMemo(
+    () => (filters.areas.length || !openedArea ? filters.areas : [openedArea]),
+    [filters.areas, openedArea],
+  );
   // The venues of a picked neighborhood that have nothing on this night, but do later in the week.
   const week = useShows(date, addDaysISO(date, 6), areas.length > 0);
-  usePageTitle(null);
+  usePageTitle(openVenueId ? opened && `${opened.venue.name} on the map` : null);
 
   // The map keeps counting every neighborhood after one is picked, so it's easy to try the next.
   const everywhere = useMemo(
@@ -37,13 +49,17 @@ export default function MapPage() {
   );
   const quiet = useMemo(() => {
     const busy = new Set(here.map((e) => e.venue_id));
-    return areas.length ? byVenue(week.shows.filter((e) => areas.includes(areaOf(e) ?? "") && !busy.has(e.venue_id))) : [];
-  }, [week.shows, here, areas]);
+    const later = areas.length ? byVenue(week.shows.filter((e) => areas.includes(areaOf(e) ?? "") && !busy.has(e.venue_id))) : [];
+    // The venue a link opened may have nothing this week. It still gets its place on the map.
+    const found = !opened || leftOpened || busy.has(opened.venue.id) || later.some((g) => g.venue.id === opened.venue.id);
+    return found ? later : [...later, opened];
+  }, [week.shows, here, areas, opened, leftOpened]);
   const quietVenues = useMemo(() => quiet.map((q) => q.venue), [quiet]);
 
   const pickAreas = (next: string[]) => {
     countHumanAction("map");
     setVenueId(null);
+    setLeftOpened(true);
     setFilters({ ...filters, areas: next });
   };
   const pickVenue = (id: string) => {
@@ -116,7 +132,11 @@ export default function MapPage() {
             {picked && areas.length ? `Back to ${areas.join(", ")}` : "Show all neighborhoods"}
           </button>
         )}
-        <h1 className={cn(H1, "pt-4 text-4xl leading-[.95] md:pt-5 md:text-[46px] md:leading-[.95]")}>{title}</h1>
+        <h1 className={cn(H1, "pt-4 text-4xl leading-[.95] md:pt-5 md:text-[46px] md:leading-[.95]")}>
+          {title}
+          {/* Says what the page is to anyone who can't see the map. */}
+          {!picked && !areas.length && <span className="sr-only">: live music in New York City</span>}
+        </h1>
         <p className="pb-4 pt-3 text-[17px] md:text-lg">{lead}</p>
 
         {!picked && !areas.length && counts.length > 0 && (
@@ -140,7 +160,11 @@ export default function MapPage() {
             <Link to={venuePath(picked.venue)} className="mb-4 inline-flex min-h-11 items-center font-bold underline underline-offset-[3px]">
               Everything at {picked.venue.name}
             </Link>
-            {picked.shows[0].date !== date && <p className="pb-4">Nothing listed on {longDay(date)}. Coming up this week:</p>}
+            {picked.shows[0]?.date !== date && (
+              <p className="pb-4">
+                Nothing listed on {longDay(date)}.{picked.shows.length > 0 && " Coming up:"}
+              </p>
+            )}
             <ul>
               {picked.shows.map((e) => (
                 <ShowRow key={e.id} show={e} narrow hideVenue dated={e.date !== date} />
@@ -166,13 +190,13 @@ export default function MapPage() {
             ))}
             {quiet.length > 0 && (
               <section className="border-t-4 pt-4">
-                <h2 className="pb-1 text-2xl font-extrabold leading-tight stretch-tight">Also here, later this week</h2>
+                <h2 className="pb-1 text-2xl font-extrabold leading-tight stretch-tight">Also here, later on</h2>
                 <ul>
                   {quiet.map(({ venue, shows }) => (
                     <li key={venue.id} className="border-t first:border-t-0">
                       <button type="button" onClick={() => pickVenue(venue.id)} className="group flex min-h-12 w-full items-center justify-between gap-3 py-2 text-left">
                         <span className="font-bold group-hover:underline">{venue.name}</span>
-                        <span className="flex-none text-sm">Next: {dayLabel(shows[0].date)}</span>
+                        {shows.length > 0 && <span className="flex-none text-sm">Next: {dayLabel(shows[0].date)}</span>}
                       </button>
                     </li>
                   ))}

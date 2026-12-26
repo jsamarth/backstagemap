@@ -87,9 +87,10 @@ export function useShow(id: string) {
 }
 
 /** A venue and its coming shows, or null when there is no such venue. */
-export function useVenue(id: string) {
+export function useVenue(id: string, enabled = true) {
   return useQuery({
     queryKey: ["venue", id],
+    enabled,
     staleTime: FIVE_MINUTES,
     queryFn: async () => {
       const { data: venue, error } = await supabase.from("venues").select(VENUE_COLUMNS).eq("id", id).maybeSingle();

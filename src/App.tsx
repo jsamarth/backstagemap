@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { BrowserRouter, Route, Routes } from "react-router-dom";
+import { BrowserRouter, Route, Routes, useParams, useSearchParams } from "react-router-dom";
 import { Toaster as Sonner } from "@/components/ui/sonner";
 import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -25,6 +25,13 @@ import WorthPage from "@/pages/WorthPage";
 
 const queryClient = new QueryClient();
 
+/** "?map=1" is the "Open the map" link on the plain venue pages. */
+function VenueRoute() {
+  const { venueId } = useParams();
+  const [params] = useSearchParams();
+  return params.has("map") ? <MapPage key={venueId} openVenueId={venueId} /> : <VenuePage />;
+}
+
 const App = () => (
   <QueryClientProvider client={queryClient}>
     {/* The script in index.html reads the same key, so the first paint already has the right colors. */}
@@ -46,7 +53,7 @@ const App = () => (
                 <Route path="/feedback" element={<FeedbackPage />} />
                 <Route path="/privacy" element={<Privacy />} />
                 <Route path="/event/:eventId/:eventSlug?" element={<ShowPage />} />
-                <Route path="/venue/:venueId/:venueSlug?" element={<VenuePage />} />
+                <Route path="/venue/:venueId/:venueSlug?" element={<VenueRoute />} />
                 {GUIDES.map(({ path }) => (
                   <Route key={path} path={path} element={<GuidePage />} />
                 ))}

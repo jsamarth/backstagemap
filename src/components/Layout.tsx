@@ -118,7 +118,11 @@ function Tabs() {
 }
 
 const PLAIN_PAGES = [
+  { href: "/live-music/tonight", label: "All live music tonight" },
   { href: "/live-music/this-weekend", label: "This weekend" },
+  { href: "/open-mics/nyc", label: "Open mics" },
+  { href: "/jam-sessions/nyc", label: "Jam sessions" },
+  { href: "/jazz/nyc", label: "Jazz" },
   { href: "/live-music/brooklyn", label: "Brooklyn" },
   { href: "/live-music/manhattan", label: "Manhattan" },
   { href: "/live-music/nyc", label: "All pages" },

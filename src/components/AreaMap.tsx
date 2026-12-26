@@ -209,7 +209,7 @@ export function AreaMap({ shows, quietVenues, areas, onPickArea, venueId, onPick
                 </Marker>
               ))}
           {quietVenues.map((v) => (
-            <Marker key={v.id} longitude={v.longitude} latitude={v.latitude} anchor="center">
+            <Marker key={v.id} longitude={v.longitude} latitude={v.latitude} anchor="center" style={{ zIndex: v.id === venueId ? 3 : 0 }}>
               <button
                 type="button"
                 title={`${v.name}: nothing listed this night`}
@@ -219,9 +219,14 @@ export function AreaMap({ shows, quietVenues, areas, onPickArea, venueId, onPick
                   e.stopPropagation();
                   onPickVenue(v.id);
                 }}
-                className="grid size-8 place-items-center"
+                className="relative grid size-8 place-items-center"
               >
                 <span className={cn("size-3 border-2 border-foreground bg-background", v.id === venueId && "size-5 bg-accent")} />
+                {v.id === venueId && (
+                  <span className="absolute left-full whitespace-nowrap bg-foreground px-1 text-[13px] font-bold leading-5 text-background stretch-snug">
+                    {v.name}
+                  </span>
+                )}
               </button>
             </Marker>
           ))}

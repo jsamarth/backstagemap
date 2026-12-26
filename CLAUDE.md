@@ -45,6 +45,7 @@ The Supabase client is initialized in `src/integrations/supabase/client.ts` usin
 - `/venue/...` and topic pages such as `/open-mics/brooklyn` fill in `page.html`: plain HTML with no React, only `src/plainPage.ts` for visit counts.
 - `api/_lib/topics.ts` decides which topic pages exist and which shows are on them. Free pages stay off until `FREE_IS_RELIABLE` is true.
 - `bun run dev` doesn't run `api/`, so venue links open the app and topic pages aren't there. The same goes for previews with made-up listings.
+- `/venue/...?map=1` ("Open the map" on a venue page) opens the map with that venue picked. The app's own pages, such as `/tonight`, are `noindex` in `vercel.json`: the topic pages are the ones meant for search results.
 - A new app route also needs a rewrite to `/app.html` in `vercel.json`, or it is a 404 when opened directly.
 - `tests/pagesServer.ts` serves the built site as Vercel would.
 

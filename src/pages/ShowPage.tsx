@@ -5,6 +5,7 @@ import { LoadError } from "@/components/LoadError";
 import { ShowRow } from "@/components/ShowRow";
 import { Skeleton } from "@/components/Skeleton";
 import { useEventAnalytics } from "@/hooks/useEventAnalytics";
+import { eventTitle } from "@api/_lib/seo";
 import { usePageTitle } from "@/hooks/usePageTitle";
 import { performerLinks, usePerformers } from "@/hooks/usePerformers";
 import { useShow, useShows } from "@/hooks/useShows";
@@ -104,7 +105,7 @@ export default function ShowPage() {
   const { trackView, trackSourceClick } = useEventAnalytics();
   const { data: show, isPending, isError, refetch } = useShow(eventId);
   const gone = show === null;
-  usePageTitle(show ? `${show.event_name} at ${show.venues.name}` : null);
+  usePageTitle(show ? eventTitle(show) : undefined, true);
 
   useEffect(() => {
     if (!gone) return;

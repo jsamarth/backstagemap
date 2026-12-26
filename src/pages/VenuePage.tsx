@@ -15,7 +15,7 @@ export default function VenuePage() {
   const { venueId = "" } = useParams();
   const { openSheet } = useSite();
   const { data, isPending, isError, refetch } = useVenue(venueId);
-  usePageTitle(data ? `${data.venue.name}: live music and shows` : null);
+  usePageTitle(data ? `${data.venue.name}: live music and shows` : undefined);
 
   if (isError) return <LoadError onRetry={() => void refetch()} />;
   if (data === null) return <NotFound />;

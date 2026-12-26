@@ -48,7 +48,7 @@ test("welcomes a first-time visitor", async ({ page }) => {
 
 test("opens on the map with tonight's shows, and leaves out hidden and past ones", async ({ page }) => {
   await page.goto("/");
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Tonight on the map");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Tonight on the map: live music in New York City");
   await expect(list(page).getByRole("listitem")).toHaveCount(TONIGHT.length);
   await expect(list(page).getByRole("listitem")).toContainText(TONIGHT);
   // The show with votes against it stays, and one with no stated price says so.
