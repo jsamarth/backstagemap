@@ -15,7 +15,7 @@ import { areaName } from "@/lib/areas";
 import { addDaysISO } from "@/lib/dates";
 import { countShows, dayLabel, longDay, nightName } from "@/lib/eventFormat";
 import { countHumanAction } from "@/lib/humanVisits";
-import { areaCounts, areaOf, byVenue, isAt, matches, TIMES_OF_DAY } from "@/lib/shows";
+import { areaCounts, areaOf, byVenue, filtersInWords, isAt, matches, NO_FILTERS, TIMES_OF_DAY } from "@/lib/shows";
 import { H1, option } from "@/lib/ui";
 import { cn, venuePath } from "@/lib/utils";
 
@@ -25,11 +25,12 @@ interface MapPageProps {
 }
 
 export default function MapPage({ openVenueId }: MapPageProps) {
-  const { date, tonight, filters, setFilters, time, setTime } = useSite();
+  const { date, tonight, filters, setFilters, time, setTime, isLooking, linkNote } = useSite();
   const [venueId, setVenueId] = useState<string | null>(openVenueId ?? null);
   const { data: opened } = useVenue(openVenueId ?? "", !!openVenueId);
   const [leftOpened, setLeftOpened] = useState(false);
-  const { shows, isLoading, loadFailed, retry } = useShows(date, date);
+  const { shows, isLoading: isFetching, loadFailed, retry } = useShows(date, date);
+  const isLoading = isFetching || isLooking;
   const openedArea = !leftOpened && opened?.venue.neighborhood ? areaName(opened.venue.neighborhood) : null;
   const areas = useMemo(
     () => (filters.areas.length || !openedArea ? filters.areas : [openedArea]),
@@ -81,6 +82,8 @@ export default function MapPage({ openVenueId }: MapPageProps) {
   const Pitch = isHome ? "h1" : "p";
   const List = isHome ? "h2" : "h1";
   const title = picked ? picked.venue.name : areas.length ? areas.join(", ") : night;
+  // The neighborhood has its own heading, and a button to leave it.
+  const filtered = filtersInWords({ ...filters, areas: [] });
   const lead = isLoading
     ? `Loading ${longDay(date)}.`
     : loadFailed
@@ -99,7 +102,7 @@ export default function MapPage({ openVenueId }: MapPageProps) {
           <Pitch className="text-balance text-[27px] font-extrabold leading-none tracking-[-.01em] stretch-tight md:text-[46px] md:leading-[.95]">
             Live music {/^To/.test(night) ? night.toLowerCase() : `on ${night}`} at the small spots in your neighborhood
           </Pitch>
-          <p className="pt-1.5 md:pt-3 md:text-lg">Tap your part of New York to see who's playing.</p>
+          <p className="pt-1.5 md:pt-3 md:text-lg">{linkNote ?? "Tap your part of New York to see who's playing."}</p>
         </div>
         <div className="flex min-h-0 flex-col max-md:border-b-4 md:col-start-2 md:row-span-2 md:row-start-1 md:sticky md:top-[--top] md:h-[calc(100dvh-var(--top)-var(--banner,0px))] md:border-l">
           <nav
@@ -122,6 +125,18 @@ export default function MapPage({ openVenueId }: MapPageProps) {
             ))}
             <FiltersButton className="ml-auto max-md:px-2.5" />
           </nav>
+          {filtered && (
+            <div className="flex flex-none items-center gap-3 bg-bar pl-5 pr-3 text-bar-foreground [&_:focus-visible]:outline-accent md:pl-8 md:pr-4">
+              <p className="min-w-0 flex-1 font-bold text-accent">{filtered}</p>
+              <button
+                type="button"
+                onClick={() => setFilters({ ...NO_FILTERS, areas: filters.areas })}
+                className="min-h-11 flex-none px-2.5 font-bold underline underline-offset-[3px]"
+              >
+                Clear
+              </button>
+            </div>
+          )}
           <div className="min-h-0 max-md:h-[430px] max-md:shrink md:flex-1">
             <AreaMap
               shows={everywhere}

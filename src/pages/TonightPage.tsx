@@ -13,14 +13,15 @@ import { usePageTitle } from "@/hooks/usePageTitle";
 import { useShows } from "@/hooks/useShows";
 import { useSite } from "@/hooks/useSite";
 import { countShows, longDay, nightName } from "@/lib/eventFormat";
-import { hourColumns, matches, TIMES_OF_DAY } from "@/lib/shows";
+import { filtersInWords, hourColumns, matches, TIMES_OF_DAY } from "@/lib/shows";
 import { H2 } from "@/lib/ui";
 
 const LOADING_HOURS = [12, 18, 19, 20, 21, 22, 23];
 
 export default function TonightPage() {
-  const { date, tonight, filters } = useSite();
-  const { shows, isLoading, loadFailed, retry } = useShows(date, date);
+  const { date, tonight, filters, isLooking, linkNote } = useSite();
+  const { shows, isLoading: isFetching, loadFailed, retry } = useShows(date, date);
+  const isLoading = isFetching || isLooking;
   const matching = useMemo(() => shows.filter((e) => matches(e, filters)), [shows, filters]);
   const { columns, untimed } = useMemo(() => hourColumns(matching), [matching]);
   const night = nightName(date, tonight);
@@ -37,7 +38,7 @@ export default function TonightPage() {
             `${longDay(date)}.`
           ) : (
             <>
-              {countShows(matching.length)} on {longDay(date)}. <Highlight>Highlighted</Highlight> means free.
+              {linkNote} {countShows(matching.length)} on {longDay(date)}. {filtersInWords(filters)} <Highlight>Highlighted</Highlight> means free.
             </>
           )
         }

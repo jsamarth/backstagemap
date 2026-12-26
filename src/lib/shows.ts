@@ -125,6 +125,18 @@ export interface Filters {
 export const NO_FILTERS: Filters = { styles: [], prices: [], areas: [] };
 export const filterCount = (f: Filters) => f.styles.length + f.prices.length + f.areas.length;
 
+/**
+ * The filters in words, such as "Showing: Jazz, Free." When most styles are on, it names the ones
+ * left out instead: "Hiding: DJs." Empty when nothing is filtered.
+ */
+export function filtersInWords({ styles, prices, areas }: Filters): string {
+  const labels = (on: boolean) => STYLES.filter(({ key }) => styles.includes(key) === on).map((s) => s.label);
+  const most = styles.length > STYLES.length / 2;
+  const showing = [...(most ? [] : labels(true)), ...prices.map((p) => (p === "free" ? "Free" : "Paid")), ...areas];
+  const hiding = most ? labels(false) : [];
+  return [showing.length && `Showing: ${showing.join(", ")}.`, hiding.length && `Hiding: ${hiding.join(", ")}.`].filter(Boolean).join(" ");
+}
+
 export const areaOf = (e: EventWithVenue): string | null =>
   e.venues.neighborhood ? areaName(e.venues.neighborhood) : null;
 
