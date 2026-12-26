@@ -415,6 +415,7 @@ export function buildHomePage(upcoming: SeoEvent[], tonight: string): PageMeta {
       name: SITE_NAME,
       alternateName: "Backstage Map",
       url: `${SITE_URL}/`,
+      publisher: { "@type": "Organization", name: SITE_NAME, url: `${SITE_URL}/`, logo: `${SITE_URL}/logo.png` },
     },
     // The app replaces this as soon as it starts.
     body: page(

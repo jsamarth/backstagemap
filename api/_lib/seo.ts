@@ -1,6 +1,7 @@
 // Pure helpers that turn venue and event rows into crawlable HTML.
 // Files under api/_lib are not deployed as functions (leading underscore).
 
+import { addDays } from "./scrapeRules.js";
 import { neighborhoodLabel } from "./topics.js";
 
 export const SITE_URL = "https://www.backstagemap.com";
@@ -128,6 +129,12 @@ function isoDateTime(date: string, time: string | null): string {
   return time ? `${date}T${time.slice(0, 5)}${nycOffset(date)}` : date;
 }
 
+/** A show that ends after midnight ends on the next calendar day. */
+function isoEnd(e: Pick<SeoEvent, "date" | "time_start" | "time_end">): string | null {
+  if (!e.time_start || !e.time_end) return null;
+  return isoDateTime(e.time_end > e.time_start ? e.date : addDays(e.date, 1), e.time_end);
+}
+
 function placeLd(v: SeoVenue) {
   return {
     "@type": "Place",
@@ -154,7 +161,8 @@ function eventLd(e: SeoEvent) {
     eventAttendanceMode: "https://schema.org/OfflineEventAttendanceMode",
     url: eventUrl(e),
   };
-  if (e.time_end) ld.endDate = isoDateTime(e.date, e.time_end);
+  const end = isoEnd(e);
+  if (end) ld.endDate = end;
   if (e.venues) {
     ld.location = placeLd(e.venues);
     ld.organizer = { "@type": "Organization", name: e.venues.name, url: e.venues.website_url ?? venueUrl(e.venues) };
@@ -187,7 +195,7 @@ export function buildEventMeta(e: SeoEvent): PageMeta {
   const hood = v?.neighborhood ? `, ${neighborhoodLabel(v.neighborhood)}` : "";
 
   const description = truncate(
-    `${type}${where}${hood} on ${when}${time ? ` at ${time}` : ""}.${priceText(e) ? ` ${priceText(e)}.` : ""} Find more hidden live music in NYC on ${SITE_NAME}.`,
+    `${type}${where}${hood} on ${when}${time ? ` at ${time}` : ""}.${priceText(e) ? ` ${priceText(e)}.` : ""} Find more live music in NYC on ${SITE_NAME}.`,
     160,
   );
 
@@ -201,7 +209,7 @@ export function buildEventMeta(e: SeoEvent): PageMeta {
 
   const body =
     `<main><h1>${escapeHtml(e.event_name)}</h1><ul>${details}</ul>` +
-    `<p><a href="${SITE_URL}/">More hidden live music in NYC</a></p></main>`;
+    `<p><a href="${SITE_URL}/">More live music in NYC</a></p></main>`;
 
   return { title: eventTitle(e), description, canonical: eventUrl(e), jsonLd: eventLd(e), body };
 }
