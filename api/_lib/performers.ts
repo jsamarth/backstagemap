@@ -43,6 +43,16 @@ const EXTRACT_BATCH = 20;
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+/** The source refused the call because we made too many. */
+class TooManyRequestsError extends Error {
+  constructor(
+    message: string,
+    readonly retryAfterSeconds: number,
+  ) {
+    super(message);
+  }
+}
+
 async function getJson<T>(url: string, init: RequestInit = {}): Promise<T> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
@@ -52,6 +62,11 @@ async function getJson<T>(url: string, init: RequestInit = {}): Promise<T> {
       headers: { "User-Agent": UA, Accept: "application/json", ...(init.headers ?? {}) },
       signal: controller.signal,
     });
+    if (res.status === 429) {
+      const body = (await res.json().catch(() => null)) as { error?: { reason?: string } } | null;
+      const wait = Number(res.headers.get("retry-after")) || 3600;
+      throw new TooManyRequestsError(`${new URL(url).hostname} 429 ${body?.error?.reason ?? "rate limit"}, retry after ${wait}s`, wait);
+    }
     if (!res.ok) throw new Error(`${new URL(url).hostname} ${res.status}`);
     return (await res.json()) as T;
   } finally {
@@ -117,6 +132,44 @@ export function spotifyEnabled(): boolean {
   return !!(process.env.SPOTIFY_CLIENT_ID && process.env.SPOTIFY_CLIENT_SECRET);
 }
 
+/**
+ * Spotify counts searches against a quota it doesn't publish. Once it is spent, every search is
+ * refused until the time Spotify names, so none are sent before then. Performers looked up in the
+ * meantime keep spotify_checked_at empty, and recheckMatches searches them later.
+ */
+let spotifyPausedUntil = 0;
+const SPOTIFY_PAUSE = "spotify_pause"; // The workflow name of a pause in scrape_logs, where all runs see it.
+const SHORT_WAIT_SECONDS = 5;
+
+function spotifyAvailable(): boolean {
+  return spotifyEnabled() && Date.now() >= spotifyPausedUntil;
+}
+
+async function loadSpotifyPause(supabase: SupabaseClient): Promise<void> {
+  const { data, error } = await supabase
+    .from("scrape_logs")
+    .select("error")
+    .eq("workflow", SPOTIFY_PAUSE)
+    .order("created_at", { ascending: false })
+    .limit(1);
+  if (error) console.warn(`[performers] reading the Spotify pause failed: ${error.message}`);
+  const until = Date.parse(data?.[0]?.error ?? "");
+  if (until > spotifyPausedUntil) spotifyPausedUntil = until;
+}
+
+/** Looks a performer up, and tells later runs if Spotify asked for a pause. */
+async function lookupAndNotePause(supabase: SupabaseClient, name: string): Promise<Lookup> {
+  const before = spotifyPausedUntil;
+  const result = await lookupPerformer(name);
+  if (spotifyPausedUntil > before) {
+    const until = new Date(spotifyPausedUntil).toISOString();
+    console.warn(`[performers] Spotify searches paused until ${until}`);
+    const { error } = await supabase.from("scrape_logs").insert({ workflow: SPOTIFY_PAUSE, status: "failure", error: until });
+    if (error) console.warn(`[performers] saving the Spotify pause failed: ${error.message}`);
+  }
+  return result;
+}
+
 let spotifyToken: { value: string; expires: number } | null = null;
 async function spotifyAccessToken(): Promise<string> {
   if (spotifyToken && spotifyToken.expires > Date.now() + 30_000) return spotifyToken.value;
@@ -130,7 +183,21 @@ async function spotifyAccessToken(): Promise<string> {
   return data.access_token;
 }
 
-async function searchSpotify(name: string): Promise<SpArtist[]> {
+async function searchSpotify(name: string, retry = true): Promise<SpArtist[]> {
+  try {
+    return await requestSpotifySearch(name);
+  } catch (err) {
+    if (!(err instanceof TooManyRequestsError)) throw err;
+    if (retry && err.retryAfterSeconds <= SHORT_WAIT_SECONDS) {
+      await sleep(err.retryAfterSeconds * 1000);
+      return searchSpotify(name, false);
+    }
+    spotifyPausedUntil = Date.now() + err.retryAfterSeconds * 1000;
+    throw err;
+  }
+}
+
+async function requestSpotifySearch(name: string): Promise<SpArtist[]> {
   const token = await spotifyAccessToken();
   // The Personal tier caps search at 10 results.
   const data = await getJson<{ artists?: { items?: SpArtist[] } }>(
@@ -145,7 +212,7 @@ async function searchSpotify(name: string): Promise<SpArtist[]> {
 export interface Lookup extends PerformerResult {
   name: string;
   errors: string[];
-  /** Spotify gave an answer. False when the call failed or no keys are set. */
+  /** Spotify gave an answer. False when the call failed, searches are paused or no keys are set. */
   spotifyChecked: boolean;
   /** Neither MusicBrainz nor Spotify answered, so this says little about who the act is. */
   inconclusive: boolean;
@@ -165,7 +232,7 @@ export async function lookupPerformer(name: string): Promise<Lookup> {
 
   const [wdItems, spArtists] = await Promise.all([
     attempt("wikidata", async () => withoutWrongMatches(await searchWikidata(name))),
-    spotifyEnabled() ? attempt("spotify", async () => withoutWrongMatches(await searchSpotify(name))) : null,
+    spotifyAvailable() ? attempt("spotify", async () => withoutWrongMatches(await searchSpotify(name))) : null,
   ]);
   const mbArtists = await attempt("musicbrainz search", async () => withoutWrongMatches(await searchMusicBrainz(name)));
 
@@ -371,13 +438,14 @@ async function recheckMatches(
     .not("checked_at", "is", null);
   const wrong = [...WRONG_MATCHES].join(",");
   const oldMatch = `and(kind.eq.musician,checked_at.lt."${MATCH_RULES_SINCE}"),wikidata_id.in.(${wrong}),spotify_id.in.(${wrong})`;
-  query = spotifyEnabled() && !oldMatchesOnly ? query.or(`${oldMatch},spotify_checked_at.is.null`) : query.or(oldMatch);
+  const withSpotify = spotifyAvailable() && !oldMatchesOnly;
+  query = withSpotify ? query.or(`${oldMatch},spotify_checked_at.is.null`) : query.or(oldMatch);
   const { data, error } = await query.order("checked_at", { ascending: true }).limit(limit);
   if (error) console.warn(`[performers] recheck query failed: ${error.message}`);
   let failures = 0;
   for (const p of data ?? []) {
-    if (Date.now() > deadline) break;
-    const l = await lookupPerformer(p.name);
+    if (Date.now() > deadline || (withSpotify && !spotifyAvailable())) break;
+    const l = await lookupAndNotePause(supabase, p.name);
     if (l.inconclusive || l.errors.some((e) => e.startsWith("wikidata"))) {
       console.warn(`[performers] recheck failed for ${p.name}: ${l.errors.join("; ")}`);
       // An outage: keep the row as it is and try again next run. One name that always fails
@@ -426,6 +494,8 @@ export async function runPerformerBatch(opts: { maxEvents: number; maxLookups: n
   if (!(await performersReady(supabase))) {
     return { ...summary, skipped: "performers tables missing: apply supabase/migrations/20261221000000_performers.sql" };
   }
+
+  if (spotifyEnabled()) await loadSpotifyPause(supabase);
 
   // Links made by the old matching rules can point at the wrong artist, so they go before new shows.
   // They get most of the run, not all of it, so new shows still move along.
@@ -487,7 +557,7 @@ export async function runPerformerBatch(opts: { maxEvents: number; maxLookups: n
           outOfLookups = true;
           break;
         }
-        const l = await lookupPerformer(row.name);
+        const l = await lookupAndNotePause(supabase, row.name);
         summary.performersLookedUp++;
         if (l.errors.length) {
           summary.errors++;
