@@ -12,7 +12,7 @@ import { useShows } from "@/hooks/useShows";
 import { useSite } from "@/hooks/useSite";
 import { addDaysISO } from "@/lib/dates";
 import { countShows, longDay, shortDay, sortEvents } from "@/lib/eventFormat";
-import { matches } from "@/lib/shows";
+import { filtersInWords, matches } from "@/lib/shows";
 import type { EventWithVenue } from "@/types";
 
 const SHOWN = 6;
@@ -42,7 +42,7 @@ export default function WeekPage() {
         title="This week, night by night"
         lead={
           <>
-            {longDay(tonight)} to {longDay(last)}. <Highlight>Highlighted</Highlight> means free.
+            {longDay(tonight)} to {longDay(last)}. {filtersInWords(filters)} <Highlight>Highlighted</Highlight> means free.
           </>
         }
       />

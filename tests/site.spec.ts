@@ -137,6 +137,49 @@ for (const { option, shows } of filterCases) {
   });
 }
 
+test("a link opens the map with its filters on, says so, and keeps the ad's tags", async ({ page }) => {
+  await page.goto("/?night=tonight&styles=jazz,roots,world,indie,hiphop,classical,live&utm_medium=cpc&utm_term=live%20music");
+  await expect(main(page).getByText("Hiding: Open mics and jams, DJs.")).toBeInViewport({ ratio: 1 });
+  await expect(list(page).getByRole("listitem")).toHaveCount(2);
+  await expect(list(page).getByRole("listitem")).toContainText(["Sample Headliner", "Sample Quartet"]);
+  expect(page.url()).toContain("utm_medium=cpc&utm_term=live%20music");
+
+  await main(page).getByRole("button", { name: "Clear", exact: true }).click();
+  await expect(list(page).getByRole("listitem")).toHaveCount(TONIGHT.length);
+  await expect(main(page).getByText("Hiding:")).toHaveCount(0);
+});
+
+test("a link opens the lists with its filters on", async ({ page }) => {
+  await page.goto("/tonight?styles=jam&prices=free");
+  await expect(main(page).getByText("Showing: Open mics and jams, Free.")).toBeVisible();
+  await expect(main(page).getByRole("listitem")).toHaveCount(1);
+  await page.goto("/week?styles=jam");
+  await expect(main(page).getByText("Showing: Open mics and jams.")).toBeVisible();
+  await expect(main(page).getByRole("listitem")).toContainText(["Sample Open Mic", "Tomorrow Session"]);
+});
+
+for (const path of ["/", "/tonight"]) {
+  test(`a link to ${path} never opens on an empty night`, async ({ page }) => {
+    // By 9 PM the only open mic of the night is over.
+    const now = await page.evaluate(() => Date.now());
+    await page.clock.setFixedTime(new Date(now + 9 * 3_600_000));
+    await page.goto(`${path}?styles=jam`);
+    await expect(main(page).getByRole("listitem")).toHaveCount(1);
+    await expect(main(page).getByRole("listitem")).toContainText("Tomorrow Session");
+    await expect(main(page).getByText("Nothing like that is left tonight")).toBeVisible();
+
+    // Changing something keeps the visitor on the night they are looking at.
+    if (path === "/") await main(page).getByRole("button", { name: "Clear", exact: true }).click();
+    else await page.getByRole("navigation", { name: "Filters" }).getByRole("button", { name: "All", exact: true }).click();
+    await expect(night(page, 1)).toHaveAttribute("aria-pressed", "true");
+    await expect(main(page).getByText("Nothing like that")).toHaveCount(0);
+
+    await page.goto(`${path}?styles=classical`);
+    await expect(main(page).getByText("Nothing like that is listed in the next two weeks")).toBeVisible();
+    await expect(main(page).getByRole("listitem").first()).toBeVisible();
+  });
+}
+
 test("this week, search and the open mics page list the right shows", async ({ page }) => {
   await page.goto("/week");
   await expect(main(page).getByText("Tomorrow Session")).toBeVisible();

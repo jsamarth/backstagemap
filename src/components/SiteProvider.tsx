@@ -1,5 +1,6 @@
 import { useMemo, useState, type ReactNode } from "react";
 import { useBookmarks } from "@/hooks/useBookmarks";
+import { useLinkedView } from "@/hooks/useLinkedView";
 import { useOpened } from "@/hooks/useOpened";
 import { SiteContext, type Sheet, type Site } from "@/hooks/useSite";
 import { nycTonight } from "@/lib/dates";
@@ -11,17 +12,27 @@ export function SiteProvider({ children }: { children: ReactNode }) {
   const bookmarks = useBookmarks();
   const opened = useOpened();
   const [picked, setPicked] = useState(tonight);
-  const [filters, setFilters] = useState<Filters>(NO_FILTERS);
+  const [pickedFilters, setFilters] = useState<Filters>(NO_FILTERS);
   const [time, setTime] = useState<TimeOfDay | null>(null);
   const [sheet, setSheet] = useState<Sheet | null>(null);
+  const { view, isLooking, note, leave } = useLinkedView();
+  const filters = view?.filters ?? pickedFilters;
   // A tab left open overnight moves on to the new night.
-  const date = picked < tonight ? tonight : picked;
+  const date = view?.night ?? (picked < tonight ? tonight : picked);
 
   const site = useMemo<Site>(() => {
+    // The first choice a visitor makes builds on what the link opened with.
+    const keepView = () => {
+      if (!view) return;
+      setPicked(date);
+      setFilters(filters);
+      leave();
+    };
     const counted =
       <T,>(action: VisitorAction, set: (value: T) => void) =>
       (value: T) => {
         countHumanAction(action);
+        keepView();
         set(value);
       };
     return {
@@ -33,10 +44,13 @@ export function SiteProvider({ children }: { children: ReactNode }) {
       },
       tonight,
       date,
+      isLooking,
+      linkNote: note,
       setDate: counted("change_date", setPicked),
       filters,
       setFilters: (next) => {
         countHumanAction(next.areas === filters.areas ? "change_filters" : "pick_area");
+        keepView();
         setFilters(next);
       },
       time,
@@ -47,7 +61,7 @@ export function SiteProvider({ children }: { children: ReactNode }) {
     };
     // The two hooks return a new object each render; their contents only change with these.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [bookmarks.saved, opened.opened, tonight, date, filters, time, sheet]);
+  }, [bookmarks.saved, opened.opened, tonight, date, filters, time, sheet, !view, isLooking, note]);
 
   return <SiteContext.Provider value={site}>{children}</SiteContext.Provider>;
 }

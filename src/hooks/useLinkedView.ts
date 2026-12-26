@@ -1,0 +1,38 @@
+import { useState } from "react";
+import { useShows } from "@/hooks/useShows";
+import { addDaysISO, nycTonight } from "@/lib/dates";
+import { matches, NO_FILTERS } from "@/lib/shows";
+import { readSiteLink } from "@/lib/siteLinks";
+
+/** How far ahead to look when the night a link asks for has nothing that fits. */
+const DAYS_AHEAD = 14;
+
+/**
+ * The night and filters the address asked for, until `leave` is called. A link never opens on an
+ * empty list: it moves to the next night with a match, or drops the filters when there is none.
+ */
+export function useLinkedView() {
+  const [link, setLink] = useState(() => readSiteLink(window.location.search));
+  const tonight = nycTonight();
+  const asked = link?.night && link.night > tonight ? link.night : tonight;
+  const fits = (e: Parameters<typeof matches>[0]) => !!link && matches(e, link.filters);
+
+  const first = useShows(asked, asked, !!link);
+  const isEmpty = !!link && !first.isLoading && !first.loadFailed && !first.shows.some(fits);
+  const later = useShows(addDaysISO(asked, 1), addDaysISO(asked, DAYS_AHEAD), isEmpty);
+  const isLooking = isEmpty && later.isLoading;
+  const next = isEmpty ? later.shows.find(fits)?.date : undefined;
+  const nothingFits = isEmpty && !isLooking && !later.loadFailed && !next;
+
+  return {
+    view: link && { night: next ?? asked, filters: nothingFits ? NO_FILTERS : link.filters },
+    isLooking,
+    /** Why the page doesn't show quite what the link asked for. */
+    note: next
+      ? `Nothing like that is left ${asked === tonight ? "tonight" : "that night"}, so here's the next night with some.`
+      : nothingFits
+        ? "Nothing like that is listed in the next two weeks, so here's everything else."
+        : null,
+    leave: () => setLink(null),
+  };
+}
