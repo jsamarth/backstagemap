@@ -13,6 +13,7 @@ import {
   quotable,
   quoteOnPage,
   setTimes,
+  sureness,
   type Genre,
   type Price,
 } from "./listingFacts.js";
@@ -489,6 +490,18 @@ export function isGrounded(e: Pick<ExtractedEvent, "event_name" | "artist_name">
   return false;
 }
 
+/** True when a page only names the act in captions of old photos, such as "Puss N Boots, 2009". `page` comes from quotable(). */
+export function isOldPhoto(name: string, page: string, today: string): boolean {
+  const mentions = page.split(quotable(name)).slice(1);
+  return (
+    mentions.length > 0 &&
+    mentions.every((after) => {
+      const year = after.match(/^,? \(?((?:19|20)\d\d)\b/)?.[1];
+      return year !== undefined && year < today.slice(0, 4);
+    })
+  );
+}
+
 /**
  * Keeps valid music events dated from today to MAX_DAYS_AHEAD days out, one per date and
  * normalized name, with later sets kept as extra times. When the source text is given, events
@@ -507,9 +520,12 @@ export function cleanEvents(raw: unknown[], today: string, sourceText?: string):
     if (!e.is_music_event || isPlainKaraoke(e.event_name)) continue;
     if (e.date < today || e.date > last) continue;
     if (normalizedSource !== null && !isGrounded(e, normalizedSource)) continue;
+    if (isOldPhoto(e.event_name, page, today)) continue;
     const quote = quoteOnPage(price_text, page);
     const price = priceFromQuote(quote, { type: price_type, amount: price_amount });
-    if (quote && isSettled(price)) price.price_confidence = belongsToShow(quote, e.event_name, names, page) ? "high" : "medium";
+    if (quote && isSettled(price)) {
+      price.price_confidence = sureness(price, e.date, belongsToShow(quote, e.event_name, names, page));
+    }
     out.push({
       ...e,
       event_type: eventTypeFrom(e.event_type, e.event_name, e.description),

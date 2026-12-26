@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { forgetRobots } from "../../api/_lib/robots";
 import { findPrices } from "../../api/_lib/pipeline";
 import { cleanEvents, showKey, type ExtractedEvent } from "../../api/_lib/scrapeRules";
-import { houseRules, housePrice, infoPages, namesDate, showPages, showsToCheck, weekdaysIn, withSavedPrice } from "../../api/_lib/showPrices";
+import { houseRules, housePrice, infoPages, namesDate, showPages, showsToCheck, soldElsewhere, weekdaysIn, withSavedPrice } from "../../api/_lib/showPrices";
 
 const TODAY = "2026-12-26";
 const NOW = new Date("2026-12-26T22:00:00Z");
@@ -67,8 +67,20 @@ describe("prices for every show", () => {
     const both = ["Never a cover.", "Cover is $10."];
     expect(housePrice(show("A"), houseRules(both, both.join("\n")))).toBeNull();
   });
+  it("takes \"free unless otherwise listed\", but not for a show that sells tickets", () => {
+    // As on Pete's Candy Store's calendar.
+    const line = "All shows are free and 21+ to attend (unless otherwise listed)";
+    expect(housePrice(show("A"), houseRules([line], line))).toMatchObject({ price_type: "free", price_confidence: "medium" });
+    const text = "Mallaigh Ashton\nTue Dec 29\ntickets (https://www.eventbrite.com/e/1)\nJack Adams\nMon Dec 28\nFork Soup\ntickets (https://dice.fm/x)";
+    const shows = [show("Mallaigh Ashton"), show("Jack Adams"), show("Fork Soup")];
+    expect([...soldElsewhere(shows, [{ url: "https://p.com/calendar", text }])]).toEqual(["2027-01-02|mallaigh ashton", "2027-01-02|fork soup"]);
+  });
   it("needs the words to be on the page", () => {
-    expect(houseRules(["No cover ever"], "Cover is $10")).toEqual([]);
+    expect(houseRules(["Never a cover"], "Cover is $10")).toEqual([]);
+  });
+  it("doesn't take one show's price for every show's", () => {
+    for (const line of ["$15 cover", "Fri Jan 8 $15"]) expect(houseRules([line], line), line).toEqual([]);
+    expect(houseRules(["$35 per person + 2 drink minimum, Sunday thru Thursday."], "$35 per person + 2 drink minimum, Sunday thru Thursday.")).toHaveLength(1);
   });
   it("reads weekdays", () => {
     expect([...weekdaysIn("Fri-Sun")!]).toEqual([5, 6, 0]);
@@ -85,6 +97,10 @@ describe("how sure a price is", () => {
     const page = "Alpha Band Jan 2 $10\nBeta Band Jan 2\nGamma Band Jan 2 $20";
     const out = cleanEvents([raw("Alpha Band", "$10"), raw("Beta Band", "$20"), raw("Gamma Band", "$20")], TODAY, page);
     expect(out.map((e) => e.price_confidence)).toEqual(["high", "medium", "high"]);
+  });
+  it("is never sure of a free New Year's Eve", () => {
+    const [nye] = cleanEvents([{ ...raw("NYE 2027", "Free"), date: "2026-12-31" }], TODAY, "NYE 2027 Dec 31 Free");
+    expect(nye).toMatchObject({ price_type: "free", price_confidence: "medium" });
   });
   it("finds a date however it is written", () => {
     for (const t of ["Sat Jan 2", "January 2nd, 2027", "2 Jan", "1/2/27", "2027-01-02"]) expect(namesDate(t, "2027-01-02"), t).toBe(true);

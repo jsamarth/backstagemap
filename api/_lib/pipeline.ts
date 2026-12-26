@@ -41,6 +41,7 @@ import {
   reportPricesTool,
   showPages,
   showsToCheck,
+  soldElsewhere,
   withSavedPrice,
   type PageRead,
   type ShowPage,
@@ -277,7 +278,7 @@ export async function findPrices(
   if (queue.length === 0 && unpriced.length === 0) return [];
 
   const info = unpriced.length > 0 ? await Promise.all(infoPages(pages).map((url) => readOwnPage(url, pages))) : [];
-  const venueLines = [pages[0]?.text ?? "", ...info].map((t) => priceLines(t ?? "")).filter(Boolean).join("\n");
+  const venueLines = [...pages.map((p) => p.text), ...info].map((t) => priceLines(t ?? "", 15)).filter(Boolean).join("\n");
 
   const read: ShowPage[] = [];
   const looked: ExtractedEvent[] = [];
@@ -321,9 +322,10 @@ export async function findPrices(
     if (price) found.set(showKey(page.event), price);
   }
   const rules = houseRules(said.house, venueLines);
+  const sold = soldElsewhere(events, pages);
   const wasLookedAt = new Set(looked.map(showKey));
   return events.flatMap((e) => {
-    const price = found.get(showKey(e)) ?? (isSettled(e) ? null : housePrice(e, rules));
+    const price = found.get(showKey(e)) ?? (isSettled(e) || sold.has(showKey(e)) ? null : housePrice(e, rules));
     if (!price && !wasLookedAt.has(showKey(e))) return [];
     return [{ ...e, ...price, price_checked_at: now.toISOString() }];
   });
