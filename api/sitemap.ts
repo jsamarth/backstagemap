@@ -19,10 +19,10 @@ export default async function handler(_req: VercelRequest, res: VercelResponse) 
       fetchAll<{ id: string; name: string; last_scraped_at: string | null }>((from, to) =>
         supabase.from("venues").select("id, name, last_scraped_at").order("id").range(from, to),
       ),
-      fetchAll<{ id: string; event_name: string; created_at: string; hidden_reason?: string | null }>((from, to) =>
+      fetchAll<{ id: string; venue_id: string; event_name: string; created_at: string; hidden_reason: string | null }>((from, to) =>
         supabase
           .from("events")
-          .select("id, event_name, created_at, hidden_reason")
+          .select("id, venue_id, event_name, created_at, hidden_reason")
           .gte("date", tonight)
           .order("date")
           .order("id")
@@ -30,11 +30,15 @@ export default async function handler(_req: VercelRequest, res: VercelResponse) 
       ),
     ]);
 
+    const listed = events.filter((e) => !e.hidden_reason);
+    // Pages of venues with nothing coming up stay open to search, but aren't offered to it.
+    const withShows = new Set(listed.map((e) => e.venue_id));
+
     const xml = buildSitemap([
       { loc: `${SITE_URL}/` },
       ...liveTopics(coming, tonight).map(({ topic }) => ({ loc: `${SITE_URL}${topic.path}`, lastmod: tonight })),
-      ...venues.map((v) => ({ loc: venueUrl(v), lastmod: v.last_scraped_at?.slice(0, 10) })),
-      ...events.filter((e) => !e.hidden_reason).map((e) => ({ loc: eventUrl(e), lastmod: e.created_at.slice(0, 10) })),
+      ...venues.filter((v) => withShows.has(v.id)).map((v) => ({ loc: venueUrl(v), lastmod: v.last_scraped_at?.slice(0, 10) })),
+      ...listed.map((e) => ({ loc: eventUrl(e), lastmod: e.created_at.slice(0, 10) })),
     ]);
 
     res.setHeader("Content-Type", "application/xml; charset=utf-8");
