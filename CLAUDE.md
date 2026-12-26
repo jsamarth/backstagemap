@@ -29,6 +29,8 @@ Each page in `src/pages/` is a route (see `src/App.tsx`), inside `Layout` (heade
 
 `src/lib/humanVisits.ts` lists every action the site counts. `countHumanAction` sends it to Google Analytics and, for some, adds to our own `daily_usage` totals; `countSight` reports places people get stuck, such as a page with no shows. Add new buttons to that list, and keep `src/pages/Privacy.tsx` accurate when what is sent changes.
 
+Screen recordings (Microsoft Clarity, `src/lib/recording.ts`) start only after a visitor says yes. Never load Clarity before that. Text people type must stay out of page addresses, because recordings and analytics include them.
+
 ### Neighborhoods
 
 A venue's neighborhood comes only from its coordinates and the city's boundary shapes (`getNeighborhoodFromCoords` in `src/trigger/lib/geo.ts`). `areaName` in `src/lib/areas.ts` turns that key into the name shown, joining halves such as Bushwick (West) and (East). `src/data/areas.json` is what the map draws, built from the same boundaries by `scripts/build-areas.ts`.

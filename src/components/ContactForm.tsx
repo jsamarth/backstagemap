@@ -46,7 +46,7 @@ export function ContactForm({ listing }: ContactFormProps) {
   }
 
   return (
-    <form onSubmit={send} className="grid max-w-[560px] gap-3.5">
+    <form onSubmit={send} data-clarity-mask="true" className="grid max-w-[560px] gap-3.5">
       <label className="grid gap-1.5 font-bold">
         Name
         <input name="name" autoComplete="name" required className={FIELD} />

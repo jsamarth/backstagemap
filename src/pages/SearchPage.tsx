@@ -1,5 +1,5 @@
-import { useDeferredValue, useEffect, useMemo } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import { useDeferredValue, useEffect, useMemo, useState } from "react";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { LoadError } from "@/components/LoadError";
 import { ShowRow } from "@/components/ShowRow";
 import { Skeleton } from "@/components/Skeleton";
@@ -18,9 +18,11 @@ const TYPED_MS = 1500;
 
 export default function SearchPage() {
   const { tonight } = useSite();
-  // Kept in the address, so going back from a show returns to the same results.
-  const [params, setParams] = useSearchParams();
-  const query = params.get("q") ?? "";
+  // Kept with the page's history, so going back from a show returns to the same results. Not in the
+  // address: analytics tools read that, and would take every letter typed for another page.
+  const { state } = useLocation();
+  const navigate = useNavigate();
+  const [query, setQuery] = useState<string>(state?.query ?? "");
   const asked = useDeferredValue(query);
   const { shows, isLoading, loadFailed, retry } = useShows(tonight, null);
   usePageTitle("Search live music in NYC");
@@ -53,7 +55,10 @@ export default function SearchPage() {
         aria-label="Search artists, venues and neighborhoods"
         placeholder="Artist, venue or area"
         value={query}
-        onChange={(e) => setParams(e.target.value ? { q: e.target.value } : {}, { replace: true })}
+        onChange={(e) => {
+          setQuery(e.target.value);
+          navigate(".", { replace: true, state: { query: e.target.value } });
+        }}
         className="w-full rounded-none border-[1.5px] border-foreground bg-background px-3.5 py-[13px] text-2xl font-extrabold stretch-tight placeholder:text-muted-foreground md:text-[32px]"
       />
       {loadFailed ? (

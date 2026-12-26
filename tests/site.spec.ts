@@ -358,3 +358,60 @@ test("doesn't count automated browsers or a browser that opted out", async ({ pa
   await night(page, 1).click();
   await expect.poll(() => sent).toEqual([{ p_action: "filter", p_new_visit: true }]);
 });
+
+test("records a visit only after a yes, and stops when asked", async ({ page }) => {
+  const clarity: string[] = [];
+  page.on("request", (r) => r.url().includes("clarity.ms") && clarity.push(r.url()));
+  await watchCounter(page);
+  await page.goto("/");
+  const ask = page.getByRole("region", { name: "Recording" });
+  await expect(ask).toBeVisible();
+  await night(page, 1).click();
+  await page.waitForTimeout(300);
+  expect(clarity, "no answer yet").toEqual([]);
+
+  await ask.getByRole("button", { name: "No thanks" }).click();
+  await page.reload();
+  await expect(list(page).getByText("Sample Quartet")).toBeVisible();
+  await expect(ask).toHaveCount(0);
+  expect(clarity, "said no").toEqual([]);
+
+  await page.goto("/privacy");
+  await page.getByRole("button", { name: "Allow recording" }).click();
+  await expect.poll(() => clarity).toEqual(["https://www.clarity.ms/tag/testproject"]);
+  await page.getByRole("button", { name: "Stop recording" }).click();
+  await expect(page.getByText("Visits from this browser aren't recorded.")).toBeVisible();
+  await page.reload();
+  await page.waitForTimeout(300);
+  expect(clarity, "nothing after stopping").toHaveLength(1);
+});
+
+test("never asks to record a browser that signals no, or opted out", async ({ page }) => {
+  await watchCounter(page);
+  await page.goto("/?count=off");
+  await expect(list(page).getByText("Sample Quartet")).toBeVisible();
+  await page.goto("/");
+  await expect(list(page).getByText("Sample Quartet")).toBeVisible();
+  await expect(page.getByRole("region", { name: "Recording" })).toHaveCount(0);
+  await page.evaluate(() => localStorage.removeItem("backstagemap_dont_count"));
+  await page.addInitScript(() => Object.defineProperty(navigator, "globalPrivacyControl", { get: () => true }));
+  await page.goto("/");
+  await expect(list(page).getByText("Sample Quartet")).toBeVisible();
+  await expect(page.getByRole("region", { name: "Recording" })).toHaveCount(0);
+});
+
+test("search keeps its words through going back, but out of the address", async ({ page }) => {
+  await page.goto("/search");
+  await page.getByRole("searchbox").fill("Quartet");
+  await page.getByRole("link", { name: /Sample Quartet/ }).click();
+  await expect(page).toHaveURL(/\/event\//);
+  await page.goBack();
+  await expect(page.getByRole("searchbox")).toHaveValue("Quartet");
+  expect(page.url()).not.toContain("Quartet");
+});
+
+test("keeps an ad's tags in the address, where Google Analytics reads them", async ({ page }) => {
+  await page.goto("/?utm_source=google&utm_medium=cpc&utm_campaign=test");
+  await expect(list(page).getByText("Sample Quartet")).toBeVisible();
+  expect(page.url()).toContain("utm_campaign=test");
+});

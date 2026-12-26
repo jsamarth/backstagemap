@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
+import { RecordingChoice } from "@/components/RecordingChoice";
 import { PageHead } from "@/components/PageHead";
 import { usePageTitle } from "@/hooks/usePageTitle";
 import { H2 } from "@/lib/ui";
@@ -82,6 +83,22 @@ export default function Privacy() {
             </p>
           </Section>
 
+          <Section title="Screen recordings, only if you say yes">
+            <p>
+              We may ask to record how you use the site: which pages you see, and where you tap, move and scroll. If
+              you say yes, <External href="https://clarity.microsoft.com">Microsoft Clarity</External> makes the
+              recording, sets a cookie to join up your visits, and keeps most recordings for 30 days and some for up
+              to nine months. What you type is hidden. We use recordings to find out where the site is hard to use.
+              Microsoft handles this data under
+              its <External href="https://www.microsoft.com/privacy/privacystatement">privacy statement</External>.
+            </p>
+            <p>
+              Until you say yes, nothing goes to Clarity. We don't ask browsers that send the Global Privacy Control
+              signal.
+            </p>
+            <RecordingChoice />
+          </Section>
+
           <Section title="Services that load the site">
             <p>
               Your browser gets the site from Vercel, listings from Supabase, map images
@@ -106,6 +123,7 @@ export default function Privacy() {
               <li>Whether you chose the light or dark theme</li>
               <li>Which shows you've opened or voted on, so we don't count you twice</li>
               <li>The first and last day we counted you, and which actions we counted on the last one</li>
+              <li>Whether you said yes or no to recording</li>
               <li>That you asked not to be counted, if you did</li>
             </ul>
             <p>Clearing your browser's data for this site removes them.</p>

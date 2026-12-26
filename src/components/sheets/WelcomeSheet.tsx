@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Highlight } from "@/components/Highlight";
+import { RecordingAsk } from "@/components/RecordingAsk";
 import { Sheet, SheetButtons } from "@/components/sheets/Sheet";
 import { countHumanAction, countSight } from "@/lib/humanVisits";
 import { button } from "@/lib/ui";
@@ -19,7 +20,7 @@ export function WelcomeSheet() {
   useEffect(() => {
     if (open) countSight("see_welcome");
   }, [open]);
-  if (!open) return null;
+  if (!open) return <RecordingAsk />;
 
   const close = () => {
     countHumanAction("close_welcome");

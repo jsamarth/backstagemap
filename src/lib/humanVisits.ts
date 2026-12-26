@@ -26,6 +26,8 @@ const ACTIONS = {
   vote_wrong: null,
   report_listing: null,
   send_feedback: null,
+  allow_recording: null,
+  refuse_recording: null,
 } satisfies Record<string, HumanAction | null>;
 
 export type VisitorAction = keyof typeof ACTIONS;
@@ -63,7 +65,7 @@ export function setCounted(counted: boolean) {
 }
 
 /** Throws when storage is blocked. */
-function isCounted() {
+export function isCounted() {
   // Automated browsers say so in webdriver.
   return COUNTED_HOSTS.includes(window.location.hostname) && !navigator.webdriver && !localStorage.getItem(OPT_OUT_KEY);
 }
