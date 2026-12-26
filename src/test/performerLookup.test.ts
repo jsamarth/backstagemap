@@ -70,6 +70,14 @@ describe("performer lookups", () => {
     expect(l.inconclusive).toBe(true);
     expect(l.kind).toBe("unknown");
   });
+
+  it("still links an American when MusicBrainz is down", async () => {
+    singer.descriptions.en.value = "American singer";
+    stub("down");
+    const l = await lookupPerformer("Andrew Choi");
+    expect(l.inconclusive).toBe(false);
+    expect(l.kind).toBe("musician");
+  });
 });
 
 describe("performerLinks", () => {

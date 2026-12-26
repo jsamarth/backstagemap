@@ -113,7 +113,7 @@ async function musicBrainzById(id: string): Promise<{ artist: MbArtist; relation
 export interface Lookup extends PerformerResult {
   name: string;
   errors: string[];
-  /** MusicBrainz didn't answer, so this says little about who the act is. */
+  /** MusicBrainz didn't answer and Wikidata settled nothing, so this says little about who the act is. */
   inconclusive: boolean;
 }
 
@@ -133,14 +133,13 @@ export async function lookupPerformer(name: string): Promise<Lookup> {
     attempt("wikidata", async () => withoutWrongMatches(await searchWikidata(name))),
     attempt("musicbrainz search", async () => withoutWrongMatches(await searchMusicBrainz(name))),
   ]);
-  const inconclusive = !mbArtists;
-
   // Several acts with this name, or no way to tell: a match then needs more than the name.
   const sameName = exactMusicBrainz(name, mbArtists ?? []);
-  const shared = inconclusive || sameName.length > 1;
+  const shared = !mbArtists || sameName.length > 1;
   const onlyMbId = sameName.length === 1 ? sameName[0].id : null;
 
   let wd = pickWikidata(name, wdItems ?? [], { shared, onlyMbId });
+  const inconclusive = !mbArtists && !wd;
 
   let mb: MbCandidate | null = null;
   let mbLinks: (PerformerLinks & { wikidataId: string | null }) | null = null;
@@ -333,10 +332,11 @@ async function recheck(supabase: SupabaseClient, which: string, limit: number, n
     if (l.inconclusive || l.errors.some((e) => e.startsWith("wikidata"))) {
       console.warn(`[performers] recheck failed for ${p.name}: ${l.errors.join("; ")}`);
       // An outage: keep the row as it is and try again next run. One name that always fails
-      // must not hold up the rest, so only stop after a few failures.
-      if (++failures >= 3) break;
+      // must not hold up the rest, so only stop after a few failures in a row.
+      if (++failures >= 5) break;
       continue;
     }
+    failures = 0;
     await supabase.from("performers").update(performerUpdate(l, now)).eq("id", p.id);
     out.rechecked++;
     if (p.kind === "musician" && l.kind !== "musician") out.unlinked++;
@@ -378,6 +378,14 @@ export async function runPerformerBatch(opts: { maxEvents: number; maxLookups: n
   if (!(await performersReady(supabase))) {
     return { ...summary, skipped: "performers tables missing: apply supabase/migrations/20261221000000_performers.sql" };
   }
+
+  // Links from Spotify's API go at once; the acts themselves are looked up again below, a few each run.
+  const { error: clearError } = await supabase
+    .from("performers")
+    .update({ spotify_url: null, spotify_id: null })
+    .ilike("evidence", "%spotify%")
+    .not("spotify_url", "is", null);
+  if (clearError) console.warn(`[performers] clearing Spotify links failed: ${clearError.message}`);
 
   // Old matches go before new shows.
   // They get most of the run, not all of it, so new shows still move along.
@@ -492,7 +500,7 @@ export async function previewPerformers(opts: { names?: string[]; events?: numbe
   const started = Date.now();
   if (opts.names?.length) {
     const results = [];
-    for (const n of opts.names.slice(0, 8)) results.push(await lookupPerformer(n));
+    for (const n of opts.names.slice(0, 5)) results.push(await lookupPerformer(n));
     return { results, seconds: Math.round((Date.now() - started) / 1000) };
   }
   const supabase = serviceClient();
