@@ -180,7 +180,7 @@ export function AreaMap({ shows, quietVenues, areas, onPickArea, venueId, onPick
           onMoveEnd={nameVenues}
           // Moves the site makes itself, such as going to a neighborhood, have no originalEvent.
           onMoveStart={(e) => {
-            if ((e as { originalEvent?: Event }).originalEvent?.isTrusted) countHumanAction("map");
+            if ((e as { originalEvent?: Event }).originalEvent?.isTrusted) countHumanAction("use_map");
           }}
           onClick={(e) => {
             const area = e.features?.[0]?.properties?.name as string | undefined;

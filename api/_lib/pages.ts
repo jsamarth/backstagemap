@@ -110,9 +110,9 @@ function showRow(e: SeoEvent, withVenue: boolean, withDate = false): string {
     (price ? ` <span class="ml-auto font-bold md:ml-2">${escapeHtml(price)}</span>` : "") +
     `</p>` +
     `<div class="min-w-0 [overflow-wrap:anywhere]">` +
-    `<a data-count="show" class="text-xl font-[750] leading-[1.22] stretch-snug hover:underline" href="${local(eventUrl(e))}">${escapeHtml(e.event_name)}</a>` +
+    `<a data-count="open_show" class="text-xl font-[750] leading-[1.22] stretch-snug hover:underline" href="${local(eventUrl(e))}">${escapeHtml(e.event_name)}</a>` +
     (withVenue && v
-      ? `<p><a data-count="show" class="underline-offset-[3px] hover:underline" href="${local(venueUrl(v))}">${escapeHtml(v.name)}</a>${place ? `, ${escapeHtml(place)}` : ""}</p>`
+      ? `<p><a data-count="open_venue" class="underline-offset-[3px] hover:underline" href="${local(venueUrl(v))}">${escapeHtml(v.name)}</a>${place ? `, ${escapeHtml(place)}` : ""}</p>`
       : "") +
     `</div></li>`
   );
@@ -244,7 +244,7 @@ function busiestVenues(events: SeoEvent[]): string {
     .slice(0, 8)
     .map(
       ({ venue, n }) =>
-        `<li><a data-count="show" class="${LINK}" href="${local(venueUrl(venue))}">${escapeHtml(venue.name)}</a>` +
+        `<li><a data-count="open_venue" class="${LINK}" href="${local(venueUrl(venue))}">${escapeHtml(venue.name)}</a>` +
         `${venue.neighborhood ? `, ${escapeHtml(neighborhoodLabel(venue.neighborhood))}` : ""}: ${plural(n, "show")}</li>`,
     )
     .join("");
@@ -403,7 +403,7 @@ export function buildHomePage(upcoming: SeoEvent[], tonight: string): PageMeta {
   const tonights = sortShows(upcoming.filter((e) => e.date === tonight && !e.hidden_reason));
   const lead =
     tonights.length > 0
-      ? `${SITE_NAME} is a free map of live music in New York City. It lists ${plural(tonights.length, "show")} tonight, ${longDate(tonight)}: ${examples(tonights)}${tonights.length > 3 ? " and more" : ""}.`
+      ? `${SITE_NAME} is a free map of live music in New York City, made for finding what's on at the small spots in your neighborhood. It lists ${plural(tonights.length, "show")} tonight, ${longDate(tonight)}: ${examples(tonights)}${tonights.length > 3 ? " and more" : ""}.`
       : `${SITE_NAME} is a free map of live music in New York City: live bands, DJ nights, open mics and jam sessions.`;
   return {
     title: HOME_TITLE,

@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
+import { RecordingChoice } from "@/components/RecordingChoice";
 import { PageHead } from "@/components/PageHead";
 import { usePageTitle } from "@/hooks/usePageTitle";
 import { H2 } from "@/lib/ui";
@@ -30,7 +31,7 @@ export default function Privacy() {
   usePageTitle("Privacy");
   return (
     <>
-      <PageHead title="Privacy" lead="Last updated: December 25, 2026" />
+      <PageHead title="Privacy" lead="Last updated: December 26, 2026" />
       <div className="px-4 pb-9 md:px-7 md:pb-12">
         <div className="max-w-[700px] space-y-8 text-lg leading-[1.55]">
           <p>
@@ -54,8 +55,14 @@ export default function Privacy() {
             <p>
               We also keep daily totals of how many visits came from real people. The first time each day that you
               move the map, use a filter, open a show or venue, or follow a source link, we add one to that day's
-              total for that action. We don't store your name, your IP address or anything that connects one day's
-              visit to another. To leave your browser out of these daily totals,{" "}
+              total for that action. We don't store your name or your IP address with them.
+            </p>
+            <p>
+              To learn whether people come back, your browser remembers the first day it was counted. If you return
+              within a week, it tells us once how many days that took, and we add one to a total.
+            </p>
+            <p>
+              To leave your browser out of these daily totals and out of Google Analytics,{" "}
               <Link to="/?count=off" className="underline">open this link</Link>.
             </p>
           </Section>
@@ -64,7 +71,9 @@ export default function Privacy() {
             <p>
               <External href="https://policies.google.com/technologies/partner-sites">Google Analytics 4</External> tells
               us which pages are visited, roughly where visitors are, how long visits last and which devices people
-              use. It sets cookies to tell visitors and visits apart. You can block it with
+              use. We also send it what people do here, such as opening a show, changing a filter, saving or sharing,
+              the words typed into search, and when a page has nothing to show. That tells us where the site is hard
+              to use. We never send it what you write in our forms. It sets cookies to tell visitors and visits apart. You can block it with
               the <External href="https://tools.google.com/dlpage/gaoptout">Google Analytics opt-out add-on</External>.
             </p>
             <p>
@@ -72,6 +81,22 @@ export default function Privacy() {
               page views, and <External href="https://vercel.com/docs/speed-insights/privacy-policy">Vercel Speed Insights</External> measures
               how fast pages load. Vercel says neither uses cookies.
             </p>
+          </Section>
+
+          <Section title="Screen recordings, only if you say yes">
+            <p>
+              We may ask to record how you use the site: which pages you see, and where you tap, move and scroll. If
+              you say yes, <External href="https://clarity.microsoft.com">Microsoft Clarity</External> makes the
+              recording, sets a cookie to join up your visits, and keeps most recordings for 30 days and some for up
+              to nine months. What you type is hidden. We use recordings to find out where the site is hard to use.
+              Microsoft handles this data under
+              its <External href="https://www.microsoft.com/privacy/privacystatement">privacy statement</External>.
+            </p>
+            <p>
+              Until you say yes, nothing goes to Clarity. We don't ask browsers that send the Global Privacy Control
+              signal.
+            </p>
+            <RecordingChoice />
           </Section>
 
           <Section title="Services that load the site">
@@ -92,12 +117,13 @@ export default function Privacy() {
           <Section title="What stays in your browser">
             <p>We keep these in your browser's local storage:</p>
             <ul className="space-y-1 list-disc list-inside">
-              <li>Whether you've seen the welcome screen</li>
               <li>The shows you've saved</li>
               <li>The last 20 shows you opened, used only to suggest others on your Picks page</li>
               <li>Whether you chose the light or dark theme</li>
               <li>Which shows you've opened or voted on, so we don't count you twice</li>
-              <li>Which actions we've already counted today, or that you asked not to be counted</li>
+              <li>The first and last day we counted you, and which actions we counted on the last one</li>
+              <li>Whether you said yes or no to recording</li>
+              <li>That you asked not to be counted, if you did</li>
             </ul>
             <p>Clearing your browser's data for this site removes them.</p>
           </Section>
