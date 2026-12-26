@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { AreaMap } from "@/components/AreaMap";
 import { DayStrip } from "@/components/DayStrip";
 import { FiltersButton } from "@/components/FilterStrip";
+import { Highlight } from "@/components/Highlight";
 import { LoadError } from "@/components/LoadError";
 import { NoMatches } from "@/components/NoMatches";
 import { ShowRow } from "@/components/ShowRow";
@@ -75,7 +76,11 @@ export default function MapPage({ openVenueId }: MapPageProps) {
   const picked = [...groups, ...quiet].find((g) => g.venue.id === venueId);
   const counts = areaCounts(everywhere);
   const night = nightName(date, tonight);
-  const title = picked ? picked.venue.name : areas.length ? areas.join(", ") : `${night} on the map`;
+  const isHome = !picked && !areas.length;
+  // What the site is for. It stays above the map on phones, so the map doesn't jump when a neighborhood is picked.
+  const Pitch = isHome ? "h1" : "p";
+  const List = isHome ? "h2" : "h1";
+  const title = picked ? picked.venue.name : areas.length ? areas.join(", ") : night;
   const lead = isLoading
     ? `Loading ${longDay(date)}.`
     : loadFailed
@@ -84,11 +89,17 @@ export default function MapPage({ openVenueId }: MapPageProps) {
         ? picked.venue.address.replace(/, USA$/, "")
         : areas.length
           ? `${countShows(here.length)} at ${groups.length} ${groups.length === 1 ? "venue" : "venues"} on ${longDay(date)}.`
-          : `${countShows(here.length)} on ${longDay(date)}. Tap a neighborhood to see its venues.`;
+          : `${countShows(here.length)} on ${longDay(date)}.`;
 
   return (
-    <div className="md:grid md:grid-cols-[400px_minmax(0,1fr)] md:items-start xl:grid-cols-[460px_minmax(0,1fr)]">
-      <div className="flex flex-col max-md:border-b-4 md:order-last md:sticky md:top-[--top] md:h-[calc(100dvh-var(--top)-var(--banner,0px))] md:border-l">
+    <div className="md:grid md:grid-cols-[400px_minmax(0,1fr)] md:grid-rows-[auto_1fr] md:items-start xl:grid-cols-[460px_minmax(0,1fr)]">
+      <div className={cn("px-4 pb-3 pt-3.5 md:col-start-1 md:row-start-1 md:px-7 md:pb-0 md:pt-6", !isHome && "md:hidden")}>
+        <Pitch className="text-balance text-[27px] font-extrabold leading-none tracking-[-.01em] stretch-tight md:text-[46px] md:leading-[.95]">
+          Live music {/^To/.test(night) ? night.toLowerCase() : `on ${night}`} at the small spots in your neighborhood
+        </Pitch>
+        <p className="pt-1.5 md:pt-3 md:text-lg">Tap your part of New York to see who's playing.</p>
+      </div>
+      <div className="flex flex-col max-md:border-b-4 md:col-start-2 md:row-span-2 md:row-start-1 md:sticky md:top-[--top] md:h-[calc(100dvh-var(--top)-var(--banner,0px))] md:border-l">
         <nav
           aria-label="Time of day"
           className="no-scrollbar flex flex-none overflow-x-auto bg-bar px-3 py-2 md:gap-1 md:px-4 text-bar-foreground [&_:focus-visible]:outline-accent"
@@ -121,7 +132,7 @@ export default function MapPage({ openVenueId }: MapPageProps) {
         </div>
       </div>
 
-      <section aria-label="Shows" className="px-4 pb-6 md:px-7 md:pb-[30px]">
+      <section aria-label="Shows" className="px-4 pb-6 md:col-start-1 md:px-7 md:pb-[30px]">
         <DayStrip className="max-md:-mx-4 max-md:border-x-0 max-md:border-t-0 md:mt-5" />
         {(picked || areas.length > 0) && (
           <button
@@ -132,12 +143,18 @@ export default function MapPage({ openVenueId }: MapPageProps) {
             {picked && areas.length ? `Back to ${areas.join(", ")}` : "Show all neighborhoods"}
           </button>
         )}
-        <h1 className={cn(H1, "pt-4 text-4xl leading-[.95] md:pt-5 md:text-[46px] md:leading-[.95]")}>
+        <List className={cn(H1, "pt-4 text-4xl leading-[.95] md:pt-5 md:leading-[.95]", isHome ? "md:text-4xl" : "md:text-[46px]")}>
           {title}
-          {/* Says what the page is to anyone who can't see the map. */}
-          {!picked && !areas.length && <span className="sr-only">: live music in New York City</span>}
-        </h1>
-        <p className="pb-4 pt-3 text-[17px] md:text-lg">{lead}</p>
+        </List>
+        <p className="pb-4 pt-3 text-[17px] md:text-lg">
+          {lead}
+          {isHome && !isLoading && !loadFailed && (
+            <>
+              {" "}
+              <Highlight>Highlighted</Highlight> shows are free. Listings aren't always right, so check with the venue before you head out.
+            </>
+          )}
+        </p>
 
         {!picked && !areas.length && counts.length > 0 && (
           <div role="group" aria-label="Neighborhoods" className="no-scrollbar -mx-4 flex gap-1.5 overflow-x-auto px-4 pb-4 md:-mx-7 md:px-7">

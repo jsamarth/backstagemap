@@ -403,7 +403,7 @@ export function buildHomePage(upcoming: SeoEvent[], tonight: string): PageMeta {
   const tonights = sortShows(upcoming.filter((e) => e.date === tonight && !e.hidden_reason));
   const lead =
     tonights.length > 0
-      ? `${SITE_NAME} is a free map of live music in New York City. It lists ${plural(tonights.length, "show")} tonight, ${longDate(tonight)}: ${examples(tonights)}${tonights.length > 3 ? " and more" : ""}.`
+      ? `${SITE_NAME} is a free map of live music in New York City, made for finding what's on at the small spots in your neighborhood. It lists ${plural(tonights.length, "show")} tonight, ${longDate(tonight)}: ${examples(tonights)}${tonights.length > 3 ? " and more" : ""}.`
       : `${SITE_NAME} is a free map of live music in New York City: live bands, DJ nights, open mics and jam sessions.`;
   return {
     title: HOME_TITLE,
