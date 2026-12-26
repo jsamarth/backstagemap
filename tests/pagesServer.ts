@@ -4,6 +4,7 @@
 import { createServer } from "node:http";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
+import country from "../api/country";
 import seo from "../api/seo";
 import sitemap from "../api/sitemap";
 import { nycOffset } from "../api/_lib/seo";
@@ -24,7 +25,7 @@ globalThis.Date = class extends RealDate {
 } as DateConstructor;
 
 const PORT = Number(process.env.PORT ?? 8091);
-const FUNCTIONS: Record<string, typeof seo> = { "/api/seo": seo, "/api/sitemap": sitemap };
+const FUNCTIONS: Record<string, typeof seo> = { "/api/country": country, "/api/seo": seo, "/api/sitemap": sitemap };
 const MIME: Record<string, string> = {
   ".html": "text/html",
   ".js": "text/javascript",

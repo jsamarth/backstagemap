@@ -1,9 +1,33 @@
 import { isCounted } from "@/lib/humanVisits";
 
-/** What a visitor allowed. Both stay off until they answer. */
+/** What a visitor answered. Visitors in the US are only asked about recordings, so theirs has no analytics. */
 export interface Choices {
-  analytics: boolean;
+  analytics?: boolean;
   recordings: boolean;
+}
+
+/** Google Analytics is always on, on until turned off, or off until accepted. Recordings always need a yes. */
+export type AnalyticsRule = "always" | "opt-out" | "opt-in";
+
+const US = "US PR GU VI AS MP UM".split(" ");
+// The European Economic Area, the UK and Switzerland, with the territories that follow their rules.
+const ASK_FIRST = (
+  "AT BE BG HR CY CZ DK EE FI FR DE GR HU IE IT LV LT LU MT NL PL PT RO SK SI ES SE IS LI NO " +
+  "GB CH AX GF GP MQ RE YT MF SJ GI GG JE IM"
+).split(" ");
+
+/** A country we can't tell gets the strictest rule. */
+export function ruleFor(country: string): AnalyticsRule {
+  if (US.includes(country)) return "always";
+  const known = /^[A-Z]{2}$/.test(country) && country !== "XX";
+  return known && !ASK_FIRST.includes(country) ? "opt-out" : "opt-in";
+}
+
+let rule: Promise<AnalyticsRule> | undefined;
+export function analyticsRule() {
+  return (rule ??= fetch("/api/country")
+    .then((res) => (res.ok ? res.text() : ""))
+    .then(ruleFor, () => "opt-in" as const));
 }
 
 const CHOICES_KEY = "backstagemap_choices";
@@ -32,7 +56,9 @@ export function canAsk() {
 export function savedChoices(): Choices | null {
   try {
     const saved = JSON.parse(localStorage.getItem(CHOICES_KEY) ?? "null");
-    return saved ? { analytics: saved.analytics === true, recordings: saved.recordings === true } : null;
+    if (!saved) return null;
+    const recordings = saved.recordings === true;
+    return typeof saved.analytics === "boolean" ? { analytics: saved.analytics, recordings } : { recordings };
   } catch {
     return null;
   }
@@ -74,28 +100,28 @@ function startClarity() {
   load(`https://www.clarity.ms/tag/${CLARITY_ID}`);
 }
 
-/** Loads only what this visitor accepted. Until then Google Analytics and Clarity get nothing. */
-export function startAccepted() {
+/** Loads what this visitor accepted, and Google Analytics where it doesn't need a yes. A no always stands. */
+export function startAllowed(rule: AnalyticsRule) {
+  if (!canAsk()) return;
   const choices = savedChoices();
-  if (!choices || !canAsk()) return;
-  if (choices.analytics) startGoogle();
-  if (choices.recordings) startClarity();
+  if (choices?.analytics ?? rule !== "opt-in") startGoogle();
+  if (choices?.recordings) startClarity();
 }
 
-function clearGoogleCookies() {
+export function clearGoogleCookies() {
   const site = window.location.hostname.replace(/^www\./, "");
   for (const name of ["_ga", `_ga_${GOOGLE_ID.slice(2)}`]) {
     for (const domain of ["", `; domain=.${site}`]) document.cookie = `${name}=; max-age=0; path=/${domain}`;
   }
 }
 
-export function saveChoices(choices: Choices) {
+export function saveChoices(choices: Choices, rule: AnalyticsRule) {
   localStorage.setItem(CHOICES_KEY, JSON.stringify(choices));
   // Clears Clarity's cookies. It has to come before the page is loaded again.
   if (!choices.recordings) w.clarity?.("consent", false);
   // Also for browsers that got the cookies before this site asked.
-  if (!choices.analytics) clearGoogleCookies();
+  if (choices.analytics === false) clearGoogleCookies();
   // Neither script can be unloaded, so turning one off starts the page afresh without it.
-  if ((w.gtag && !choices.analytics) || (w.clarity && !choices.recordings)) window.location.reload();
-  else startAccepted();
+  if ((w.gtag && choices.analytics === false) || (w.clarity && !choices.recordings)) window.location.reload();
+  else startAllowed(rule);
 }

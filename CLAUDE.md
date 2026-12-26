@@ -33,7 +33,7 @@ Each page in `src/pages/` is a route (see `src/App.tsx`), inside `Layout` (heade
 
 `src/lib/humanVisits.ts` lists every action the site counts. `countHumanAction` sends it to Google Analytics and, for some, adds to our own `daily_usage` totals; `countSight` reports places people get stuck, such as a page with no shows. Add new buttons to that list, and keep `src/pages/Privacy.tsx` accurate when what is sent changes.
 
-Google Analytics and screen recordings (Microsoft Clarity) load only after a visitor accepts them, in `src/lib/consent.ts`. `src/lib/consentPanel.ts` asks on arrival, on the plain pages too. Never load either another way. Text people type must stay out of page addresses, because recordings and analytics include them.
+Google Analytics and screen recordings (Microsoft Clarity) load only through `src/lib/consent.ts`, which follows the visitor's country (`api/country.ts`). In the US, Analytics is always on. In Europe, the UK or an unknown country it waits for a yes. Elsewhere it is on until turned off. Recordings always wait for a yes, and Global Privacy Control turns both off. `src/lib/consentPanel.ts` asks on arrival, on the plain pages too, and must never suggest a choice that a visitor doesn't have. Never load either another way. Text people type must stay out of page addresses, because recordings and analytics include them.
 
 ### Neighborhoods
 

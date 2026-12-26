@@ -150,6 +150,18 @@ test("the plain pages ask about cookies too", async ({ page }) => {
   await expect(panel, "answered once for the whole site").toHaveCount(0);
 });
 
+test.describe("from the US", () => {
+  test.use({ extraHTTPHeaders: { "x-vercel-ip-country": "US" } });
+
+  test("the plain pages start Google Analytics without an answer", async ({ page }) => {
+    await page.addInitScript(() => Object.defineProperty(navigator, "webdriver", { get: () => false }));
+    const google = page.waitForRequest("https://www.googletagmanager.com/**");
+    await page.goto("/live-music/tonight");
+    await google;
+    await expect(page.getByRole("button", { name: "Allow recording" })).toBeVisible();
+  });
+});
+
 test("follows a visit from an ad across pages, whatever the cookie answer", async ({ page }) => {
   const steps: string[] = [];
   await page.addInitScript(() => Object.defineProperty(navigator, "webdriver", { get: () => false }));

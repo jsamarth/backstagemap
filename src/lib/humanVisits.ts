@@ -51,7 +51,7 @@ const RETURN_DAYS = 7;
 // Previews and local copies can share the live database, so only the real site counts.
 const COUNTED_HOSTS = (import.meta.env.VITE_COUNTED_HOSTS ?? "www.backstagemap.com,backstagemap.com").split(",");
 
-/** gtag is there only once the visitor accepts Google Analytics: see consent.ts. */
+/** gtag is there only while Google Analytics is on for this visitor: see consent.ts. */
 type GoogleWindow = Window & { gtag?: (...args: unknown[]) => void };
 
 export function setCounted(counted: boolean) {

@@ -462,7 +462,69 @@ test("choosing one leaves the other off", async ({ page }) => {
   await expect(panel(page)).toHaveCount(0);
 });
 
+/** Pretends the visitor's address is in this country. Without it the country is unknown. */
+const from = (page: Page, country: string) => page.route("**/api/country", (route) => route.fulfill({ body: country }));
+
+test("in the US, Google Analytics is on and only recordings are asked about", async ({ page }) => {
+  const tags = watchTags(page);
+  await watchCounter(page);
+  await from(page, "US");
+  await page.goto("/");
+  await expect.poll(() => tags, "before any answer").toEqual(["www.googletagmanager.com"]);
+  await expect(panel(page)).toContainText("We use Google Analytics cookies on all visits from the US.");
+  await expect(panel(page).getByRole("button")).toHaveText(["Allow recording", "Don't record"]);
+
+  await panel(page).getByRole("button", { name: "Don't record" }).click();
+  await page.goto("/privacy");
+  await expect.poll(() => tags, "still on, without recordings").toEqual(Array(2).fill("www.googletagmanager.com"));
+  await page.getByRole("button", { name: "Change your choices" }).click();
+  await panel(page).getByRole("button", { name: "Allow recording" }).click();
+  await expect.poll(() => tags.at(-1)).toBe("www.clarity.ms");
+
+  // The one way out it offers has to work, cookies included.
+  await page.context().addCookies([{ name: "_ga", value: "x", url: page.url() }]);
+  tags.length = 0;
+  await page.getByRole("link", { name: "opening this link" }).click();
+  await expect(page.getByText("Visits from this browser aren't counted", { exact: true })).toBeVisible();
+  await page.goto("/");
+  await expect(list(page).getByText("Sample Quartet")).toBeVisible();
+  expect(tags).toEqual([]);
+  expect((await page.context().cookies()).map((c) => c.name)).not.toContain("_ga");
+});
+
+test("outside the US and Europe, Google Analytics is on until turned off", async ({ page }) => {
+  const tags = watchTags(page);
+  await watchCounter(page);
+  await from(page, "IN");
+  await page.goto("/");
+  await expect.poll(() => tags, "before any answer").toEqual(["www.googletagmanager.com"]);
+  await panel(page).getByRole("button", { name: "Choose" }).click();
+  await expect(panel(page).getByLabel("Analytics cookies")).toBeChecked();
+  await expect(panel(page).getByLabel("Recordings")).not.toBeChecked();
+  await panel(page).getByLabel("Analytics cookies").uncheck();
+  tags.length = 0;
+  await panel(page).getByRole("button", { name: "Save" }).click();
+  await expect(panel(page)).toHaveCount(0);
+  await expect(list(page).getByText("Sample Quartet")).toBeVisible();
+  await page.goto("/privacy");
+  await expect(page.getByRole("button", { name: "Change your choices" })).toBeVisible();
+  await page.waitForTimeout(300);
+  expect(tags, "a no stands").toEqual([]);
+});
+
+test("someone who answered in the US is asked about analytics in Europe", async ({ page }) => {
+  const tags = watchTags(page);
+  await watchCounter(page);
+  await page.addInitScript(() => localStorage.setItem("backstagemap_choices", JSON.stringify({ recordings: false })));
+  await from(page, "FR");
+  await page.goto("/");
+  await expect(panel(page).getByRole("button", { name: "Reject all" })).toBeVisible();
+  expect(tags).toEqual([]);
+});
+
 test("never asks a browser that signals no, or opted out", async ({ page }) => {
+  const tags = watchTags(page);
+  await from(page, "US");
   await watchCounter(page);
   await page.goto("/?count=off");
   await expect(list(page).getByText("Sample Quartet")).toBeVisible();
@@ -474,6 +536,7 @@ test("never asks a browser that signals no, or opted out", async ({ page }) => {
   await page.goto("/");
   await expect(list(page).getByText("Sample Quartet")).toBeVisible();
   await expect(panel(page)).toHaveCount(0);
+  expect(tags).toEqual([]);
 });
 
 test("search keeps its words through going back, but out of the address", async ({ page }) => {

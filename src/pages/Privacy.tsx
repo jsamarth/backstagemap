@@ -67,17 +67,30 @@ export default function Privacy() {
               open for 30 seconds and for two minutes, and when you open a show, a venue or a source link. Your browser
               keeps track of this until you close the tab. The totals don't say who you are.
             </p>
+            {/* These links load the page afresh, because Google Analytics can't be stopped once it runs. */}
             <p>
               To leave your browser out of these daily totals, Google Analytics and recordings,{" "}
-              <Link to="/?count=off" className="underline">open this link</Link>.
+              <a href="/?count=off" className="underline">open this link</a>.
             </p>
           </Section>
 
-          <Section title="Cookies and recordings, only if you say yes">
+          <Section title="Cookies and recordings">
             <p>
-              We ask when you arrive. Nothing goes to Google Analytics or Microsoft Clarity unless you accept, and no
-              answer counts as no. We don't ask browsers that send the Global Privacy Control signal, and leave both
-              off.
+              We use Google Analytics and, only if you say yes, Microsoft Clarity recordings. How Google Analytics
+              works depends on the country your internet connection appears to be in:
+            </p>
+            <ul className="space-y-1 list-disc list-inside">
+              <li>In the United States it is on for every visit, and our cookie panel has no switch for it.</li>
+              <li>
+                In the European Economic Area, the UK and Switzerland, or if we can't tell the country, it stays off
+                unless you accept it.
+              </li>
+              <li>Everywhere else it is on until you turn it off in the panel.</li>
+            </ul>
+            <p>
+              If you turned it off earlier, it stays off until you change your choices. Browsers that send the Global
+              Privacy Control signal get neither. Anyone, in any country, can keep both off
+              by <a href="/?count=off" className="underline">opening this link</a>.
             </p>
             <p>
               <External href="https://policies.google.com/technologies/partner-sites">Google Analytics 4</External> tells
