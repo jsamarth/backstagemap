@@ -41,6 +41,9 @@ createServer(async (req, res) => {
     const params = match(source, url.pathname);
     if (params) return res.writeHead(307, { Location: fill(destination, params) }).end();
   }
+  for (const { source, headers } of config.headers) {
+    if (match(source, url.pathname)) headers.forEach(({ key, value }) => res.setHeader(key, value));
+  }
   if (!isFile()) {
     for (const { source, destination } of config.rewrites) {
       const params = match(source, url.pathname);

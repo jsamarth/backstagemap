@@ -15,8 +15,8 @@ export default {
     },
     extend: {
       fontFamily: {
-        display: ['"Space Grotesk"', 'system-ui', 'sans-serif'],
-        body: ['Inter', 'system-ui', 'sans-serif'],
+        display: ['Archivo', 'Arial', 'sans-serif'],
+        body: ['Archivo', 'Arial', 'sans-serif'],
       },
       colors: {
         border: "hsl(var(--border))",
@@ -52,21 +52,21 @@ export default {
           DEFAULT: "hsl(var(--card))",
           foreground: "hsl(var(--card-foreground))",
         },
-        pin: {
-          "live-band": "hsl(var(--pin-live-band))",
-          dj: "hsl(var(--pin-dj))",
-          "open-mic": "hsl(var(--pin-open-mic))",
-          "jam-session": "hsl(var(--pin-jam-session))",
+        soft: "hsl(var(--soft))",
+        bar: {
+          DEFAULT: "hsl(var(--bar))",
+          foreground: "hsl(var(--bar-foreground))",
         },
+        // Only for the shadcn sidebar primitive.
         sidebar: {
-          DEFAULT: "hsl(var(--sidebar-background))",
-          foreground: "hsl(var(--sidebar-foreground))",
-          primary: "hsl(var(--sidebar-primary))",
-          "primary-foreground": "hsl(var(--sidebar-primary-foreground))",
-          accent: "hsl(var(--sidebar-accent))",
-          "accent-foreground": "hsl(var(--sidebar-accent-foreground))",
-          border: "hsl(var(--sidebar-border))",
-          ring: "hsl(var(--sidebar-ring))",
+          DEFAULT: "hsl(var(--background))",
+          foreground: "hsl(var(--foreground))",
+          primary: "hsl(var(--primary))",
+          "primary-foreground": "hsl(var(--primary-foreground))",
+          accent: "hsl(var(--accent))",
+          "accent-foreground": "hsl(var(--accent-foreground))",
+          border: "hsl(var(--border))",
+          ring: "hsl(var(--ring))",
         },
       },
       borderRadius: {
@@ -83,26 +83,6 @@ export default {
           from: { height: "var(--radix-accordion-content-height)" },
           to: { height: "0" },
         },
-        "slide-in-right": {
-          from: { transform: "translateX(100%)" },
-          to: { transform: "translateX(0)" },
-        },
-        "slide-out-right": {
-          from: { transform: "translateX(0)" },
-          to: { transform: "translateX(100%)" },
-        },
-        "slide-in-bottom": {
-          from: { transform: "translateY(100%)" },
-          to: { transform: "translateY(0)" },
-        },
-        "fade-in": {
-          from: { opacity: "0" },
-          to: { opacity: "1" },
-        },
-        "pulse-pin": {
-          "0%, 100%": { transform: "scale(1)", opacity: "1" },
-          "50%": { transform: "scale(1.3)", opacity: "0.7" },
-        },
         "pulse-ring": {
           "0%": { transform: "scale(0.8)", opacity: "1" },
           "100%": { transform: "scale(2.2)", opacity: "0" },
@@ -111,11 +91,6 @@ export default {
       animation: {
         "accordion-down": "accordion-down 0.2s ease-out",
         "accordion-up": "accordion-up 0.2s ease-out",
-        "slide-in-right": "slide-in-right 0.25s cubic-bezier(0.16, 1, 0.3, 1)",
-        "slide-out-right": "slide-out-right 0.2s ease-in",
-        "slide-in-bottom": "slide-in-bottom 0.25s cubic-bezier(0.16, 1, 0.3, 1)",
-        "fade-in": "fade-in 0.2s ease-out",
-        "pulse-pin": "pulse-pin 2s ease-in-out infinite",
         "pulse-ring": "pulse-ring 1.5s ease-out infinite",
       },
     },

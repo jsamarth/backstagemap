@@ -1,0 +1,37 @@
+import { createContext, useContext } from "react";
+import type { useBookmarks } from "@/hooks/useBookmarks";
+import type { useOpened } from "@/hooks/useOpened";
+import type { Filters, TimeOfDay } from "@/lib/shows";
+import type { EventWithVenue } from "@/types";
+
+export type Sheet =
+  | { name: "filters" }
+  | { name: "date" }
+  | { name: "share"; show: EventWithVenue }
+  /** Asks to correct or remove a listing. `about` is the show or venue, or "" when not known yet. */
+  | { name: "listing"; about: string };
+
+/** What every page shares, so a night or a filter picked on the map still holds on the list. */
+export interface Site extends ReturnType<typeof useBookmarks>, ReturnType<typeof useOpened> {
+  /** The current night out. It lasts until 4 AM. */
+  tonight: string;
+  /** The night being looked at. */
+  date: string;
+  setDate: (date: string) => void;
+  filters: Filters;
+  setFilters: (filters: Filters) => void;
+  /** Part of the night the map shows, or null for all of it. */
+  time: TimeOfDay | null;
+  setTime: (time: TimeOfDay | null) => void;
+  sheet: Sheet | null;
+  openSheet: (sheet: Sheet) => void;
+  closeSheet: () => void;
+}
+
+export const SiteContext = createContext<Site | null>(null);
+
+export function useSite(): Site {
+  const site = useContext(SiteContext);
+  if (!site) throw new Error("useSite needs a SiteProvider above it");
+  return site;
+}

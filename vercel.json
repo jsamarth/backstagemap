@@ -22,6 +22,33 @@
           "value": "noindex"
         }
       ]
+    },
+    {
+      "source": "/:page(tonight|week|search|saved|picks|worth-going-out|feedback)",
+      "headers": [
+        {
+          "key": "X-Robots-Tag",
+          "value": "noindex"
+        }
+      ]
+    },
+    {
+      "source": "/tonight/:guide",
+      "headers": [
+        {
+          "key": "X-Robots-Tag",
+          "value": "noindex"
+        }
+      ]
+    },
+    {
+      "source": "/open-mics-and-jams/nyc",
+      "headers": [
+        {
+          "key": "X-Robots-Tag",
+          "value": "noindex"
+        }
+      ]
     }
   ],
   "rewrites": [
@@ -30,7 +57,15 @@
       "destination": "/api/seo?type=home"
     },
     {
-      "source": "/privacy",
+      "source": "/:page(tonight|week|search|saved|picks|worth-going-out|feedback|privacy)",
+      "destination": "/app.html"
+    },
+    {
+      "source": "/tonight/:guide",
+      "destination": "/app.html"
+    },
+    {
+      "source": "/open-mics-and-jams/nyc",
       "destination": "/app.html"
     },
     {

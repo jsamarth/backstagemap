@@ -147,12 +147,14 @@ export type Database = {
           description: string | null
           event_name: string
           event_type: Database["public"]["Enums"]["event_type"]
+          genres: string[] | null
           hidden_reason: string | null
           id: string
+          later_times: string[] | null
           parsed_at: string | null
           performers_checked_at: string | null
           price_amount: number | null
-          price_type: Database["public"]["Enums"]["price_type"]
+          price_type: Database["public"]["Enums"]["price_type"] | null
           recurring: boolean
           source_url: string | null
           time_end: string | null
@@ -166,12 +168,14 @@ export type Database = {
           description?: string | null
           event_name: string
           event_type: Database["public"]["Enums"]["event_type"]
+          genres?: string[] | null
           hidden_reason?: string | null
           id?: string
+          later_times?: string[] | null
           parsed_at?: string | null
           performers_checked_at?: string | null
           price_amount?: number | null
-          price_type?: Database["public"]["Enums"]["price_type"]
+          price_type?: Database["public"]["Enums"]["price_type"] | null
           recurring?: boolean
           source_url?: string | null
           time_end?: string | null
@@ -185,12 +189,14 @@ export type Database = {
           description?: string | null
           event_name?: string
           event_type?: Database["public"]["Enums"]["event_type"]
+          genres?: string[] | null
           hidden_reason?: string | null
           id?: string
+          later_times?: string[] | null
           parsed_at?: string | null
           performers_checked_at?: string | null
           price_amount?: number | null
-          price_type?: Database["public"]["Enums"]["price_type"]
+          price_type?: Database["public"]["Enums"]["price_type"] | null
           recurring?: boolean
           source_url?: string | null
           time_end?: string | null

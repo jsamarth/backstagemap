@@ -29,7 +29,7 @@ export interface SeoEvent {
   time_start: string | null; // HH:MM[:SS]
   time_end: string | null;
   event_type: string;
-  price_type: string;
+  price_type: string | null; // null when the venue's page states no price
   price_amount: number | null;
   source_url: string | null;
   hidden_reason?: string | null;
@@ -107,7 +107,8 @@ export function formatTime(t: string | null): string | null {
 function priceText(e: Pick<SeoEvent, "price_type" | "price_amount">): string {
   if (e.price_type === "free") return "Free";
   if (e.price_amount != null) return `$${e.price_amount}`;
-  return e.price_type === "cover" ? "Cover charge" : "Ticketed";
+  if (e.price_type === "cover") return "Cover charge";
+  return e.price_type === "ticketed" ? "Ticketed" : "";
 }
 
 /** New York's UTC offset on a given date, such as "-05:00" in winter or "-04:00" in summer. */
@@ -170,6 +171,13 @@ function eventLd(e: SeoEvent) {
   return ld;
 }
 
+/** Used by the raw HTML and by the app, so a search engine sees one title before and after JavaScript runs. */
+export function eventTitle(e: Pick<SeoEvent, "event_name" | "date"> & { venues: { name: string } | null }): string {
+  return truncate(`${e.event_name}${e.venues ? ` at ${e.venues.name}` : ""} · ${formatDate(e.date)} | ${SITE_NAME}`, 70);
+}
+
+export const HOME_TITLE = `${SITE_NAME}: live music in NYC, on a map`;
+
 export function buildEventMeta(e: SeoEvent): PageMeta {
   const v = e.venues;
   const when = formatDate(e.date);
@@ -178,16 +186,15 @@ export function buildEventMeta(e: SeoEvent): PageMeta {
   const where = v ? ` at ${v.name}` : "";
   const hood = v?.neighborhood ? `, ${neighborhoodLabel(v.neighborhood)}` : "";
 
-  const title = truncate(`${e.event_name}${where} · ${when} | ${SITE_NAME}`, 70);
   const description = truncate(
-    `${type}${where}${hood} on ${when}${time ? ` at ${time}` : ""}. ${priceText(e)}. Find more hidden live music in NYC on ${SITE_NAME}.`,
+    `${type}${where}${hood} on ${when}${time ? ` at ${time}` : ""}.${priceText(e) ? ` ${priceText(e)}.` : ""} Find more hidden live music in NYC on ${SITE_NAME}.`,
     160,
   );
 
   const details = [
     `<li>${escapeHtml(type)}</li>`,
     `<li>${escapeHtml(when)}${time ? ` · ${escapeHtml(time)}` : ""}</li>`,
-    `<li>${escapeHtml(priceText(e))}</li>`,
+    priceText(e) ? `<li>${escapeHtml(priceText(e))}</li>` : "",
     v ? `<li><a href="${venueUrl(v)}">${escapeHtml(v.name)}</a>, ${escapeHtml(v.address)}</li>` : "",
     e.artist_name ? `<li>Featuring ${escapeHtml(e.artist_name)}</li>` : "",
   ].join("");
@@ -196,7 +203,7 @@ export function buildEventMeta(e: SeoEvent): PageMeta {
     `<main><h1>${escapeHtml(e.event_name)}</h1><ul>${details}</ul>` +
     `<p><a href="${SITE_URL}/">More hidden live music in NYC</a></p></main>`;
 
-  return { title, description, canonical: eventUrl(e), jsonLd: eventLd(e), body };
+  return { title: eventTitle(e), description, canonical: eventUrl(e), jsonLd: eventLd(e), body };
 }
 
 export function buildVenueLd(v: SeoVenue, upcoming: SeoEvent[]): object {

@@ -1,10 +1,13 @@
 import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
+import { PageHead } from "@/components/PageHead";
+import { usePageTitle } from "@/hooks/usePageTitle";
+import { H2 } from "@/lib/ui";
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <section className="text-muted-foreground space-y-2">
-      <h2 className="font-display font-semibold text-base text-foreground mb-3">{title}</h2>
+    <section className="space-y-2">
+      <h2 className={`${H2} pb-2`}>{title}</h2>
       {children}
     </section>
   );
@@ -16,7 +19,7 @@ function External({ href, children }: { href: string; children: ReactNode }) {
       href={href}
       target="_blank"
       rel="noopener noreferrer"
-      className="underline hover:text-foreground transition-colors"
+      className="underline"
     >
       {children}
     </a>
@@ -24,20 +27,13 @@ function External({ href, children }: { href: string; children: ReactNode }) {
 }
 
 export default function Privacy() {
+  usePageTitle("Privacy");
   return (
-    <div className="min-h-screen bg-background text-foreground">
-      <div className="max-w-2xl mx-auto px-6 py-12">
-        <div className="mb-8">
-          <Link to="/" className="text-sm text-muted-foreground hover:text-foreground transition-colors">
-            ← Back to map
-          </Link>
-        </div>
-
-        <h1 className="font-display text-3xl font-bold mb-2">Privacy Policy</h1>
-        <p className="text-sm text-muted-foreground mb-8">Last updated: December 25, 2026</p>
-
-        <div className="space-y-8 text-sm leading-relaxed">
-          <p className="text-muted-foreground">
+    <>
+      <PageHead title="Privacy" lead="Last updated: December 25, 2026" />
+      <div className="px-4 pb-9 md:px-7 md:pb-12">
+        <div className="max-w-[700px] space-y-8 text-lg leading-[1.55]">
+          <p>
             BackstageMap is a free map of live music in New York City. This page explains what the site
             collects when you use it, and why. You don't need an account, and we don't sell your data.
           </p>
@@ -60,7 +56,7 @@ export default function Privacy() {
               move the map, use a filter, open a show or venue, or follow a source link, we add one to that day's
               total for that action. We don't store your name, your IP address or anything that connects one day's
               visit to another. To leave your browser out of these daily totals,{" "}
-              <Link to="/?count=off" className="underline hover:text-foreground transition-colors">open this link</Link>.
+              <Link to="/?count=off" className="underline">open this link</Link>.
             </p>
           </Section>
 
@@ -98,6 +94,8 @@ export default function Privacy() {
             <ul className="space-y-1 list-disc list-inside">
               <li>Whether you've seen the welcome screen</li>
               <li>The shows you've saved</li>
+              <li>The last 20 shows you opened, used only to suggest others on your Picks page</li>
+              <li>Whether you chose the light or dark theme</li>
               <li>Which shows you've opened or voted on, so we don't count you twice</li>
               <li>Which actions we've already counted today, or that you asked not to be counted</li>
             </ul>
@@ -107,11 +105,11 @@ export default function Privacy() {
           <Section title="Corrections, removals and questions">
             <p>
               To see, correct or delete a message you sent us, to have a listing corrected or removed, or to ask
-              about this policy, <Link to="/?contact=listing" className="underline hover:text-foreground transition-colors">send us a request</Link>.
+              about this policy, <Link to="/?contact=listing" className="underline">send us a request</Link>.
             </p>
           </Section>
         </div>
       </div>
-    </div>
+    </>
   );
 }

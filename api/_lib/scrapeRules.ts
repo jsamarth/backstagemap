@@ -3,6 +3,17 @@
 // Files under api/_lib are not deployed as functions (leading underscore).
 
 import { z } from "zod";
+import {
+  eventTypeFrom,
+  genresIn,
+  isPlainKaraoke,
+  priceFromQuote,
+  quotable,
+  quoteOnPage,
+  setTimes,
+  type Genre,
+  type PriceType,
+} from "./listingFacts.js";
 
 export const NYC_TZ = "America/New_York";
 
@@ -134,6 +145,18 @@ function textOf(v: JsonValue | undefined): string {
   return "";
 }
 
+/** "price: 20" from schema.org offers, "price: 15 to price: 30" for a range, or "" when none is given. */
+function offerPrices(offers: JsonValue): string {
+  const prices = (Array.isArray(offers) ? offers : [offers])
+    .flatMap((o) => (o && typeof o === "object" && !Array.isArray(o) ? [o.price ?? o.lowPrice, o.highPrice] : []))
+    .map((p) => parseFloat(textOf(p).replace(/[$,]/g, "")))
+    .filter((n) => Number.isFinite(n) && n >= 0);
+  if (prices.length === 0) return "";
+  const low = Math.min(...prices);
+  const high = Math.max(...prices);
+  return low === high ? `price: ${low}` : `price: ${low} to price: ${high}`;
+}
+
 /** Pulls schema.org Event objects out of JSON-LD blocks, one compact line each. */
 export function extractJsonLdEvents(html: string): string[] {
   const lines: string[] = [];
@@ -148,7 +171,7 @@ export function extractJsonLdEvents(html: string): string[] {
         `start: ${textOf(node.startDate)}`,
         node.endDate ? `end: ${textOf(node.endDate)}` : "",
         node.performer ? `performer: ${textOf(node.performer)}` : "",
-        node.offers ? `price: ${textOf(node.offers)}` : "",
+        node.offers ? offerPrices(node.offers) : "",
         node.url ? `url: ${textOf(node.url)}` : "",
       ].filter(Boolean);
       if (lines.length < 200) lines.push(parts.join(" | "));
@@ -287,6 +310,12 @@ Event type rules:
 - Use "open_mic" only when performers sign up to play short sets. Comedy or stand-up open mics are not music events: exclude them.
 - Use "dj" only when a DJ is spinning or mixing.`;
 
+const quoteRules = `
+Price and genre rules:
+- price_text: copy the exact words from the page that state this show's price or entry, such as "Free", "No cover", "$20", "$15 adv / $20 door", "price: 25" or "Buy tickets". Prefer words with an amount. A statement that covers every show, such as "never a cover", counts. Use null when the page says nothing about the price. Never write a price the page doesn't show.
+- genre_text: copy the exact words from the page that say what kind of music this show is, such as "jazz trio" or "house and techno". Use null when the page doesn't say. Never use what you know about the artist.
+- If a show has several sets on one day, return one event for each start time, with the same name.`;
+
 const groundingRule = `
 CRITICAL: Only extract events that are explicitly listed in the text, with the name as written there. Never invent, guess or fill in example events. If the text lists no specific dated events, return an empty events array.`;
 
@@ -294,13 +323,13 @@ const musicOnlyRule = `
 CRITICAL: Only extract MUSIC events. Exclude comedy, stand-up, theater, musicals and Broadway shows, spoken word, poetry, trivia, karaoke without live music, film screenings, classes, family days, private events and parties with no named music. When unsure, exclude the event.`;
 
 export function homepageSystemPrompt(today: string): string {
-  return `Today is ${today} in New York City. Extract upcoming music events from this venue page AND identify links to its calendar, events or shows pages. Return empty arrays if none are found. Only include events on or after ${today}.${groundingRule}${yearRule}${musicOnlyRule}${classificationRules}`;
+  return `Today is ${today} in New York City. Extract upcoming music events from this venue page AND identify links to its calendar, events or shows pages. Return empty arrays if none are found. Only include events on or after ${today}.${groundingRule}${yearRule}${musicOnlyRule}${classificationRules}${quoteRules}`;
 }
 
 export function subUrlsSystemPrompt(today: string, venueName: string): string {
   const oneVenue = `
 CRITICAL: These pages are for the venue "${venueName}". Some calendars are shared by several venues and name the venue next to each show. On a shared calendar, only extract shows listed at "${venueName}" and leave out shows at any other venue. If the page names other venues and you can't tell which venue a show is at, leave it out.`;
-  return `Today is ${today} in New York City. Extract all upcoming music events at "${venueName}" from these venue calendar pages. Return an empty array if none are found. Only include events on or after ${today}.${oneVenue}${groundingRule}${yearRule}${musicOnlyRule}${classificationRules}`;
+  return `Today is ${today} in New York City. Extract all upcoming music events at "${venueName}" from these venue calendar pages. Return an empty array if none are found. Only include events on or after ${today}.${oneVenue}${groundingRule}${yearRule}${musicOnlyRule}${classificationRules}${quoteRules}`;
 }
 
 export const extractEventsTool = {
@@ -316,16 +345,18 @@ export const extractEventsTool = {
           type: "array",
           items: {
             type: "object",
-            required: ["event_name", "date", "event_type", "price_type", "is_music_event"],
+            required: ["event_name", "date", "event_type", "price_text", "genre_text", "is_music_event"],
             properties: {
               event_name: { type: "string" },
               artist_name: { type: ["string", "null"] },
               date: { type: "string", description: "YYYY-MM-DD" },
               time_start: { type: ["string", "null"], description: "HH:MM 24-hour format" },
               time_end: { type: ["string", "null"], description: "HH:MM 24-hour format" },
-              price_type: { type: "string", enum: ["free", "cover", "ticketed"] },
+              price_text: { type: ["string", "null"], description: "Exact words on the page that state the price, or null" },
+              price_type: { type: ["string", "null"], enum: ["free", "cover", "ticketed", null] },
               price_amount: { type: ["number", "null"] },
               description: { type: ["string", "null"] },
+              genre_text: { type: ["string", "null"], description: "Exact words on the page that name the kind of music, or null" },
               event_type: { type: "string", enum: ["live_band", "dj", "open_mic", "jam_session"] },
               is_music_event: {
                 type: "boolean",
@@ -370,20 +401,60 @@ const time = z
     return `${h.padStart(2, "0")}:${m}`;
   });
 
-export const ExtractedEventSchema = z.object({
+const ModelEventSchema = z.object({
   event_name: z.string().trim().min(1).max(200),
   artist_name: z.string().trim().max(200).nullish(),
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   time_start: time.nullish(),
   time_end: time.nullish(),
-  price_type: z.enum(["free", "cover", "ticketed"]),
-  price_amount: z.number().min(0).max(10000).nullish(),
+  price_text: z.string().nullish().catch(null),
+  price_type: z.string().nullish().catch(null),
+  price_amount: z.number().nullish().catch(null),
+  genre_text: z.string().nullish().catch(null),
   description: z.string().max(1000).nullish(),
   event_type: z.enum(["live_band", "dj", "open_mic", "jam_session"]),
   is_music_event: z.boolean(),
 });
 
-export type ExtractedEvent = z.infer<typeof ExtractedEventSchema>;
+type ModelEvent = z.infer<typeof ModelEventSchema>;
+
+/** A show ready to save: its price, genres and type are backed by words on the page. */
+export type ExtractedEvent = Omit<ModelEvent, "price_text" | "price_type" | "price_amount" | "genre_text"> & {
+  price_type: PriceType | null;
+  price_amount: number | null;
+  genres: Genre[];
+  /** Later sets of the same show that day, as HH:MM. */
+  later_times: string[];
+};
+
+/** Two listings are the same show when the date and the normalized name match. */
+export const showKey = (e: Pick<ExtractedEvent, "date" | "event_name">) => `${e.date}|${normalizeName(e.event_name)}`;
+
+/** Joins repeated listings of a show into one, keeping every set time and whatever either one knows. */
+export function mergeShows(events: ExtractedEvent[]): ExtractedEvent[] {
+  const shows = new Map<string, ExtractedEvent>();
+  for (const e of events) {
+    const first = shows.get(showKey(e));
+    if (!first) {
+      shows.set(showKey(e), e);
+      continue;
+    }
+    const [time_start, ...later_times] = setTimes(first.time_start, ...first.later_times, e.time_start, ...e.later_times);
+    const better = first.price_type === null || (first.price_amount === null && e.price_amount !== null) ? e : first;
+    shows.set(showKey(e), {
+      ...first,
+      artist_name: first.artist_name ?? e.artist_name,
+      time_start: time_start ?? null,
+      // With several sets, an end time belongs to only one of them.
+      time_end: later_times.length > 0 ? null : (first.time_end ?? e.time_end),
+      later_times,
+      price_type: better.price_type,
+      price_amount: better.price_amount,
+      genres: first.genres.length > 0 ? first.genres : e.genres,
+    });
+  }
+  return [...shows.values()];
+}
 
 export function normalizeName(s: string): string {
   return s
@@ -411,25 +482,29 @@ export function isGrounded(e: Pick<ExtractedEvent, "event_name" | "artist_name">
 }
 
 /**
- * Keeps valid music events dated from today to MAX_DAYS_AHEAD days out, one per date
- * and normalized name. When the source text is given, events not found in it are dropped.
+ * Keeps valid music events dated from today to MAX_DAYS_AHEAD days out, one per date and
+ * normalized name, with later sets kept as extra times. When the source text is given, events
+ * not found in it are dropped. Prices and genres need a quote from it, so without it both stay empty.
  */
 export function cleanEvents(raw: unknown[], today: string, sourceText?: string): ExtractedEvent[] {
   const last = addDays(today, MAX_DAYS_AHEAD);
   const normalizedSource = sourceText === undefined ? null : normalizeName(sourceText);
-  const seen = new Set<string>();
+  const page = quotable(sourceText ?? "");
   const out: ExtractedEvent[] = [];
   for (const item of raw) {
-    const parsed = ExtractedEventSchema.safeParse(item);
+    const parsed = ModelEventSchema.safeParse(item);
     if (!parsed.success) continue;
-    const e = parsed.data;
-    if (!e.is_music_event) continue;
+    const { price_text, price_type, price_amount, genre_text, ...e } = parsed.data;
+    if (!e.is_music_event || isPlainKaraoke(e.event_name)) continue;
     if (e.date < today || e.date > last) continue;
     if (normalizedSource !== null && !isGrounded(e, normalizedSource)) continue;
-    const key = `${e.date}|${normalizeName(e.event_name)}`;
-    if (seen.has(key)) continue;
-    seen.add(key);
-    out.push(e);
+    out.push({
+      ...e,
+      event_type: eventTypeFrom(e.event_type, e.event_name, e.description),
+      ...priceFromQuote(quoteOnPage(price_text, page), { type: price_type, amount: price_amount }),
+      genres: genresIn(e.event_name, e.artist_name, quoteOnPage(genre_text, page)),
+      later_times: [],
+    });
   }
-  return out;
+  return mergeShows(out);
 }
