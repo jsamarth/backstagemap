@@ -3,7 +3,7 @@ import { useBookmarks } from "@/hooks/useBookmarks";
 import { useOpened } from "@/hooks/useOpened";
 import { SiteContext, type Sheet, type Site } from "@/hooks/useSite";
 import { nycTonight } from "@/lib/dates";
-import { countHumanAction } from "@/lib/humanVisits";
+import { countHumanAction, type VisitorAction } from "@/lib/humanVisits";
 import { NO_FILTERS, type Filters, type TimeOfDay } from "@/lib/shows";
 
 export function SiteProvider({ children }: { children: ReactNode }) {
@@ -19,21 +19,28 @@ export function SiteProvider({ children }: { children: ReactNode }) {
 
   const site = useMemo<Site>(() => {
     const counted =
-      <T,>(set: (value: T) => void) =>
+      <T,>(action: VisitorAction, set: (value: T) => void) =>
       (value: T) => {
-        countHumanAction("filter");
+        countHumanAction(action);
         set(value);
       };
     return {
       ...bookmarks,
       ...opened,
+      toggleSaved: (show) => {
+        if (!bookmarks.isSaved(show.id)) countHumanAction("save_show");
+        bookmarks.toggleSaved(show);
+      },
       tonight,
       date,
-      setDate: counted(setPicked),
+      setDate: counted("change_date", setPicked),
       filters,
-      setFilters: counted(setFilters),
+      setFilters: (next) => {
+        countHumanAction(next.areas === filters.areas ? "change_filters" : "pick_area");
+        setFilters(next);
+      },
       time,
-      setTime: counted(setTime),
+      setTime: counted("change_time", setTime),
       sheet,
       openSheet: setSheet,
       closeSheet: () => setSheet(null),

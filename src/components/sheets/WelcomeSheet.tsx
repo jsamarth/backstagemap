@@ -1,6 +1,7 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Highlight } from "@/components/Highlight";
 import { Sheet, SheetButtons } from "@/components/sheets/Sheet";
+import { countHumanAction, countSight } from "@/lib/humanVisits";
 import { button } from "@/lib/ui";
 
 const STORAGE_KEY = "backstagemap_welcomed";
@@ -15,9 +16,13 @@ function isFirstVisit() {
 
 export function WelcomeSheet() {
   const [open, setOpen] = useState(isFirstVisit);
+  useEffect(() => {
+    if (open) countSight("see_welcome");
+  }, [open]);
   if (!open) return null;
 
   const close = () => {
+    countHumanAction("close_welcome");
     localStorage.setItem(STORAGE_KEY, "1");
     setOpen(false);
   };

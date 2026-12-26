@@ -25,6 +25,10 @@ Each page in `src/pages/` is a route (see `src/App.tsx`), inside `Layout` (heade
 - `useShows` / `useShow` / `useVenue` load listings from Supabase. `src/lib/shows.ts` filters, groups and searches them, and splits a night into afternoon, evening (6 PM) and late night (11 PM).
 - `useBookmarks` and `useOpened` keep saved and opened shows in the browser. Picks are based on them. There are no accounts.
 
+### Counting what visitors do
+
+`src/lib/humanVisits.ts` lists every action the site counts. `countHumanAction` sends it to Google Analytics and, for some, adds to our own `daily_usage` totals; `countSight` reports places people get stuck, such as a page with no shows. Add new buttons to that list, and keep `src/pages/Privacy.tsx` accurate when what is sent changes.
+
 ### Neighborhoods
 
 A venue's neighborhood comes only from its coordinates and the city's boundary shapes (`getNeighborhoodFromCoords` in `src/trigger/lib/geo.ts`). `areaName` in `src/lib/areas.ts` turns that key into the name shown, joining halves such as Bushwick (West) and (East). `src/data/areas.json` is what the map draws, built from the same boundaries by `scripts/build-areas.ts`.

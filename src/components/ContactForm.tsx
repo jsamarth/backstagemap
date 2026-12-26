@@ -2,6 +2,7 @@ import { useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
 import { Highlight } from "@/components/Highlight";
 import { supabase } from "@/integrations/supabase/client";
+import { countHumanAction } from "@/lib/humanVisits";
 import { button } from "@/lib/ui";
 
 const FIELD = "w-full border-[1.5px] border-foreground bg-background px-3.5 py-[13px] font-normal placeholder:text-muted-foreground";
@@ -29,6 +30,7 @@ export function ContactForm({ listing }: ContactFormProps) {
       email,
       thoughts: isListing ? `[Listing request]${listing ? ` ${listing}` : ""}: ${message}` : message,
     } as never);
+    if (!error) countHumanAction(isListing ? "report_listing" : "send_feedback");
     setStatus(error ? "failed" : "sent");
   };
 

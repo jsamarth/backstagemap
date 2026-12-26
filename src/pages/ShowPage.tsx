@@ -44,7 +44,7 @@ function Listen({ showId }: { showId: string }) {
             {performerLinks(p).map(({ label, url }, i) => (
               <span key={label}>
                 {i > 0 && ", "}
-                <a href={url} target="_blank" rel="noopener noreferrer" className={LINK}>
+                <a href={url} target="_blank" rel="noopener noreferrer" onClick={() => countHumanAction("listen")} className={LINK}>
                   {label}
                 </a>
               </span>
@@ -62,6 +62,7 @@ function Vote({ showId }: { showId: string }) {
   if (voted) return <span>Thanks for checking.</span>;
   const vote = (v: "up" | "down") => {
     setVoted(true);
+    countHumanAction(v === "up" ? "vote_right" : "vote_wrong");
     void submitVote(showId, v);
   };
   return (
@@ -163,7 +164,7 @@ export default function ShowPage() {
             </dd>
             <dt className={term}>Where</dt>
             <dd>
-              <Link to={venuePath(show.venues)} onClick={() => countHumanAction("show")} className={LINK}>
+              <Link to={venuePath(show.venues)} onClick={() => countHumanAction("open_venue")} className={LINK}>
                 {show.venues.name}
               </Link>
               <br />
@@ -185,7 +186,7 @@ export default function ShowPage() {
                 rel="noopener noreferrer"
                 onClick={() => {
                   void trackSourceClick(show.id);
-                  countHumanAction("ticket");
+                  countHumanAction("open_tickets");
                 }}
                 className={button("solid")}
               >
@@ -198,7 +199,13 @@ export default function ShowPage() {
             <button type="button" onClick={() => openSheet({ name: "share", show })} className={button()}>
               Share
             </button>
-            <a href={directionsUrl(show.venues)} target="_blank" rel="noopener noreferrer" className={button()}>
+            <a
+              href={directionsUrl(show.venues)}
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={() => countHumanAction("get_directions")}
+              className={button()}
+            >
               Directions
             </a>
           </div>

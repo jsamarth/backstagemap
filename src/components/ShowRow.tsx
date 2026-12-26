@@ -27,7 +27,7 @@ export function ShowRow({ show, dated, narrow, hideVenue }: ShowRowProps) {
     <li className={cn("flex items-start gap-2.5 border-t", !narrow && "md:items-center md:gap-4")}>
       <Link
         to={showPath(show)}
-        onClick={() => countHumanAction("show")}
+        onClick={() => countHumanAction("open_show")}
         className={cn(
           "group grid min-w-0 flex-1 gap-[3px] py-3.5",
           !narrow && "md:grid-cols-[210px_1fr_auto] md:items-baseline md:gap-x-5 md:py-4",

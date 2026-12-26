@@ -30,7 +30,7 @@ export default function Privacy() {
   usePageTitle("Privacy");
   return (
     <>
-      <PageHead title="Privacy" lead="Last updated: December 25, 2026" />
+      <PageHead title="Privacy" lead="Last updated: December 26, 2026" />
       <div className="px-4 pb-9 md:px-7 md:pb-12">
         <div className="max-w-[700px] space-y-8 text-lg leading-[1.55]">
           <p>
@@ -54,8 +54,14 @@ export default function Privacy() {
             <p>
               We also keep daily totals of how many visits came from real people. The first time each day that you
               move the map, use a filter, open a show or venue, or follow a source link, we add one to that day's
-              total for that action. We don't store your name, your IP address or anything that connects one day's
-              visit to another. To leave your browser out of these daily totals,{" "}
+              total for that action. We don't store your name or your IP address with them.
+            </p>
+            <p>
+              To learn whether people come back, your browser remembers the first day it was counted. If you return
+              within a week, it tells us once how many days that took, and we add one to a total.
+            </p>
+            <p>
+              To leave your browser out of these daily totals and out of Google Analytics,{" "}
               <Link to="/?count=off" className="underline">open this link</Link>.
             </p>
           </Section>
@@ -64,7 +70,9 @@ export default function Privacy() {
             <p>
               <External href="https://policies.google.com/technologies/partner-sites">Google Analytics 4</External> tells
               us which pages are visited, roughly where visitors are, how long visits last and which devices people
-              use. It sets cookies to tell visitors and visits apart. You can block it with
+              use. We also send it what people do here, such as opening a show, changing a filter, saving or sharing,
+              the words typed into search, and when a page has nothing to show. That tells us where the site is hard
+              to use. We never send it what you write in our forms. It sets cookies to tell visitors and visits apart. You can block it with
               the <External href="https://tools.google.com/dlpage/gaoptout">Google Analytics opt-out add-on</External>.
             </p>
             <p>
@@ -97,7 +105,8 @@ export default function Privacy() {
               <li>The last 20 shows you opened, used only to suggest others on your Picks page</li>
               <li>Whether you chose the light or dark theme</li>
               <li>Which shows you've opened or voted on, so we don't count you twice</li>
-              <li>Which actions we've already counted today, or that you asked not to be counted</li>
+              <li>The first and last day we counted you, and which actions we counted on the last one</li>
+              <li>That you asked not to be counted, if you did</li>
             </ul>
             <p>Clearing your browser's data for this site removes them.</p>
           </Section>

@@ -288,6 +288,37 @@ test("counts a visit once, and only after a real action", async ({ page }) => {
   await expect.poll(() => sent.at(-1), "a new day is a new visit").toEqual({ p_action: "filter", p_new_visit: true });
 });
 
+/** Stands in for Google Analytics, which the tests can't reach, and collects what it is told. */
+async function watchGoogle(page: Page): Promise<unknown[][]> {
+  const told: unknown[][] = [];
+  await page.exposeFunction("tellTest", (args: unknown[]) => void told.push(args));
+  await page.addInitScript(() => {
+    const w = window as unknown as { tellTest: (args: unknown[]) => void; dataLayer: { push: (a: IArguments) => void } };
+    w.dataLayer = { push: (a) => a[0] === "event" && w.tellTest(Array.from(a).filter((v) => v !== undefined)) };
+  });
+  return told;
+}
+
+test("tells Google Analytics where visitors go and get stuck", async ({ page }) => {
+  await watchCounter(page);
+  const told = await watchGoogle(page);
+  await page.addInitScript(() => localStorage.removeItem("backstagemap_welcomed"));
+  await page.goto("/");
+  await page.getByRole("button", { name: "Show me tonight" }).click();
+  await night(page, 1).click();
+  await list(page).getByText("Tomorrow Session").click();
+  await page.getByRole("button", { name: "Save", exact: true }).first().click();
+  await page.getByRole("button", { name: "Saved", exact: true }).first().click();
+  await expect
+    .poll(() => told.map(([, name]) => name))
+    .toEqual(["see_welcome", "close_welcome", "change_date", "open_show", "save_show"]);
+
+  told.length = 0;
+  await page.getByRole("link", { name: "Search" }).first().click();
+  await page.getByRole("searchbox").pressSequentially("Zzzz", { delay: 30 });
+  await expect.poll(() => told, "once, after the typing stops").toEqual([["event", "search_empty", { search_term: "zzzz" }]]);
+});
+
 test("counts moving the map, but not opening it", async ({ page }) => {
   const sent = await watchCounter(page);
   await page.goto("/");
@@ -315,10 +346,13 @@ test("doesn't count automated browsers or a browser that opted out", async ({ pa
   await page.goto("/?count=off");
   await expect(page.getByText("Visits from this browser aren't counted", { exact: true })).toBeVisible();
   await expect(page).toHaveURL("/");
+  const told = await watchGoogle(page);
   await page.goto("/");
   await night(page, 1).click();
   await page.waitForTimeout(300);
   expect(sent, "opted out").toEqual([]);
+  expect(told, "opted out of Google Analytics").toEqual([]);
+  expect(await page.evaluate(() => (window as unknown as Record<string, unknown>)["ga-disable-G-V19YG451YT"])).toBe(true);
 
   await page.goto("/?count=on");
   await night(page, 1).click();
