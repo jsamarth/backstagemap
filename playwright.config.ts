@@ -24,7 +24,7 @@ export default defineConfig({
       command: `bun run dev --host 127.0.0.1 --port ${PORT} --strictPort`,
       url: `http://127.0.0.1:${PORT}`,
       reuseExistingServer: false,
-      env: { VITE_SUPABASE_URL: url, VITE_SUPABASE_ANON_KEY: anonKey, VITE_COUNTED_HOSTS: "127.0.0.1" },
+      env: { VITE_SUPABASE_URL: url, VITE_SUPABASE_ANON_KEY: anonKey, VITE_COUNTED_HOSTS: "127.0.0.1", VITE_CLARITY_PROJECT: "testproject" },
     },
     {
       // The site as it is deployed, for the pages that api/seo.ts writes.

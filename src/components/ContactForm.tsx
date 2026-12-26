@@ -2,6 +2,7 @@ import { useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
 import { Highlight } from "@/components/Highlight";
 import { supabase } from "@/integrations/supabase/client";
+import { countHumanAction } from "@/lib/humanVisits";
 import { button } from "@/lib/ui";
 
 const FIELD = "w-full border-[1.5px] border-foreground bg-background px-3.5 py-[13px] font-normal placeholder:text-muted-foreground";
@@ -29,6 +30,7 @@ export function ContactForm({ listing }: ContactFormProps) {
       email,
       thoughts: isListing ? `[Listing request]${listing ? ` ${listing}` : ""}: ${message}` : message,
     } as never);
+    if (!error) countHumanAction(isListing ? "report_listing" : "send_feedback");
     setStatus(error ? "failed" : "sent");
   };
 
@@ -44,7 +46,7 @@ export function ContactForm({ listing }: ContactFormProps) {
   }
 
   return (
-    <form onSubmit={send} className="grid max-w-[560px] gap-3.5">
+    <form onSubmit={send} data-clarity-mask="true" className="grid max-w-[560px] gap-3.5">
       <label className="grid gap-1.5 font-bold">
         Name
         <input name="name" autoComplete="name" required className={FIELD} />

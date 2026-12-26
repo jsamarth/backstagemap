@@ -2,6 +2,7 @@ import { useEffect, type CSSProperties } from "react";
 import { useTheme } from "next-themes";
 import { Bookmark, CalendarDays, Clock, Contrast, Map as MapIcon, Search, Star, type LucideIcon } from "lucide-react";
 import { Link, NavLink, Outlet, useLocation, useNavigationType, useSearchParams } from "react-router-dom";
+import { RecordingAsk } from "@/components/RecordingAsk";
 import { DateSheet } from "@/components/sheets/DateSheet";
 import { FiltersSheet } from "@/components/sheets/FiltersSheet";
 import { ListingSheet } from "@/components/sheets/ListingSheet";
@@ -198,6 +199,7 @@ export function Layout() {
       {sheet?.name === "date" && <DateSheet />}
       {sheet?.name === "share" && <ShareSheet show={sheet.show} />}
       {sheet?.name === "listing" && <ListingSheet about={sheet.about} />}
+      <RecordingAsk />
     </div>
   );
 }

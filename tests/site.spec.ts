@@ -286,6 +286,35 @@ test("counts a visit once, and only after a real action", async ({ page }) => {
   await expect.poll(() => sent.at(-1), "a new day is a new visit").toEqual({ p_action: "filter", p_new_visit: true });
 });
 
+/** Stands in for Google Analytics, which the tests can't reach, and collects what it is told. */
+async function watchGoogle(page: Page): Promise<unknown[][]> {
+  const told: unknown[][] = [];
+  await page.exposeFunction("tellTest", (args: unknown[]) => void told.push(args));
+  await page.addInitScript(() => {
+    const w = window as unknown as { tellTest: (args: unknown[]) => void; dataLayer: { push: (a: IArguments) => void } };
+    w.dataLayer = { push: (a) => a[0] === "event" && w.tellTest(Array.from(a).filter((v) => v !== undefined)) };
+  });
+  return told;
+}
+
+test("tells Google Analytics where visitors go and get stuck", async ({ page }) => {
+  await watchCounter(page);
+  const told = await watchGoogle(page);
+  await page.goto("/");
+  await night(page, 1).click();
+  await list(page).getByText("Tomorrow Session").click();
+  await page.getByRole("button", { name: "Save", exact: true }).first().click();
+  await page.getByRole("button", { name: "Saved", exact: true }).first().click();
+  await expect
+    .poll(() => told.map(([, name]) => name))
+    .toEqual(["change_date", "open_show", "save_show"]);
+
+  told.length = 0;
+  await page.getByRole("link", { name: "Search" }).first().click();
+  await page.getByRole("searchbox").pressSequentially("Zzzz", { delay: 30 });
+  await expect.poll(() => told, "once, after the typing stops").toEqual([["event", "search_empty", { search_term: "zzzz" }]]);
+});
+
 test("counts moving the map, but not opening it", async ({ page }) => {
   const sent = await watchCounter(page);
   await page.goto("/");
@@ -313,12 +342,76 @@ test("doesn't count automated browsers or a browser that opted out", async ({ pa
   await page.goto("/?count=off");
   await expect(page.getByText("Visits from this browser aren't counted", { exact: true })).toBeVisible();
   await expect(page).toHaveURL("/");
+  const told = await watchGoogle(page);
   await page.goto("/");
   await night(page, 1).click();
   await page.waitForTimeout(300);
   expect(sent, "opted out").toEqual([]);
+  expect(told, "opted out of Google Analytics").toEqual([]);
+  expect(await page.evaluate(() => (window as unknown as Record<string, unknown>)["ga-disable-G-V19YG451YT"])).toBe(true);
 
   await page.goto("/?count=on");
   await night(page, 1).click();
   await expect.poll(() => sent).toEqual([{ p_action: "filter", p_new_visit: true }]);
+});
+
+test("records a visit only after a yes, and stops when asked", async ({ page }) => {
+  const clarity: string[] = [];
+  page.on("request", (r) => r.url().includes("clarity.ms") && clarity.push(r.url()));
+  await watchCounter(page);
+  await page.goto("/");
+  const ask = page.getByRole("region", { name: "Recording" });
+  await expect(list(page).getByText("Sample Quartet")).toBeVisible();
+  await expect(ask, "nothing in front of the opening map").toHaveCount(0);
+  await night(page, 1).click();
+  await expect(ask).toBeVisible();
+  await page.waitForTimeout(300);
+  expect(clarity, "no answer yet").toEqual([]);
+
+  await ask.getByRole("button", { name: "No thanks" }).click();
+  await page.reload();
+  await expect(list(page).getByText("Sample Quartet")).toBeVisible();
+  await expect(ask).toHaveCount(0);
+  expect(clarity, "said no").toEqual([]);
+
+  await page.goto("/privacy");
+  await page.getByRole("button", { name: "Allow recording" }).click();
+  await expect.poll(() => clarity).toEqual(["https://www.clarity.ms/tag/testproject"]);
+  await page.getByRole("button", { name: "Stop recording" }).click();
+  await expect(page.getByText("Visits from this browser aren't recorded.")).toBeVisible();
+  await page.reload();
+  await page.waitForTimeout(300);
+  expect(clarity, "nothing after stopping").toHaveLength(1);
+});
+
+test("never asks to record a browser that signals no, or opted out", async ({ page }) => {
+  await watchCounter(page);
+  await page.goto("/?count=off");
+  await expect(list(page).getByText("Sample Quartet")).toBeVisible();
+  await page.goto("/");
+  await night(page, 1).click();
+  await expect(list(page).getByText("Tomorrow Session")).toBeVisible();
+  await expect(page.getByRole("region", { name: "Recording" })).toHaveCount(0);
+  await page.evaluate(() => localStorage.removeItem("backstagemap_dont_count"));
+  await page.addInitScript(() => Object.defineProperty(navigator, "globalPrivacyControl", { get: () => true }));
+  await page.goto("/");
+  await night(page, 1).click();
+  await expect(list(page).getByText("Tomorrow Session")).toBeVisible();
+  await expect(page.getByRole("region", { name: "Recording" })).toHaveCount(0);
+});
+
+test("search keeps its words through going back, but out of the address", async ({ page }) => {
+  await page.goto("/search");
+  await page.getByRole("searchbox").fill("Quartet");
+  await page.getByRole("link", { name: /Sample Quartet/ }).click();
+  await expect(page).toHaveURL(/\/event\//);
+  await page.goBack();
+  await expect(page.getByRole("searchbox")).toHaveValue("Quartet");
+  expect(page.url()).not.toContain("Quartet");
+});
+
+test("keeps an ad's tags in the address, where Google Analytics reads them", async ({ page }) => {
+  await page.goto("/?utm_source=google&utm_medium=cpc&utm_campaign=test");
+  await expect(list(page).getByText("Sample Quartet")).toBeVisible();
+  expect(page.url()).toContain("utm_campaign=test");
 });

@@ -1,5 +1,5 @@
-import { useDeferredValue, useMemo } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import { useDeferredValue, useEffect, useMemo, useState } from "react";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { LoadError } from "@/components/LoadError";
 import { ShowRow } from "@/components/ShowRow";
 import { Skeleton } from "@/components/Skeleton";
@@ -13,12 +13,16 @@ import { venuePath } from "@/lib/utils";
 
 const MOST_SHOWS = 40;
 const MOST_VENUES = 8;
+/** A pause this long means the visitor has finished typing. */
+const TYPED_MS = 1500;
 
 export default function SearchPage() {
   const { tonight } = useSite();
-  // Kept in the address, so going back from a show returns to the same results.
-  const [params, setParams] = useSearchParams();
-  const query = params.get("q") ?? "";
+  // Kept with the page's history, so going back from a show returns to the same results. Not in the
+  // address: analytics tools read that, and would take every letter typed for another page.
+  const { state } = useLocation();
+  const navigate = useNavigate();
+  const [query, setQuery] = useState<string>(state?.query ?? "");
   const asked = useDeferredValue(query);
   const { shows, isLoading, loadFailed, retry } = useShows(tonight, null);
   usePageTitle("Search live music in NYC");
@@ -30,6 +34,17 @@ export default function SearchPage() {
     return byVenue(shows).filter((v) => plain(v.venue.name).includes(words)).slice(0, MOST_VENUES);
   }, [shows, asked]);
   const searching = asked.trim() !== "";
+  const ready = searching && !isLoading && !loadFailed;
+  const nothing = !found.length && !venues.length;
+
+  useEffect(() => {
+    if (!ready) return;
+    const done = setTimeout(
+      () => countHumanAction(nothing ? "search_empty" : "search", { search_term: asked.trim().toLowerCase().slice(0, 100) }),
+      TYPED_MS,
+    );
+    return () => clearTimeout(done);
+  }, [ready, nothing, asked]);
 
   return (
     <div className="max-w-[1240px] px-4 pb-9 pt-7 md:px-7 md:pb-12">
@@ -40,7 +55,10 @@ export default function SearchPage() {
         aria-label="Search artists, venues and neighborhoods"
         placeholder="Artist, venue or area"
         value={query}
-        onChange={(e) => setParams(e.target.value ? { q: e.target.value } : {}, { replace: true })}
+        onChange={(e) => {
+          setQuery(e.target.value);
+          navigate(".", { replace: true, state: { query: e.target.value } });
+        }}
         className="w-full rounded-none border-[1.5px] border-foreground bg-background px-3.5 py-[13px] text-2xl font-extrabold stretch-tight placeholder:text-muted-foreground md:text-[32px]"
       />
       {loadFailed ? (
@@ -60,7 +78,7 @@ export default function SearchPage() {
                 <h2 className={`${H2} pb-4`}>Venues</h2>
                 <div className="flex flex-wrap gap-1.5">
                   {venues.map(({ venue }) => (
-                    <Link key={venue.id} to={venuePath(venue)} onClick={() => countHumanAction("show")} className={`${option(false)} inline-flex items-center`}>
+                    <Link key={venue.id} to={venuePath(venue)} onClick={() => countHumanAction("open_venue")} className={`${option(false)} inline-flex items-center`}>
                       {venue.name}
                     </Link>
                   ))}
@@ -80,7 +98,7 @@ export default function SearchPage() {
                 {found.length > MOST_SHOWS && <p className="border-t pt-4">These are the first {MOST_SHOWS}. Add a word to narrow it down.</p>}
               </section>
             )}
-            {!found.length && !venues.length && (
+            {nothing && (
               <p className="max-w-[700px] pt-9 text-lg">
                 Nothing coming up matches that. Try a venue name, an artist or a neighborhood.
               </p>

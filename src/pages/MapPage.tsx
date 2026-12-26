@@ -58,13 +58,13 @@ export default function MapPage({ openVenueId }: MapPageProps) {
   const quietVenues = useMemo(() => quiet.map((q) => q.venue), [quiet]);
 
   const pickAreas = (next: string[]) => {
-    countHumanAction("map");
+    countHumanAction("use_map");
     setVenueId(null);
     setLeftOpened(true);
     setFilters({ ...filters, areas: next });
   };
   const pickVenue = (id: string) => {
-    countHumanAction("map");
+    if (id !== venueId) countHumanAction("pick_venue");
     setVenueId((current) => (current === id ? null : id));
     // Zoomed in, the map also shows venues next door to the picked neighborhood.
     const show = everywhere.find((e) => e.venue_id === id);
