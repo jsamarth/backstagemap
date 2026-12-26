@@ -1,65 +1,32 @@
 name: Scheduled jobs
 
-# Starts the venue scraper and the performer lookup. Vercel's own scheduler stays
-# configured in vercel.json; this is the backup that doesn't depend on it.
-# GitHub often skips scheduled runs (in practice about 4 a day start, not 48), so each run
-# starts several scrape batches, a couple of minutes apart, instead of one.
+# Starts the performer lookup. Vercel's own scheduler stays configured in vercel.json; this is
+# the backup that doesn't depend on it. GitHub often skips scheduled runs (about 4 a day start).
+# The venue scraper runs on Trigger.dev (src/trigger/scrapeVenues.ts).
 # GitHub signs a short-lived token for each request, and the site only accepts tokens from
 # this workflow on main, so no secret needs to be stored here.
 on:
   schedule:
     - cron: "7,37 * * * *"
   workflow_dispatch:
-    inputs:
-      batches:
-        description: "Scrape batches to start (6 venues each)"
-        default: "1"
-      venue_id:
-        description: "Scrape only this venue, now (its id from the venue page's address)"
-        default: ""
 
 permissions:
   id-token: write
   contents: read
 
-# One run at a time, so batches from two runs never pile up.
 concurrency:
   group: scheduled-jobs
-
-env:
-  # Lower this to spend fewer OpenAI and Firecrawl credits. Each batch scrapes up to 6 venues.
-  SCRAPE_BATCHES: ${{ inputs.batches || '1' }}
-  SECONDS_BETWEEN_BATCHES: "120"
-  VENUE_ID: ${{ inputs.venue_id }}
 
 jobs:
   start:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 5
     steps:
-      - name: Start the scraper and the performer lookup
+      - name: Start the performer lookup
         run: |
-          start_job() {
-            # Tokens expire within minutes, so each request gets a new one.
-            token=$(curl -sS -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
-              "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=backstagemap-scheduler" | jq -r .value)
-            status=$(curl -sS -o out.json -w '%{http_code}' --max-time 60 \
-              -H "Authorization: Bearer $token" "https://www.backstagemap.com$1")
-            echo "$1 -> HTTP $status: $(cat out.json)"
-            [ "$status" = "202" ]
-          }
-
-          if [ -n "$VENUE_ID" ]; then
-            start_job "/api/cron/scrape?venueId=$VENUE_ID"
-            exit $?
-          fi
-
-          failed=0
-          start_job /api/cron/performers || failed=1
-          for i in $(seq 1 "$SCRAPE_BATCHES"); do
-            echo "Batch $i of $SCRAPE_BATCHES"
-            # Stop at the first failure rather than repeat it for half an hour.
-            start_job /api/cron/scrape || { failed=1; break; }
-            [ "$i" -lt "$SCRAPE_BATCHES" ] && sleep "$SECONDS_BETWEEN_BATCHES"
-          done
-          exit $failed
+          token=$(curl -sS -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+            "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=backstagemap-scheduler" | jq -r .value)
+          status=$(curl -sS -o out.json -w '%{http_code}' --max-time 60 \
+            -H "Authorization: Bearer $token" "https://www.backstagemap.com/api/cron/performers")
+          echo "HTTP $status: $(cat out.json)"
+          [ "$status" = "202" ]
