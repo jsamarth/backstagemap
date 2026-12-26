@@ -21,6 +21,8 @@ import {
   pickWikidata,
   readMusicBrainz,
   readWikidata,
+  withoutWrongMatches,
+  WRONG_MATCHES,
   type MbArtist,
   type MbCandidate,
   type MbRelation,
@@ -162,10 +164,10 @@ export async function lookupPerformer(name: string): Promise<Lookup> {
   };
 
   const [wdItems, spArtists] = await Promise.all([
-    attempt("wikidata", () => searchWikidata(name)),
-    spotifyEnabled() ? attempt("spotify", () => searchSpotify(name)) : null,
+    attempt("wikidata", async () => withoutWrongMatches(await searchWikidata(name))),
+    spotifyEnabled() ? attempt("spotify", async () => withoutWrongMatches(await searchSpotify(name))) : null,
   ]);
-  const mbArtists = await attempt("musicbrainz search", () => searchMusicBrainz(name));
+  const mbArtists = await attempt("musicbrainz search", async () => withoutWrongMatches(await searchMusicBrainz(name)));
 
   // Several acts with this name, in any source: a match then needs more than the name.
   const shared = exactMusicBrainz(name, mbArtists ?? []).length > 1 || exactSpotify(name, spArtists ?? []).length > 1;
@@ -367,7 +369,8 @@ async function recheckMatches(
     .select("id, name, kind")
     .neq("kind", "not_musician")
     .not("checked_at", "is", null);
-  const oldMatch = `and(kind.eq.musician,checked_at.lt."${MATCH_RULES_SINCE}")`;
+  const wrong = [...WRONG_MATCHES].join(",");
+  const oldMatch = `and(kind.eq.musician,checked_at.lt."${MATCH_RULES_SINCE}"),wikidata_id.in.(${wrong}),spotify_id.in.(${wrong})`;
   query = spotifyEnabled() && !oldMatchesOnly ? query.or(`${oldMatch},spotify_checked_at.is.null`) : query.or(oldMatch);
   const { data, error } = await query.order("checked_at", { ascending: true }).limit(limit);
   if (error) console.warn(`[performers] recheck query failed: ${error.message}`);
