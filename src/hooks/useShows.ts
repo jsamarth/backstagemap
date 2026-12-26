@@ -1,10 +1,10 @@
 import { useQuery } from "@tanstack/react-query";
 import type { PostgrestError } from "@supabase/supabase-js";
-import { genresIn } from "@api/_lib/listingFacts";
+import { eventTypeFrom, genresIn, isPlainKaraoke } from "@api/_lib/listingFacts";
 import { fallbackGenres } from "@api/_lib/musicVenues";
 import { supabase } from "@/integrations/supabase/client";
 import { nycTonight } from "@/lib/dates";
-import { hasEnded } from "@/lib/eventFormat";
+import { hasEnded } from "@api/_lib/nights";
 import { fetchAllPages } from "@/lib/fetchAllPages";
 import { EVENT_COLUMNS, EVENT_COLUMNS_BEFORE_SHOW_FACTS, VENUE_COLUMNS, type EventWithVenue } from "@/types";
 
@@ -15,11 +15,18 @@ const FIVE_MINUTES = 5 * 60 * 1000;
 let hasShowFacts = true;
 const MISSING_OR_NOT_GRANTED = ["42703", "42501"];
 
-/** Shows saved before genres existed get them from names, the way the scraper would. */
+/**
+ * Shows saved before genres existed get them from names, the way the scraper would. Their type was
+ * often a guess, so karaoke or a band could be called an open mic: the name has to back it up.
+ */
 function withGenres(e: EventWithVenue): EventWithVenue {
   if (e.genres) return e;
   const named = genresIn(e.event_name, e.artist_name);
-  return { ...e, genres: named.length ? named : fallbackGenres(e.venues.name) };
+  return {
+    ...e,
+    event_type: eventTypeFrom(e.event_type, e.event_name),
+    genres: named.length ? named : fallbackGenres(e.venues.name),
+  };
 }
 
 async function read(run: (columns: string) => Promise<EventWithVenue[]>): Promise<EventWithVenue[]> {
@@ -35,8 +42,8 @@ async function read(run: (columns: string) => Promise<EventWithVenue[]>): Promis
   return rows.map((e) => withGenres({ ...e, later_times: null }));
 }
 
-/** Leaves out what the performer job found isn't music, and what is already over. */
-const isOn = (e: EventWithVenue) => !e.hidden_reason && !hasEnded(e);
+/** Leaves out what isn't live music, and what is already over. */
+const isOn = (e: EventWithVenue) => !e.hidden_reason && !isPlainKaraoke(e.event_name) && !hasEnded(e);
 
 /** Shows from one date to another, or every show from a date on when `to` is null. */
 export function useShows(from: string, to: string | null, enabled = true) {

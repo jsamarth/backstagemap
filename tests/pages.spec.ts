@@ -1,5 +1,7 @@
 import { expect, test } from "@playwright/test";
+import { createClient } from "@supabase/supabase-js";
 import { PAGES_URL } from "../playwright.config";
+import { localSupabase } from "./localSupabase";
 
 // The built site with the functions in api/ behind it, on the same sample data (supabase/seed.sql).
 const CELLAR = "00000000-0000-4000-8000-0000000000a1";
@@ -8,7 +10,6 @@ const EMPTY = "00000000-0000-4000-8000-0000000000aa";
 test.use({ baseURL: PAGES_URL });
 test.beforeEach(async ({ page }) => {
   await page.route((url) => !["localhost", "127.0.0.1"].includes(url.hostname), (route) => route.abort());
-  await page.addInitScript(() => localStorage.setItem("backstagemap_welcomed", "1"));
 });
 
 test.describe("without JavaScript, as many crawlers read it", () => {
@@ -50,7 +51,7 @@ test("a venue page opens the venue on the map", async ({ page }) => {
   await expect(page.getByRole("region", { name: "Shows" }).getByRole("link", { name: "Sample Quartet" })).toBeVisible();
   await page.getByRole("button", { name: /^Back to / }).click();
   await page.getByRole("button", { name: "Show all neighborhoods" }).click();
-  await expect(page.getByRole("heading", { level: 1 })).toContainText("Tonight on the map");
+  await expect(page.getByRole("heading", { level: 1 })).toContainText("Live music tonight at the small spots");
 });
 
 test("the homepage still starts the map, and a missing page says so", async ({ page }) => {
@@ -106,6 +107,25 @@ test("the sitemap lists pages with shows and not hidden ones", async ({ request 
   expect(xml).not.toContain("/free-live-music");
 });
 
+test("a venue with nothing coming up has a page but isn't in the sitemap", async ({ request }) => {
+  const { url, serviceRoleKey } = localSupabase();
+  const admin = createClient(url, serviceRoleKey, { auth: { persistSession: false } });
+  const { data, error } = await admin
+    .from("venues")
+    .insert({ name: "Quiet Room", address: "9 Sample St, New York, NY", venue_type: "bar", latitude: 40.75, longitude: -73.98 })
+    .select("id")
+    .single();
+  expect(error).toBeNull();
+  try {
+    const page = await request.get(`/venue/${data!.id}/quiet-room`);
+    expect(page.status()).toBe(200);
+    expect(await page.text()).not.toContain('content="noindex"');
+    expect(await (await request.get("/sitemap.xml")).text()).not.toContain("quiet-room");
+  } finally {
+    await admin.from("venues").delete().eq("id", data!.id);
+  }
+});
+
 test("headings stay on one line on a small phone", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 700 });
   for (const path of ["/live-music/brooklyn", "/live-music/gowanus-red-hook", "/jam-sessions/nyc", `/venue/${CELLAR}/test-cellar`]) {
@@ -116,4 +136,54 @@ test("headings stay on one line on a small phone", async ({ page }) => {
     );
     expect(broken, path).toEqual([]);
   }
+});
+
+test("the plain pages ask about cookies too", async ({ page }) => {
+  await page.addInitScript(() => Object.defineProperty(navigator, "webdriver", { get: () => false }));
+  await page.goto("/live-music/tonight?utm_source=google");
+  const panel = page.getByRole("region", { name: "Cookies and recordings" });
+  const google = page.waitForRequest("https://www.googletagmanager.com/**");
+  await panel.getByRole("button", { name: "Accept all" }).click();
+  await google;
+  await page.goto("/");
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+  await expect(panel, "answered once for the whole site").toHaveCount(0);
+});
+
+test.describe("from the US", () => {
+  test.use({ extraHTTPHeaders: { "x-vercel-ip-country": "US" } });
+
+  test("the plain pages start Google Analytics without an answer", async ({ page }) => {
+    await page.addInitScript(() => Object.defineProperty(navigator, "webdriver", { get: () => false }));
+    const google = page.waitForRequest("https://www.googletagmanager.com/**");
+    await page.goto("/live-music/tonight");
+    await google;
+    await expect(page.getByRole("button", { name: "Allow recording" })).toBeVisible();
+  });
+});
+
+test("follows a visit from an ad across pages, whatever the cookie answer", async ({ page }) => {
+  const steps: string[] = [];
+  await page.addInitScript(() => Object.defineProperty(navigator, "webdriver", { get: () => false }));
+  await page.route("**/rpc/record_ad_visit", (route) => {
+    const { p_step, p_campaign } = route.request().postDataJSON();
+    expect(p_campaign).toBe("jams_test_1");
+    steps.push(p_step);
+    return route.fulfill({ status: 204 });
+  });
+  await page.goto("/live-music/tonight");
+  await page.waitForTimeout(300);
+  expect(steps, "not from an ad").toEqual([]);
+
+  await page.goto("/live-music/tonight?utm_source=google&utm_medium=cpc&utm_campaign=jams_test_1");
+  await page.getByRole("button", { name: "Reject all" }).click();
+  await page.getByRole("link", { name: "Sample Quartet" }).click();
+  await page.getByRole("link", { name: "Venue listing" }).click();
+  await expect.poll(() => steps).toEqual(["arrived", "show", "ticket"]);
+
+  await page.evaluate(() => {
+    const visit = JSON.parse(sessionStorage.getItem("backstagemap_ad_visit")!);
+    sessionStorage.setItem("backstagemap_ad_visit", JSON.stringify({ ...visit, seconds: 28 }));
+  });
+  await expect.poll(() => steps.at(-1)).toBe("stayed_30s");
 });

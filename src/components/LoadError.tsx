@@ -1,6 +1,9 @@
+import { useEffect } from "react";
+import { countSight } from "@/lib/humanVisits";
 import { button, H2 } from "@/lib/ui";
 
 export function LoadError({ onRetry }: { onRetry: () => void }) {
+  useEffect(() => countSight("load_error"), []);
   return (
     <div role="alert" className="grid max-w-[700px] gap-[18px] px-4 pb-16 pt-8 md:px-7 md:pb-20 md:pt-12">
       <h2 className={H2}>We couldn't load the shows</h2>

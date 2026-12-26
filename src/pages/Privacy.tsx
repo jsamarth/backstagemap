@@ -2,7 +2,9 @@ import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { PageHead } from "@/components/PageHead";
 import { usePageTitle } from "@/hooks/usePageTitle";
-import { H2 } from "@/lib/ui";
+import { canAsk } from "@/lib/consent";
+import { openChoices } from "@/lib/consentPanel";
+import { button, H2 } from "@/lib/ui";
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
@@ -30,7 +32,7 @@ export default function Privacy() {
   usePageTitle("Privacy");
   return (
     <>
-      <PageHead title="Privacy" lead="Last updated: December 25, 2026" />
+      <PageHead title="Privacy" lead={["Last updated: December 26, 2026"]} />
       <div className="px-4 pb-9 md:px-7 md:pb-12">
         <div className="max-w-[700px] space-y-8 text-lg leading-[1.55]">
           <p>
@@ -54,23 +56,71 @@ export default function Privacy() {
             <p>
               We also keep daily totals of how many visits came from real people. The first time each day that you
               move the map, use a filter, open a show or venue, or follow a source link, we add one to that day's
-              total for that action. We don't store your name, your IP address or anything that connects one day's
-              visit to another. To leave your browser out of these daily totals,{" "}
-              <Link to="/?count=off" className="underline">open this link</Link>.
+              total for that action. We don't store your name or your IP address with them.
+            </p>
+            <p>
+              To learn whether people come back, your browser remembers the first day it was counted. If you return
+              within a week, it tells us once how many days that took, and we add one to a total.
+            </p>
+            <p>
+              If you came from one of our ads, we add one to that ad campaign's totals for the day when you arrive, when the site has been
+              open for 30 seconds and for two minutes, and when you open a show, a venue or a source link. Your browser
+              keeps track of this until you close the tab. The totals don't say who you are.
+            </p>
+            {/* These links load the page afresh, because Google Analytics can't be stopped once it runs. */}
+            <p>
+              To leave your browser out of these daily totals, Google Analytics and recordings,{" "}
+              <a href="/?count=off" className="underline">open this link</a>.
             </p>
           </Section>
 
-          <Section title="Analytics">
+          <Section title="Cookies and recordings">
+            <p>
+              We use Google Analytics and, only if you say yes, Microsoft Clarity recordings. How Google Analytics
+              works depends on the country your internet connection appears to be in:
+            </p>
+            <ul className="space-y-1 list-disc list-inside">
+              <li>In the United States it is on for every visit, and our cookie panel has no switch for it.</li>
+              <li>
+                In the European Economic Area, the UK and Switzerland, or if we can't tell the country, it stays off
+                unless you accept it.
+              </li>
+              <li>Everywhere else it is on until you turn it off in the panel.</li>
+            </ul>
+            <p>
+              If you turned it off earlier, it stays off until you change your choices. Browsers that send the Global
+              Privacy Control signal get neither. Anyone, in any country, can keep both off
+              by <a href="/?count=off" className="underline">opening this link</a>.
+            </p>
             <p>
               <External href="https://policies.google.com/technologies/partner-sites">Google Analytics 4</External> tells
-              us which pages are visited, roughly where visitors are, how long visits last and which devices people
-              use. It sets cookies to tell visitors and visits apart. You can block it with
-              the <External href="https://tools.google.com/dlpage/gaoptout">Google Analytics opt-out add-on</External>.
+              us which pages are visited, roughly where visitors are, how long visits last, which ad they came from and
+              which devices people use. We also send it what people do here, such as opening a show, changing a filter,
+              saving or sharing, the words typed into search, and when a page has nothing to show. We never send it
+              what you write in our forms. It sets cookies to tell visitors and visits apart.
             </p>
+            <p>
+              <External href="https://clarity.microsoft.com">Microsoft Clarity</External> records how you use the site:
+              which pages you see, and where you tap, move and scroll. What you type is hidden. It sets a cookie to
+              join up your visits, and keeps most recordings for 30 days and some for up to nine months. Microsoft
+              handles this data under
+              its <External href="https://www.microsoft.com/privacy/privacystatement">privacy statement</External>.
+            </p>
+            {canAsk() ? (
+              <button type="button" onClick={() => openChoices(true)} className={button()}>
+                Change your choices
+              </button>
+            ) : (
+              <p>Both are off in this browser.</p>
+            )}
+          </Section>
+
+          <Section title="Counts without cookies">
             <p>
               <External href="https://vercel.com/docs/analytics/privacy-policy">Vercel Web Analytics</External> counts
               page views, and <External href="https://vercel.com/docs/speed-insights/privacy-policy">Vercel Speed Insights</External> measures
-              how fast pages load. Vercel says neither uses cookies.
+              how fast pages load. Vercel says neither uses cookies, so these run for everyone, like our own totals
+              above.
             </p>
           </Section>
 
@@ -92,12 +142,13 @@ export default function Privacy() {
           <Section title="What stays in your browser">
             <p>We keep these in your browser's local storage:</p>
             <ul className="space-y-1 list-disc list-inside">
-              <li>Whether you've seen the welcome screen</li>
               <li>The shows you've saved</li>
               <li>The last 20 shows you opened, used only to suggest others on your Picks page</li>
               <li>Whether you chose the light or dark theme</li>
               <li>Which shows you've opened or voted on, so we don't count you twice</li>
-              <li>Which actions we've already counted today, or that you asked not to be counted</li>
+              <li>The first and last day we counted you, and which actions we counted on the last one</li>
+              <li>What you chose about cookies and recordings</li>
+              <li>That you asked not to be counted, if you did</li>
             </ul>
             <p>Clearing your browser's data for this site removes them.</p>
           </Section>

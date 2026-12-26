@@ -25,6 +25,16 @@ Each page in `src/pages/` is a route (see `src/App.tsx`), inside `Layout` (heade
 - `useShows` / `useShow` / `useVenue` load listings from Supabase. `src/lib/shows.ts` filters, groups and searches them, and splits a night into afternoon, evening (6 PM) and late night (11 PM).
 - `useBookmarks` and `useOpened` keep saved and opened shows in the browser. Picks are based on them. There are no accounts.
 
+### Links that open with filters on
+
+`/`, `/tonight` and `/week` read `styles`, `prices`, `areas` and `night` from the address when the site loads (`src/lib/siteLinks.ts`), as in `/week?styles=jam`. Our ads use these links, so don't rename them. A linked night with nothing that fits moves to the next one that has something (`useLinkedView`). Filters set by a link are not counted as something the visitor did.
+
+### Counting what visitors do
+
+`src/lib/humanVisits.ts` lists every action the site counts. `countHumanAction` sends it to Google Analytics and, for some, adds to our own `daily_usage` totals; `countSight` reports places people get stuck, such as a page with no shows. Add new buttons to that list, and keep `src/pages/Privacy.tsx` accurate when what is sent changes.
+
+Google Analytics and screen recordings (Microsoft Clarity) load only through `src/lib/consent.ts`, which follows the visitor's country (`api/country.ts`). In the US, Analytics is always on. In Europe, the UK or an unknown country it waits for a yes. Elsewhere it is on until turned off. Recordings always wait for a yes, and Global Privacy Control turns both off. `src/lib/consentPanel.ts` asks on arrival, on the plain pages too, and must never suggest a choice that a visitor doesn't have. Never load either another way. Text people type must stay out of page addresses, because recordings and analytics include them.
+
 ### Neighborhoods
 
 A venue's neighborhood comes only from its coordinates and the city's boundary shapes (`getNeighborhoodFromCoords` in `src/trigger/lib/geo.ts`). `areaName` in `src/lib/areas.ts` turns that key into the name shown, joining halves such as Bushwick (West) and (East). `src/data/areas.json` is what the map draws, built from the same boundaries by `scripts/build-areas.ts`.

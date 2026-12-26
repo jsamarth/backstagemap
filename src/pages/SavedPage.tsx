@@ -14,7 +14,7 @@ export default function SavedPage() {
 
   return (
     <>
-      <PageHead title="Saved shows" lead="Kept on this device. No account needed." />
+      <PageHead title="Saved shows" lead={["Kept on this device.", "No account needed."]} />
       <section className="max-w-[1240px] px-4 pb-9 md:px-7 md:pb-12">
         {saved.length === 0 && <p className="text-lg">Nothing saved yet. Tap Save on any show and it waits for you here.</p>}
         <ul>

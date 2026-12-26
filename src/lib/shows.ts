@@ -1,6 +1,6 @@
 import { GENRES } from "@api/_lib/listingFacts";
 import { isMusicVenue } from "@api/_lib/musicVenues";
-import { startTimes } from "@/lib/eventFormat";
+import { startTimes } from "@api/_lib/nights";
 import { areaName, boroughOf } from "@/lib/areas";
 import type { EventWithVenue } from "@/types";
 import { GENRE_LABELS } from "@/types";
@@ -125,6 +125,18 @@ export interface Filters {
 export const NO_FILTERS: Filters = { styles: [], prices: [], areas: [] };
 export const filterCount = (f: Filters) => f.styles.length + f.prices.length + f.areas.length;
 
+/**
+ * The filters in words, such as "Showing: Jazz, Free." When most styles are on, it names the ones
+ * left out instead: "Hiding: DJs." Empty when nothing is filtered.
+ */
+export function filtersInWords({ styles, prices, areas }: Filters): string {
+  const labels = (on: boolean) => STYLES.filter(({ key }) => styles.includes(key) === on).map((s) => s.label);
+  const most = styles.length > STYLES.length / 2;
+  const showing = [...(most ? [] : labels(true)), ...prices.map((p) => (p === "free" ? "Free" : "Paid")), ...areas];
+  const hiding = most ? labels(false) : [];
+  return [showing.length && `Showing: ${showing.join(", ")}.`, hiding.length && `Hiding: ${hiding.join(", ")}.`].filter(Boolean).join(" ");
+}
+
 export const areaOf = (e: EventWithVenue): string | null =>
   e.venues.neighborhood ? areaName(e.venues.neighborhood) : null;
 
@@ -188,7 +200,6 @@ export const plain = (s: string) =>
 export interface Guide {
   path: string;
   title: string;
-  noun: string;
   /** Tonight only, or the next seven nights. */
   when: "tonight" | "week";
   matches: (e: EventWithVenue) => boolean;
@@ -201,35 +212,30 @@ export const GUIDES: Guide[] = [
   {
     path: "/open-mics-and-jams/nyc",
     title: "Open mics and jams this week",
-    noun: "open mics and jam sessions",
     when: "week",
     matches: (e) => stylesOf(e).includes("jam"),
   },
   {
     path: "/tonight/free-in-brooklyn",
     title: "Free live music in Brooklyn tonight",
-    noun: "free shows",
     when: "tonight",
     matches: isFreeIn("Brooklyn"),
   },
   {
     path: "/tonight/free-in-manhattan",
     title: "Free live music in Manhattan tonight",
-    noun: "free shows",
     when: "tonight",
     matches: isFreeIn("Manhattan"),
   },
   {
     path: "/tonight/jazz",
     title: "Jazz in New York tonight",
-    noun: "jazz shows",
     when: "tonight",
     matches: (e) => stylesOf(e).includes("jazz"),
   },
   {
     path: "/tonight/djs",
     title: "DJs and dancing tonight",
-    noun: "DJ nights",
     when: "tonight",
     matches: (e) => stylesOf(e).includes("dj"),
   },

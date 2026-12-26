@@ -18,6 +18,10 @@ export interface Site extends ReturnType<typeof useBookmarks>, ReturnType<typeof
   /** The night being looked at. */
   date: string;
   setDate: (date: string) => void;
+  /** Still finding the first night that fits the link the visitor came by. */
+  isLooking: boolean;
+  /** Why the page doesn't show quite what that link asked for, or null. */
+  linkNote: string | null;
   filters: Filters;
   setFilters: (filters: Filters) => void;
   /** Part of the night the map shows, or null for all of it. */

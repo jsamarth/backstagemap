@@ -110,12 +110,13 @@ test("a stranger can add to the daily visit totals but not read or change them",
   const today = new Date().toLocaleDateString("en-CA", { timeZone: "America/New_York" });
   const totals = async () =>
     (await admin.from("daily_usage").select("*").eq("day", today).maybeSingle()).data ??
-    { day: today, human_visits: 0, moved_map: 0, used_filter: 0, opened_show: 0, opened_ticket_link: 0 };
+    { day: today, human_visits: 0, moved_map: 0, used_filter: 0, opened_show: 0, opened_ticket_link: 0, new_visitors: 0, came_back_in_week: 0 };
   const before = await totals();
 
   for (const [p_action, p_new_visit] of [["show", true], ["ticket", false], ["filter", false], ["map", true]]) {
     expect((await client.rpc("record_human_action", { p_action, p_new_visit })).error).toBeNull();
   }
+  expect((await client.rpc("record_visitor", { p_days_since_first: 0 })).error).toBeNull();
   const after = {
     day: today,
     human_visits: before.human_visits + 2,
@@ -123,13 +124,49 @@ test("a stranger can add to the daily visit totals but not read or change them",
     used_filter: before.used_filter + 1,
     opened_show: before.opened_show + 1,
     opened_ticket_link: before.opened_ticket_link + 1,
+    new_visitors: before.new_visitors + 1,
+    came_back_in_week: before.came_back_in_week,
   };
   expect(await totals()).toEqual(after);
 
   expect((await client.rpc("record_human_action", { p_action: "other", p_new_visit: true })).error?.code).toBe("22023");
+  for (const p_days_since_first of [-1, 8, null]) {
+    expect((await client.rpc("record_visitor", { p_days_since_first })).error?.code).toBe("22023");
+  }
   expect((await client.from("daily_usage").select("*")).error?.code).toBe("42501");
   expect((await client.from("daily_usage").insert({ day: "2030-01-01" })).error?.code).toBe("42501");
   await client.from("daily_usage").update({ human_visits: 999 }).eq("day", today);
   await client.from("daily_usage").delete().eq("day", today);
   expect(await totals()).toEqual(after);
+});
+
+test("a return within a week is added to the day the visitor was new", async () => {
+  const client = createClient(url, anonKey, options);
+  const today = new Date().toLocaleDateString("en-CA", { timeZone: "America/New_York" });
+  const day = new Date(Date.parse(today) - 3 * 86_400_000).toISOString().slice(0, 10);
+  await admin.from("daily_usage").upsert({ day, new_visitors: 5, came_back_in_week: 1 });
+
+  expect((await client.rpc("record_visitor", { p_days_since_first: 3 })).error).toBeNull();
+  const { data } = await admin.from("daily_usage").select("new_visitors, came_back_in_week").eq("day", day).single();
+  expect(data).toEqual({ new_visitors: 5, came_back_in_week: 2 });
+});
+
+test("a stranger can add to the ad totals but not read or change them", async () => {
+  const client = createClient(url, anonKey, options);
+  const day = new Date().toLocaleDateString("en-CA", { timeZone: "America/New_York" });
+  for (const p_step of ["arrived", "stayed_30s", "stayed_2m", "show", "ticket"]) {
+    expect((await client.rpc("record_ad_visit", { p_step, p_campaign: "made up by a stranger" })).error).toBeNull();
+  }
+  expect((await client.rpc("record_ad_visit", { p_step: "other", p_campaign: "jams_test_1" })).error?.code).toBe("22023");
+  expect((await client.from("ad_visits").select("*")).error?.code).toBe("42501");
+  await client.from("ad_visits").update({ arrived: 999 }).eq("day", day);
+  const { data } = await admin.from("ad_visits").select("*").eq("day", day).eq("campaign", "other").single();
+  expect(data.arrived).toBeLessThan(999);
+  for (const column of ["arrived", "stayed_30s", "stayed_2m", "opened_show", "opened_ticket_link"]) {
+    expect(data[column], column).toBeGreaterThan(0);
+  }
+
+  await client.rpc("record_ad_visit", { p_step: "arrived", p_campaign: "jams_test_1" });
+  const { data: rows } = await admin.from("ad_visits").select("campaign").eq("day", day).order("campaign");
+  expect(rows, "unknown names share one row").toEqual([{ campaign: "jams_test_1" }, { campaign: "other" }]);
 });

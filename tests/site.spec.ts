@@ -24,7 +24,6 @@ const test = base.extend({
     // The site drops shows that are over, so the page's clock stays at noon on the seed's date.
     const night = new Date(Date.now() - 4 * 3_600_000).toLocaleDateString("en-CA", { timeZone: "America/New_York" });
     await page.clock.setFixedTime(new Date(`${night}T17:00:00Z`));
-    await page.addInitScript(() => localStorage.setItem("backstagemap_welcomed", "1"));
     await use(page);
   },
 });
@@ -37,18 +36,17 @@ const pin = (page: Page, name: string | RegExp) => page.locator(".maplibregl-mar
 
 const TONIGHT = ["Sample Open Mic", "Sample Headliner", "Sample Quartet", "Wrong Listing", "Sample Late Set"];
 
-test("welcomes a first-time visitor", async ({ page }) => {
-  await page.addInitScript(() => localStorage.removeItem("backstagemap_welcomed"));
+test("says what the site is for on the opening screen, with nothing in front of the map", async ({ page }) => {
   await page.goto("/");
-  await page.getByRole("button", { name: "Show me tonight" }).click();
-  await expect(page.getByRole("dialog")).toBeHidden();
-  expect(await page.evaluate(() => localStorage.getItem("backstagemap_welcomed"))).toBe("1");
-  await expect(list(page).getByText("Sample Quartet")).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Live music tonight at the small spots in your neighborhood");
+  await expect(page.getByRole("heading", { level: 1 })).toBeInViewport({ ratio: 1 });
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(page.getByText("check with the venue before you head out")).toBeVisible();
 });
 
 test("opens on the map with tonight's shows, and leaves out hidden and past ones", async ({ page }) => {
   await page.goto("/");
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Tonight on the map: live music in New York City");
+  await expect(page.getByRole("heading", { level: 2, name: "Tonight" })).toBeVisible();
   await expect(list(page).getByRole("listitem")).toHaveCount(TONIGHT.length);
   await expect(list(page).getByRole("listitem")).toContainText(TONIGHT);
   // The show with votes against it stays, and one with no stated price says so.
@@ -139,6 +137,49 @@ for (const { option, shows } of filterCases) {
   });
 }
 
+test("a link opens the map with its filters on, says so, and keeps the ad's tags", async ({ page }) => {
+  await page.goto("/?night=tonight&styles=jazz,roots,world,indie,hiphop,classical,live&utm_medium=cpc&utm_term=live%20music");
+  await expect(main(page).getByText("Hiding: Open mics and jams, DJs.")).toBeInViewport({ ratio: 1 });
+  await expect(list(page).getByRole("listitem")).toHaveCount(2);
+  await expect(list(page).getByRole("listitem")).toContainText(["Sample Headliner", "Sample Quartet"]);
+  expect(page.url()).toContain("utm_medium=cpc&utm_term=live%20music");
+
+  await main(page).getByRole("button", { name: "Clear", exact: true }).click();
+  await expect(list(page).getByRole("listitem")).toHaveCount(TONIGHT.length);
+  await expect(main(page).getByText("Hiding:")).toHaveCount(0);
+});
+
+test("a link opens the lists with its filters on", async ({ page }) => {
+  await page.goto("/tonight?styles=jam&prices=free");
+  await expect(main(page).getByText("Showing: Open mics and jams, Free.")).toBeVisible();
+  await expect(main(page).getByRole("listitem")).toHaveCount(1);
+  await page.goto("/week?styles=jam");
+  await expect(main(page).getByText("Showing: Open mics and jams.")).toBeVisible();
+  await expect(main(page).getByRole("listitem")).toContainText(["Sample Open Mic", "Tomorrow Session"]);
+});
+
+for (const path of ["/", "/tonight"]) {
+  test(`a link to ${path} never opens on an empty night`, async ({ page }) => {
+    // By 9 PM the only open mic of the night is over.
+    const now = await page.evaluate(() => Date.now());
+    await page.clock.setFixedTime(new Date(now + 9 * 3_600_000));
+    await page.goto(`${path}?styles=jam`);
+    await expect(main(page).getByRole("listitem")).toHaveCount(1);
+    await expect(main(page).getByRole("listitem")).toContainText("Tomorrow Session");
+    await expect(main(page).getByText("None tonight. This is the next night.")).toBeVisible();
+
+    // Changing something keeps the visitor on the night they are looking at.
+    if (path === "/") await main(page).getByRole("button", { name: "Clear", exact: true }).click();
+    else await page.getByRole("navigation", { name: "Filters" }).getByRole("button", { name: "All", exact: true }).click();
+    await expect(night(page, 1)).toHaveAttribute("aria-pressed", "true");
+    await expect(main(page).getByText("None tonight")).toHaveCount(0);
+
+    await page.goto(`${path}?styles=classical`);
+    await expect(main(page).getByText("None listed soon, so here's everything.")).toBeVisible();
+    await expect(main(page).getByRole("listitem").first()).toBeVisible();
+  });
+}
+
 test("this week, search and the open mics page list the right shows", async ({ page }) => {
   await page.goto("/week");
   await expect(main(page).getByText("Tomorrow Session")).toBeVisible();
@@ -222,6 +263,19 @@ test("the theme switch is remembered", async ({ page }) => {
   await expect(page.locator("html")).toHaveClass(/dark/);
 });
 
+test("the lines under page titles don't break", async ({ page }) => {
+  for (const path of ["/tonight?styles=jam", "/week?styles=jam", "/open-mics-and-jams/nyc", "/tonight/jazz", "/worth-going-out", "/picks", "/saved", "/feedback", "/privacy"]) {
+    await page.goto(path);
+    const lead = main(page).locator("h1 + p");
+    await expect(lead).not.toContainText("Loading");
+    // Phones give each sentence its own line; elsewhere they share one.
+    for (const part of isPhone(page) ? await lead.locator("> span").all() : [lead]) {
+      const lines = await part.evaluate((el) => Math.round(el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight)));
+      expect(lines, `${path}: ${await part.textContent()}`).toBe(1);
+    }
+  }
+});
+
 test("no page scrolls sideways on a small phone", async ({ page }) => {
   test.skip(!isPhone(page), "phones only");
   await page.setViewportSize({ width: 320, height: 640 });
@@ -288,6 +342,33 @@ test("counts a visit once, and only after a real action", async ({ page }) => {
   await expect.poll(() => sent.at(-1), "a new day is a new visit").toEqual({ p_action: "filter", p_new_visit: true });
 });
 
+/** What the site handed to Google Analytics, whose own script the tests can't load. */
+const toldGoogle = (page: Page) =>
+  page.evaluate(() => ((window as unknown as { dataLayer?: IArguments[] }).dataLayer ?? []).map((a) => Array.from(a)));
+const choose = (page: Page, analytics: boolean, recordings: boolean) =>
+  page.addInitScript(
+    (choices) => localStorage.setItem("backstagemap_choices", choices),
+    JSON.stringify({ analytics, recordings }),
+  );
+
+test("tells Google Analytics where visitors go and get stuck", async ({ page }) => {
+  await watchCounter(page);
+  await choose(page, true, false);
+  const events = async () => (await toldGoogle(page)).filter(([kind]) => kind === "event");
+  await page.goto("/");
+  await night(page, 1).click();
+  await list(page).getByText("Tomorrow Session").click();
+  await page.getByRole("button", { name: "Save", exact: true }).first().click();
+  await page.getByRole("button", { name: "Saved", exact: true }).first().click();
+  await expect
+    .poll(async () => (await events()).map(([, name]) => name))
+    .toEqual(["change_date", "open_show", "save_show"]);
+
+  await page.getByRole("link", { name: "Search" }).first().click();
+  await page.getByRole("searchbox").pressSequentially("Zzzz", { delay: 30 });
+  await expect.poll(async () => (await events()).slice(3), "once, after the typing stops").toEqual([["event", "search_empty", { search_term: "zzzz" }]]);
+});
+
 test("counts moving the map, but not opening it", async ({ page }) => {
   const sent = await watchCounter(page);
   await page.goto("/");
@@ -315,12 +396,185 @@ test("doesn't count automated browsers or a browser that opted out", async ({ pa
   await page.goto("/?count=off");
   await expect(page.getByText("Visits from this browser aren't counted", { exact: true })).toBeVisible();
   await expect(page).toHaveURL("/");
+  await choose(page, true, true);
   await page.goto("/");
   await night(page, 1).click();
   await page.waitForTimeout(300);
   expect(sent, "opted out").toEqual([]);
+  expect(await toldGoogle(page), "opted out of Google Analytics").toEqual([]);
 
   await page.goto("/?count=on");
   await night(page, 1).click();
   await expect.poll(() => sent).toEqual([{ p_action: "filter", p_new_visit: true }]);
+});
+
+const panel = (page: Page) => page.getByRole("region", { name: "Cookies and recordings" });
+
+/** Collects requests for the scripts that need a yes. */
+function watchTags(page: Page) {
+  const asked: string[] = [];
+  page.on("request", (r) => {
+    const { hostname } = new URL(r.url());
+    if (["www.clarity.ms", "www.googletagmanager.com"].includes(hostname)) asked.push(hostname);
+  });
+  return asked;
+}
+
+test("asks on arrival, and loads nothing unless accepted", async ({ page }) => {
+  const tags = watchTags(page);
+  await watchCounter(page);
+  await page.goto("/");
+  await expect(panel(page)).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1 })).toBeInViewport({ ratio: 1 });
+  await night(page, 1).click();
+  await expect(list(page).getByText("Tomorrow Session"), "the page works without an answer").toBeVisible();
+  expect(tags, "no answer").toEqual([]);
+
+  await panel(page).getByRole("button", { name: "Reject all" }).click();
+  await page.reload();
+  await expect(list(page).getByText("Sample Quartet")).toBeVisible();
+  await expect(panel(page), "asked once").toHaveCount(0);
+  expect(tags, "rejected").toEqual([]);
+});
+
+test("accepting all starts both, and choices can be changed later", async ({ page }) => {
+  const tags = watchTags(page);
+  await watchCounter(page);
+  // The ad's tags have to survive moving to another page before the answer.
+  await page.goto("/?utm_source=google&utm_medium=cpc&utm_campaign=test&utm_term=jazz");
+  await list(page).getByText("Sample Quartet").click();
+  await panel(page).getByRole("button", { name: "Accept all" }).click();
+  await expect.poll(() => [...tags].sort()).toEqual(["www.clarity.ms", "www.googletagmanager.com"]);
+  expect((await toldGoogle(page)).find(([kind]) => kind === "config")).toEqual([
+    "config",
+    "G-V19YG451YT",
+    { campaign_source: "google", campaign_medium: "cpc", campaign_name: "test", campaign_term: "jazz" },
+  ]);
+
+  await page.goto("/privacy");
+  await page.context().addCookies([{ name: "_ga", value: "x", url: page.url() }]);
+  await expect.poll(() => tags.length, "both start again on a new page").toBe(4);
+  tags.length = 0;
+  await page.getByRole("button", { name: "Change your choices" }).click();
+  await expect(panel(page).getByLabel("Analytics cookies")).toBeChecked();
+  await panel(page).getByLabel("Analytics cookies").uncheck();
+  await panel(page).getByRole("button", { name: "Save" }).click();
+  await expect.poll(() => tags, "starts afresh with recordings only").toEqual(["www.clarity.ms"]);
+  expect((await page.context().cookies()).map((c) => c.name)).not.toContain("_ga");
+});
+
+test("choosing one leaves the other off", async ({ page }) => {
+  const tags = watchTags(page);
+  await watchCounter(page);
+  await page.goto("/");
+  await panel(page).getByRole("button", { name: "Choose" }).click();
+  await expect(panel(page).getByLabel("Recordings")).not.toBeChecked();
+  await panel(page).getByLabel("Analytics cookies").check();
+  await panel(page).getByRole("button", { name: "Save" }).click();
+  await expect.poll(() => tags).toEqual(["www.googletagmanager.com"]);
+  await expect(panel(page)).toHaveCount(0);
+});
+
+/** Pretends the visitor's address is in this country. Without it the country is unknown. */
+const from = (page: Page, country: string) => page.route("**/api/country", (route) => route.fulfill({ body: country }));
+
+test("in the US, Google Analytics is on and only recordings are asked about", async ({ page }) => {
+  const tags = watchTags(page);
+  await watchCounter(page);
+  await from(page, "US");
+  await page.goto("/");
+  await expect.poll(() => tags, "before any answer").toEqual(["www.googletagmanager.com"]);
+  await expect(panel(page)).toContainText("We use Google Analytics cookies on all visits from the US.");
+  await expect(panel(page).getByRole("button")).toHaveText(["Allow recording", "Don't record"]);
+
+  await panel(page).getByRole("button", { name: "Don't record" }).click();
+  await page.goto("/privacy");
+  await expect.poll(() => tags, "still on, without recordings").toEqual(Array(2).fill("www.googletagmanager.com"));
+  await page.getByRole("button", { name: "Change your choices" }).click();
+  await panel(page).getByRole("button", { name: "Allow recording" }).click();
+  await expect.poll(() => tags.at(-1)).toBe("www.clarity.ms");
+
+  // The one way out it offers has to work, cookies included.
+  await page.context().addCookies([{ name: "_ga", value: "x", url: page.url() }]);
+  tags.length = 0;
+  await page.getByRole("link", { name: "opening this link" }).click();
+  await expect(page.getByText("Visits from this browser aren't counted", { exact: true })).toBeVisible();
+  await page.goto("/");
+  await expect(list(page).getByText("Sample Quartet")).toBeVisible();
+  expect(tags).toEqual([]);
+  expect((await page.context().cookies()).map((c) => c.name)).not.toContain("_ga");
+});
+
+test("outside the US and Europe, Google Analytics is on until turned off", async ({ page }) => {
+  const tags = watchTags(page);
+  await watchCounter(page);
+  await from(page, "IN");
+  await page.goto("/");
+  await expect.poll(() => tags, "before any answer").toEqual(["www.googletagmanager.com"]);
+  await panel(page).getByRole("button", { name: "Choose" }).click();
+  await expect(panel(page).getByLabel("Analytics cookies")).toBeChecked();
+  await expect(panel(page).getByLabel("Recordings")).not.toBeChecked();
+  await panel(page).getByLabel("Analytics cookies").uncheck();
+  tags.length = 0;
+  await panel(page).getByRole("button", { name: "Save" }).click();
+  await expect(panel(page)).toHaveCount(0);
+  await expect(list(page).getByText("Sample Quartet")).toBeVisible();
+  await page.goto("/privacy");
+  await expect(page.getByRole("button", { name: "Change your choices" })).toBeVisible();
+  await page.waitForTimeout(300);
+  expect(tags, "a no stands").toEqual([]);
+});
+
+test("someone who answered in the US is asked about analytics in Europe", async ({ page }) => {
+  const tags = watchTags(page);
+  await watchCounter(page);
+  await page.addInitScript(() => localStorage.setItem("backstagemap_choices", JSON.stringify({ recordings: false })));
+  await from(page, "FR");
+  await page.goto("/");
+  await expect(panel(page).getByRole("button", { name: "Reject all" })).toBeVisible();
+  expect(tags).toEqual([]);
+});
+
+test("never asks a browser that signals no, or opted out", async ({ page }) => {
+  const tags = watchTags(page);
+  await from(page, "US");
+  await watchCounter(page);
+  await page.goto("/?count=off");
+  await expect(list(page).getByText("Sample Quartet")).toBeVisible();
+  await page.goto("/");
+  await expect(list(page).getByText("Sample Quartet")).toBeVisible();
+  await expect(panel(page)).toHaveCount(0);
+  await page.evaluate(() => localStorage.removeItem("backstagemap_dont_count"));
+  await page.addInitScript(() => Object.defineProperty(navigator, "globalPrivacyControl", { get: () => true }));
+  await page.goto("/");
+  await expect(list(page).getByText("Sample Quartet")).toBeVisible();
+  await expect(panel(page)).toHaveCount(0);
+  expect(tags).toEqual([]);
+});
+
+test("search keeps its words through going back, but out of the address", async ({ page }) => {
+  await page.goto("/search");
+  await page.getByRole("searchbox").fill("Quartet");
+  await page.getByRole("link", { name: /Sample Quartet/ }).click();
+  await expect(page).toHaveURL(/\/event\//);
+  await page.goBack();
+  await expect(page.getByRole("searchbox")).toHaveValue("Quartet");
+  expect(page.url()).not.toContain("Quartet");
+});
+
+test("counts an ad's arrival on the app's own pages, and nothing the visitor didn't do", async ({ page }) => {
+  const sent = await watchCounter(page);
+  const steps: string[] = [];
+  await page.route("**/rpc/record_ad_visit", (route) => {
+    steps.push(route.request().postDataJSON().p_step);
+    return route.fulfill({ status: 204 });
+  });
+  for (const path of ["/", "/week", "/tonight"]) {
+    await page.goto(`${path}?utm_medium=cpc&utm_campaign=jams_test_1`);
+    await expect(page.getByRole("link", { name: /Sample Quartet/ }).first()).toBeVisible();
+    expect(steps, path).toEqual(["arrived"]);
+    await page.evaluate(() => sessionStorage.clear());
+    steps.length = 0;
+  }
+  expect(sent).toEqual([]);
 });
