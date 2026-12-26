@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Sheet, SheetButtons } from "@/components/sheets/Sheet";
 import { useSite } from "@/hooks/useSite";
-import { dayLabel, formatTime, priceLabel, timesLabel } from "@/lib/eventFormat";
+import { dayLabel, formatTime, knownPrice, timesLabel } from "@/lib/eventFormat";
 import { shareOrCopy, type ShareResult } from "@/lib/share";
 import { countHumanAction } from "@/lib/humanVisits";
 import { button } from "@/lib/ui";
@@ -35,7 +35,7 @@ export function ShareSheet({ show }: { show: EventWithVenue }) {
           <span>
             {show.venues.name}, {dayLabel(show.date)}
           </span>
-          <span className="flex-none">{show.price_type || show.price_amount ? priceLabel(show) : ""}</span>
+          <span className="flex-none">{knownPrice(show)}</span>
         </p>
       </div>
       <SheetButtons>

@@ -4,15 +4,17 @@
 
 import { z } from "zod";
 import {
+  belongsToShow,
   eventTypeFrom,
   genresIn,
   isPlainKaraoke,
+  isSettled,
   priceFromQuote,
   quotable,
   quoteOnPage,
   setTimes,
   type Genre,
-  type PriceType,
+  type Price,
 } from "./listingFacts.js";
 
 export const NYC_TZ = "America/New_York";
@@ -419,9 +421,7 @@ const ModelEventSchema = z.object({
 type ModelEvent = z.infer<typeof ModelEventSchema>;
 
 /** A show ready to save: its price, genres and type are backed by words on the page. */
-export type ExtractedEvent = Omit<ModelEvent, "price_text" | "price_type" | "price_amount" | "genre_text"> & {
-  price_type: PriceType | null;
-  price_amount: number | null;
+export type ExtractedEvent = Omit<ModelEvent, "price_text" | "price_type" | "price_amount" | "genre_text"> & Price & {
   genres: Genre[];
   /** Later sets of the same show that day, as HH:MM. */
   later_times: string[];
@@ -429,6 +429,12 @@ export type ExtractedEvent = Omit<ModelEvent, "price_text" | "price_type" | "pri
 
 /** Two listings are the same show when the date and the normalized name match. */
 export const showKey = (e: Pick<ExtractedEvent, "date" | "event_name">) => `${e.date}|${normalizeName(e.event_name)}`;
+
+/** Orders prices by how much they tell: nothing, a kind without an amount, then a price by its confidence. */
+export function priceRank(p: Price): number {
+  if (!isSettled(p)) return p.price_type ? 1 : 0;
+  return p.price_confidence === "high" ? 4 : p.price_confidence === "medium" ? 3 : 2;
+}
 
 /** Joins repeated listings of a show into one, keeping every set time and whatever either one knows. */
 export function mergeShows(events: ExtractedEvent[]): ExtractedEvent[] {
@@ -440,7 +446,7 @@ export function mergeShows(events: ExtractedEvent[]): ExtractedEvent[] {
       continue;
     }
     const [time_start, ...later_times] = setTimes(first.time_start, ...first.later_times, e.time_start, ...e.later_times);
-    const better = first.price_type === null || (first.price_amount === null && e.price_amount !== null) ? e : first;
+    const better = priceRank(e) > priceRank(first) ? e : first;
     shows.set(showKey(e), {
       ...first,
       artist_name: first.artist_name ?? e.artist_name,
@@ -450,6 +456,8 @@ export function mergeShows(events: ExtractedEvent[]): ExtractedEvent[] {
       later_times,
       price_type: better.price_type,
       price_amount: better.price_amount,
+      price_confidence: better.price_confidence,
+      price_checked_at: better.price_checked_at,
       genres: first.genres.length > 0 ? first.genres : e.genres,
     });
   }
@@ -491,6 +499,7 @@ export function cleanEvents(raw: unknown[], today: string, sourceText?: string):
   const normalizedSource = sourceText === undefined ? null : normalizeName(sourceText);
   const page = quotable(sourceText ?? "");
   const out: ExtractedEvent[] = [];
+  const names = raw.map((item) => String((item as { event_name?: unknown } | null)?.event_name ?? ""));
   for (const item of raw) {
     const parsed = ModelEventSchema.safeParse(item);
     if (!parsed.success) continue;
@@ -498,10 +507,13 @@ export function cleanEvents(raw: unknown[], today: string, sourceText?: string):
     if (!e.is_music_event || isPlainKaraoke(e.event_name)) continue;
     if (e.date < today || e.date > last) continue;
     if (normalizedSource !== null && !isGrounded(e, normalizedSource)) continue;
+    const quote = quoteOnPage(price_text, page);
+    const price = priceFromQuote(quote, { type: price_type, amount: price_amount });
+    if (quote && isSettled(price)) price.price_confidence = belongsToShow(quote, e.event_name, names, page) ? "high" : "medium";
     out.push({
       ...e,
       event_type: eventTypeFrom(e.event_type, e.event_name, e.description),
-      ...priceFromQuote(quoteOnPage(price_text, page), { type: price_type, amount: price_amount }),
+      ...price,
       genres: genresIn(e.event_name, e.artist_name, quoteOnPage(genre_text, page)),
       later_times: [],
     });

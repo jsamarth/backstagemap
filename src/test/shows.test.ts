@@ -17,6 +17,7 @@ const show = (more: Partial<EventWithVenue> = {}, neighborhood: string | null = 
     time_start: "20:00:00",
     event_type: "live_band",
     price_type: "free",
+    price_confidence: null,
     genres: [],
     later_times: [],
     venues: { id: venue, name: venue, address: "1 Test St, Brooklyn, NY", neighborhood },

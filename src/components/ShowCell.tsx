@@ -1,6 +1,7 @@
 import { Link } from "react-router-dom";
+import { Price } from "@/components/Price";
 import { ShowName } from "@/components/ShowName";
-import { priceLabel, timesLabel } from "@/lib/eventFormat";
+import { timesLabel } from "@/lib/eventFormat";
 import { countHumanAction } from "@/lib/humanVisits";
 import { placeOf } from "@/lib/shows";
 import { showPath } from "@/lib/utils";
@@ -15,7 +16,7 @@ export function ShowCell({ show }: { show: EventWithVenue }) {
         <ShowName show={show} className="text-xl md:text-[17px]" />
         <span className="block">{show.venues.name}</span>
         <span className="block">
-          {placeOf(show)} · {priceLabel(show)}
+          {placeOf(show)} · <Price show={show} />
         </span>
       </Link>
     </li>

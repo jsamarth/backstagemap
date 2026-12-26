@@ -28,6 +28,23 @@ import {
   viewcyTimesToNewYork,
   type ExtractedEvent,
 } from "./scrapeRules.js";
+import { isSettled, type Price } from "./listingFacts.js";
+import {
+  housePrice,
+  houseRules,
+  infoPages,
+  onOwnSite,
+  priceFromShowPage,
+  priceLines,
+  pricesPrompt,
+  pricesSystemPrompt,
+  reportPricesTool,
+  showPages,
+  showsToCheck,
+  withSavedPrice,
+  type PageRead,
+  type ShowPage,
+} from "./showPrices.js";
 import { serviceClient } from "./supabase.js";
 
 const MODEL = "gpt-4o-mini";
@@ -35,6 +52,9 @@ export const USER_AGENT = "Mozilla/5.0 (compatible; BackstageMapBot/1.0; +https:
 const MIN_PAGE_CHARS = 1200; // Shorter plain-fetch pages are usually JavaScript shells.
 const MAX_MODEL_CHARS = 60_000;
 const VENUE_TIMEOUT_MS = 150_000;
+// Reading more pages for prices starts only this early into a venue, and stops in time for the rest.
+const PRICES_START_BY_MS = 90_000;
+const PRICES_STOP_BY_MS = 100_000;
 
 function openaiClient(): OpenAI {
   const apiKey = process.env.OPENAI_API_KEY;
@@ -209,17 +229,104 @@ export async function rereadWithBrowser(
   subUrls: string[],
   readByFetch: Set<string>,
   today: string,
-): Promise<{ events: ExtractedEvent[]; source: string } | null> {
+): Promise<{ events: ExtractedEvent[]; source: string; text: string } | null> {
   const source = subUrls[0] ?? venue.website_url;
   if (!process.env.FIRECRAWL_API_KEY || !isMusicVenue(venue.name) || !readByFetch.has(source)) return null;
   try {
     const text = await renderPage(supabase, source);
-    return { events: cleanEvents(await analyzeCalendar(openai, venue.name, text, today), today, text), source };
+    return { events: cleanEvents(await analyzeCalendar(openai, venue.name, text, today), today, text), source, text };
   } catch (err) {
     if (err instanceof FirecrawlBudgetError || err instanceof RobotsBlockedError) throw err;
     console.warn(`[pipeline] second look failed for ${source}: ${(err as Error).message}`);
     return null;
   }
+}
+
+/** A page on the venue's own site, by plain fetch only. Null when it can't or shouldn't be read. */
+async function readOwnPage(url: string, pages: PageRead[]): Promise<string | null> {
+  try {
+    await checkRobots(url);
+    const res = await fetchWithTimeout(
+      url,
+      { headers: { "user-agent": USER_AGENT, accept: "text/html,application/xhtml+xml" }, redirect: "follow" },
+      10_000,
+    );
+    if (res.url && !onOwnSite(res.url, pages)) return null;
+    if (res.url && new URL(res.url).origin !== new URL(url).origin) await checkRobots(res.url);
+    if (!res.ok || !(res.headers.get("content-type") ?? "").includes("html")) return null;
+    return pageToText(await res.text(), res.url || url);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Looks past the calendar for the shows that still have no sure price: on each show's own page,
+ * then for the venue's usual price. Returns the shows whose price or last look changed.
+ */
+export async function findPrices(
+  openai: OpenAI,
+  events: ExtractedEvent[],
+  pages: PageRead[],
+  stopAt: number,
+  now = new Date(),
+): Promise<ExtractedEvent[]> {
+  const links = showPages(events, pages);
+  const queue = showsToCheck(events, links);
+  const unpriced = events.filter((e) => !isSettled(e));
+  if (queue.length === 0 && unpriced.length === 0) return [];
+
+  const info = unpriced.length > 0 ? await Promise.all(infoPages(pages).map((url) => readOwnPage(url, pages))) : [];
+  const venueLines = [pages[0]?.text ?? "", ...info].map((t) => priceLines(t ?? "")).filter(Boolean).join("\n");
+
+  const read: ShowPage[] = [];
+  const looked: ExtractedEvent[] = [];
+  // Several nights of one show can share a page.
+  const texts = new Map<string, Promise<string | null>>();
+  const reader = async () => {
+    while (queue.length > 0 && Date.now() < stopAt) {
+      const event = queue.shift()!;
+      const url = links.get(showKey(event))!;
+      if (!texts.has(url)) texts.set(url, readOwnPage(url, pages));
+      const text = await texts.get(url)!;
+      looked.push(event);
+      if (text && priceLines(text)) read.push({ event, text });
+    }
+  };
+  await Promise.all(Array.from({ length: 3 }, reader));
+
+  let said: Record<string, unknown> = {};
+  if (read.length > 0 || venueLines) {
+    const completion = await openai.chat.completions.create(
+      {
+        model: MODEL,
+        temperature: 0,
+        messages: [
+          { role: "system", content: pricesSystemPrompt },
+          { role: "user", content: pricesPrompt(read, venueLines).slice(0, MAX_MODEL_CHARS) },
+        ],
+        tools: [reportPricesTool],
+        tool_choice: { type: "function", function: { name: "report_prices" } },
+      },
+      { timeout: 25_000, maxRetries: 0 },
+    );
+    const call = completion.choices[0]?.message?.tool_calls?.[0];
+    if (call?.type === "function") said = argsOf(call);
+  }
+
+  const found = new Map<string, Price>();
+  for (const row of Array.isArray(said.shows) ? (said.shows as { show?: unknown; price_text?: unknown }[]) : []) {
+    const page = read[Number(row?.show) - 1];
+    const price = page && priceFromShowPage(page, row.price_text);
+    if (price) found.set(showKey(page.event), price);
+  }
+  const rules = houseRules(said.house, venueLines);
+  const wasLookedAt = new Set(looked.map(showKey));
+  return events.flatMap((e) => {
+    const price = found.get(showKey(e)) ?? (isSettled(e) ? null : housePrice(e, rules));
+    if (!price && !wasLookedAt.has(showKey(e))) return [];
+    return [{ ...e, ...price, price_checked_at: now.toISOString() }];
+  });
 }
 
 export type DueVenue = {
@@ -242,26 +349,38 @@ export type VenueResult = {
   error?: string;
 };
 
-/** What is known about who plays this venue's saved shows, such as "American jazz cellist", by show. */
-async function performerNotes(supabase: SupabaseClient, venueId: string, today: string): Promise<Map<string, string[]>> {
+type Saved = {
+  /** What is known about who plays, such as "American jazz cellist", by show. */
+  notes: Map<string, string[]>;
+  prices: Map<string, Price>;
+};
+
+/** What earlier runs learned about this venue's shows from other pages and sources. */
+async function savedShows(supabase: SupabaseClient, venueId: string, today: string): Promise<Saved> {
   const { data, error } = await supabase
     .from("events")
-    .select("date, event_name, event_performers(performers(kind, description))")
+    .select(
+      "date, event_name, price_type, price_amount, price_confidence, price_checked_at, event_performers(performers(kind, description))",
+    )
     .eq("venue_id", venueId)
     .gte("date", today);
-  // Only a genre depends on this, so a failed read shouldn't cost the venue its shows.
-  if (error) console.warn(`[pipeline] performer notes failed for ${venueId}: ${error.message}`);
-  type Row = {
+  // Only genres and prices depend on this, so a failed read shouldn't cost the venue its shows.
+  if (error) console.warn(`[pipeline] saved shows failed for ${venueId}: ${error.message}`);
+  type Row = Price & {
     date: string;
     event_name: string;
     event_performers: { performers: { kind: string; description: string | null } | null }[];
   };
-  return new Map(
-    ((data ?? []) as unknown as Row[]).map((row) => [
-      showKey(row),
-      row.event_performers.flatMap(({ performers: p }) => (p?.kind === "musician" && p.description ? [p.description] : [])),
-    ]),
-  );
+  const rows = (data ?? []) as unknown as Row[];
+  return {
+    notes: new Map(
+      rows.map((row) => [
+        showKey(row),
+        row.event_performers.flatMap(({ performers: p }) => (p?.kind === "musician" && p.description ? [p.description] : [])),
+      ]),
+    ),
+    prices: new Map(rows.map((row) => [showKey(row), row])),
+  };
 }
 
 async function upsertEvents(
@@ -283,6 +402,8 @@ async function upsertEvents(
     later_times: e.later_times,
     price_type: e.price_type,
     price_amount: e.price_amount,
+    price_confidence: e.price_confidence,
+    price_checked_at: e.price_checked_at,
     genres: e.genres.length > 0 ? e.genres : fallbackGenres(venue.name, notes.get(showKey(e))),
     description: e.description ?? null,
     event_type: e.event_type,
@@ -317,8 +438,11 @@ export async function processVenue(
   const likely = isMusicVenue(venue.name) || venue.scrape_status === "extracted";
   const home = await getPageText(supabase, venue.website_url, likely);
   const homeResult = await analyzeHomepage(openai, home.text, today);
-  const homeEvents = cleanEvents(homeResult.events, today, home.text);
-  const notes = await performerNotes(supabase, venue.id, today);
+  const { notes, prices } = await savedShows(supabase, venue.id, today);
+  const clean = (raw: unknown[], text: string) =>
+    cleanEvents(raw, today, text).map((e) => withSavedPrice(e, prices.get(showKey(e)), new Date(startedAt)));
+  const homeEvents = clean(homeResult.events, home.text);
+  const pagesRead: PageRead[] = [{ url: venue.website_url, text: home.text }];
   await upsertEvents(supabase, venue, homeEvents, venue.website_url, new Date().toISOString(), notes);
 
   // Follow up to 3 calendar pages the model pointed to.
@@ -335,6 +459,7 @@ export async function processVenue(
       if (p.status === "fulfilled") {
         if (parts.length === 0) calendarSource = subUrls[i];
         parts.push(`## Source: ${subUrls[i]}\n\n${p.value.text}`);
+        pagesRead.push({ url: subUrls[i], text: p.value.text });
         if (p.value.provider === "fetch") readByFetch.add(subUrls[i]);
       } else if (p.reason instanceof FirecrawlBudgetError || p.reason instanceof RobotsBlockedError) {
         calendarSkipped = p.reason;
@@ -346,7 +471,7 @@ export async function processVenue(
       // The calendar often knows more than the homepage, such as a second set or a price, so a
       // show on both is merged and saved again. mergeShows returns the others as the same objects.
       const saved = new Set(homeEvents);
-      calendarEvents = mergeShows([...homeEvents, ...cleanEvents(raw, today, calendarText)]).filter((e) => !saved.has(e));
+      calendarEvents = mergeShows([...homeEvents, ...clean(raw, calendarText)]).filter((e) => !saved.has(e));
       await upsertEvents(supabase, venue, calendarEvents, calendarSource, new Date().toISOString(), notes);
     }
   }
@@ -354,12 +479,28 @@ export async function processVenue(
   if (homeEvents.length + calendarEvents.length === 0 && !calendarSkipped) {
     const second = await rereadWithBrowser(supabase, openai, venue, subUrls, readByFetch, today);
     if (second) {
-      calendarEvents = second.events;
+      calendarEvents = second.events.map((e) => withSavedPrice(e, prices.get(showKey(e)), new Date(startedAt)));
+      calendarSource = second.source;
+      pagesRead.push({ url: second.source, text: second.text });
       await upsertEvents(supabase, venue, calendarEvents, second.source, new Date().toISOString(), notes);
     }
   }
 
   const total = mergeShows([...homeEvents, ...calendarEvents]).length;
+  // The shows are saved by now, so trouble here only leaves a price unknown until the next scrape.
+  const began = Date.parse(startedAt);
+  if (total > 0 && Date.now() - began < PRICES_START_BY_MS) {
+    try {
+      const onCalendar = new Set(calendarEvents.map(showKey));
+      const homeOnly = homeEvents.filter((e) => !onCalendar.has(showKey(e)));
+      const priced = await findPrices(openai, [...homeOnly, ...calendarEvents], pagesRead, began + PRICES_STOP_BY_MS);
+      const parsedAt = new Date().toISOString();
+      await upsertEvents(supabase, venue, priced.filter((e) => !onCalendar.has(showKey(e))), venue.website_url, parsedAt, notes);
+      await upsertEvents(supabase, venue, priced.filter((e) => onCalendar.has(showKey(e))), calendarSource, parsedAt, notes);
+    } catch (err) {
+      console.warn(`[pipeline] prices failed for ${venue.name}: ${(err as Error).message}`);
+    }
+  }
   // An unread calendar says nothing about the venue's shows, so don't mark it empty.
   if (total === 0 && calendarSkipped) throw calendarSkipped;
   // Only prune when this scrape found shows, or when a venue came up empty twice in a row,
@@ -407,10 +548,12 @@ export async function previewVenue(venueId?: string) {
   let calendar: ExtractedEvent[] = [];
   let droppedAsUngrounded = 0;
   const homepageEvents = cleanEvents(homeResult.events, today, home.text);
+  const pagesRead: PageRead[] = [{ url: venue.website_url, text: home.text }];
   const readByFetch = new Set(home.provider === "fetch" ? [venue.website_url] : []);
   if (subUrls.length > 0) {
     const pages = await Promise.allSettled(subUrls.map((u) => getPageText(supabase, u)));
     pages.forEach((p, i) => {
+      if (p.status === "fulfilled") pagesRead.push({ url: subUrls[i], text: p.value.text });
       if (p.status === "fulfilled" && p.value.provider === "fetch") readByFetch.add(subUrls[i]);
     });
     const text = pages
@@ -428,6 +571,9 @@ export async function previewVenue(venueId?: string) {
     homepageEvents.length + calendar.length === 0
       ? await rereadWithBrowser(supabase, openai, venue, subUrls, readByFetch, today)
       : null;
+  if (second) pagesRead.push({ url: second.source, text: second.text });
+  const shows = mergeShows([...homepageEvents, ...calendar, ...(second?.events ?? [])]);
+  const priced = await findPrices(openai, shows, pagesRead, Date.now() + 40_000);
   return {
     venue,
     today,
@@ -437,7 +583,11 @@ export async function previewVenue(venueId?: string) {
     subUrls,
     homepageEvents,
     calendarEvents: calendar,
-    secondLook: second,
+    secondLook: second?.events ?? null,
+    // Prices found beyond the calendar: on a show's own page or as the venue's usual price.
+    pricesFromOtherPages: priced
+      .filter(isSettled)
+      .map(({ event_name, date, price_type, price_amount, price_confidence }) => ({ event_name, date, price_type, price_amount, price_confidence })),
     // What the model copied from the page, to compare with the prices and genres kept above.
     quotes: rawEvents.map((e) => {
       const { event_name, price_text, genre_text } = e as Record<string, unknown>;

@@ -114,6 +114,7 @@ export function makeSample(tonight = nycTonight()): { venues: Venue[]; shows: Ev
           later_times: null,
           price_type: price < 0.35 ? "free" : price < 0.55 ? "cover" : price < 0.9 ? "ticketed" : null,
           price_amount: price >= 0.35 && price < 0.85 ? 10 + 5 * Math.floor(onNight() * 6) : null,
+          price_confidence: price < 0.25 || (price >= 0.35 && price < 0.65) ? "high" : price < 0.8 ? "medium" : null,
           genres: kind.genres,
           event_type: kind.type,
           source_url: "https://example.com",
