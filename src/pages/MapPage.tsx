@@ -102,7 +102,7 @@ export default function MapPage({ openVenueId }: MapPageProps) {
           <Pitch className="text-balance text-[27px] font-extrabold leading-none tracking-[-.01em] stretch-tight md:text-[46px] md:leading-[.95]">
             Live music {/^To/.test(night) ? night.toLowerCase() : `on ${night}`} at the small spots in your neighborhood
           </Pitch>
-          <p className="pt-1.5 md:pt-3 md:text-lg">{linkNote ?? "Tap your part of New York to see who's playing."}</p>
+          <p className="pt-1.5 md:pt-3 md:text-lg">{linkNote ?? "Tap your area to see who's playing."}</p>
         </div>
         <div className="flex min-h-0 flex-col max-md:border-b-4 md:col-start-2 md:row-span-2 md:row-start-1 md:sticky md:top-[--top] md:h-[calc(100dvh-var(--top)-var(--banner,0px))] md:border-l">
           <nav

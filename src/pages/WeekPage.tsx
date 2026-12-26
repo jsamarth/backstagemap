@@ -11,7 +11,7 @@ import { usePageTitle } from "@/hooks/usePageTitle";
 import { useShows } from "@/hooks/useShows";
 import { useSite } from "@/hooks/useSite";
 import { addDaysISO } from "@/lib/dates";
-import { countShows, longDay, shortDay, sortEvents } from "@/lib/eventFormat";
+import { countShows, monthDay, shortDay, sortEvents } from "@/lib/eventFormat";
 import { filtersInWords, matches } from "@/lib/shows";
 import type { EventWithVenue } from "@/types";
 
@@ -40,11 +40,13 @@ export default function WeekPage() {
     <>
       <PageHead
         title="This week, night by night"
-        lead={
+        lead={[
+          `${monthDay(tonight)} to ${monthDay(last)}.`,
+          filtersInWords(filters),
           <>
-            {longDay(tonight)} to {longDay(last)}. {filtersInWords(filters)} <Highlight>Highlighted</Highlight> means free.
-          </>
-        }
+            <Highlight>Highlighted</Highlight> means free.
+          </>,
+        ]}
       />
       <FilterStrip shows={shows} />
       {loadFailed ? (

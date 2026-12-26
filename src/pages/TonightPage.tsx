@@ -32,15 +32,18 @@ export default function TonightPage() {
       <PageHead
         title={`${night}, by the hour`}
         lead={
-          isLoading ? (
-            `Loading ${longDay(date)}.`
-          ) : loadFailed ? (
-            `${longDay(date)}.`
-          ) : (
-            <>
-              {linkNote} {countShows(matching.length)} on {longDay(date)}. {filtersInWords(filters)} <Highlight>Highlighted</Highlight> means free.
-            </>
-          )
+          isLoading
+            ? [`Loading ${longDay(date)}.`]
+            : loadFailed
+              ? [`${longDay(date)}.`]
+              : [
+                  linkNote,
+                  `${countShows(matching.length)} on ${longDay(date)}.`,
+                  filtersInWords(filters),
+                  <>
+                    <Highlight>Highlighted</Highlight> means free.
+                  </>,
+                ]
         }
       >
         <DayStrip className="md:max-w-full max-md:-mx-4 max-md:mt-3.5 max-md:border-x-0" />

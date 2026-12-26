@@ -73,6 +73,7 @@ describe("open mics and jams", () => {
     expect(eventTypeFrom("live_band", "Monthly Jazz Jam presented by Ridgewood Jazz")).toBe("jam_session");
     expect(eventTypeFrom("live_band", "Sunday Night Traditional Irish Seisiún")).toBe("jam_session");
     expect(eventTypeFrom("open_mic", "Open Decks w/ Steen")).toBe("dj");
+    expect(eventTypeFrom("open_mic", "Piano Karaoke with Ben Easton", "Like an open mic")).toBe("live_band");
     expect(eventTypeFrom("jam_session", "Aeterna Fuse")).toBe("live_band");
     expect(eventTypeFrom("jam_session", "A Tribute to Pearl Jam")).toBe("live_band");
     expect(eventTypeFrom("jam_session", "Live Music w/ Ivan", "Bring your horn, open jam all night")).toBe("jam_session");

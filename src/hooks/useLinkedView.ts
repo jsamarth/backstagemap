@@ -29,9 +29,9 @@ export function useLinkedView() {
     isLooking,
     /** Why the page doesn't show quite what the link asked for. */
     note: next
-      ? `Nothing like that is left ${asked === tonight ? "tonight" : "that night"}, so here's the next night with some.`
+      ? `None ${asked === tonight ? "tonight" : "that night"}. This is the next night.`
       : nothingFits
-        ? "Nothing like that is listed in the next two weeks, so here's everything else."
+        ? "None listed soon, so here's everything."
         : null,
     leave: () => setLink(null),
   };

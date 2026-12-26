@@ -26,7 +26,7 @@ export default function PicksPage() {
 
   return (
     <>
-      <PageHead title="Picks for you" lead="Based on shows you saved or opened. That history stays on this device." />
+      <PageHead title="Picks for you" lead={["Based on shows you saved or opened.", "That history stays on this device."]} />
       <div className="max-w-[1240px] px-4 pb-9 md:px-7 md:pb-12">
         {loadFailed ? (
           <div className="-mx-4 md:-mx-7">

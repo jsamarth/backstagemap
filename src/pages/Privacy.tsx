@@ -32,7 +32,7 @@ export default function Privacy() {
   usePageTitle("Privacy");
   return (
     <>
-      <PageHead title="Privacy" lead="Last updated: December 26, 2026" />
+      <PageHead title="Privacy" lead={["Last updated: December 26, 2026"]} />
       <div className="px-4 pb-9 md:px-7 md:pb-12">
         <div className="max-w-[700px] space-y-8 text-lg leading-[1.55]">
           <p>

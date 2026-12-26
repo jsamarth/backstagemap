@@ -8,7 +8,7 @@ import { usePageTitle } from "@/hooks/usePageTitle";
 import { useShows } from "@/hooks/useShows";
 import { useSite } from "@/hooks/useSite";
 import { addDaysISO } from "@/lib/dates";
-import { dayLabel, longDay, priceLabel, timesLabel } from "@/lib/eventFormat";
+import { dayLabel, priceLabel, timesLabel } from "@/lib/eventFormat";
 import { countHumanAction } from "@/lib/humanVisits";
 import { bestOfEachNight, placeOf, styleLabel } from "@/lib/shows";
 import { showPath } from "@/lib/utils";
@@ -27,7 +27,7 @@ export default function WorthPage() {
     <>
       <PageHead
         title="Worth going out for"
-        lead={`One show a night, ${longDay(tonight)} to ${longDay(last)}. Chosen automatically from the listings, with free shows and regular music rooms first.`}
+        lead={["One a night, picked automatically.", "Free shows and music rooms come first."]}
       />
       {loadFailed ? (
         <LoadError onRetry={retry} />

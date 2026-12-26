@@ -217,7 +217,7 @@ const unbroken = (html: string) =>
   html
     .replace(/(\d) (AM|PM)\b/g, "$1&nbsp;$2")
     .replace(/\b(January|February|March|April|May|June|July|August|September|October|November|December) (\d)/g, "$1&nbsp;$2");
-const para = (text: string) => `<p class="mt-3 max-w-[680px] text-pretty text-[17px] md:text-lg">${unbroken(escapeHtml(text))}</p>`;
+const para = (text: string) => `<p class="mt-3 text-pretty text-[17px] md:text-lg">${unbroken(escapeHtml(text))}</p>`;
 
 function listLd(name: string, url: string, events: SeoEvent[]) {
   return {

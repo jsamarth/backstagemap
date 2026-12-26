@@ -86,6 +86,7 @@ export function eventTypeFrom(said: EventType, name: string, description?: strin
   if (SURE_JAM.test(name)) return "jam_session";
   if (said !== "open_mic" && said !== "jam_session") return said;
   if (/\bopen decks\b/i.test(name)) return "dj";
+  if (/\bkaraoke\b/i.test(name)) return "live_band";
   const text = `${name} | ${description ?? ""}`;
   return OPEN_MIC.test(text) || MAYBE_JAM.test(text) ? said : "live_band";
 }

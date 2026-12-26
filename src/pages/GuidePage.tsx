@@ -8,7 +8,7 @@ import { usePageTitle } from "@/hooks/usePageTitle";
 import { useShows } from "@/hooks/useShows";
 import { useSite } from "@/hooks/useSite";
 import { addDaysISO } from "@/lib/dates";
-import { formatTime, longDay } from "@/lib/eventFormat";
+import { formatTime, longDay, monthDay } from "@/lib/eventFormat";
 import { GUIDES } from "@/lib/shows";
 import { H2, option } from "@/lib/ui";
 
@@ -21,17 +21,16 @@ export default function GuidePage() {
   const list = useMemo(() => shows.filter(guide.matches), [shows, guide]);
   usePageTitle(guide.title);
 
-  const free = list.filter((e) => e.price_type === "free").length;
   const first = formatTime(list[0]?.time_start ?? null);
   const lead = isLoading
-    ? "Loading."
+    ? ["Loading."]
     : loadFailed
-      ? null
+      ? undefined
       : list.length === 0
-        ? `Nothing listed ${guide.when === "week" ? "this week" : "tonight"}. Venues often post theirs closer to the day.`
+        ? [`Nothing listed ${guide.when === "week" ? "this week" : "tonight"}.`, "Venues often post theirs late."]
         : guide.when === "week"
-          ? `${list.length} ${guide.noun} from ${longDay(tonight)} to ${longDay(last)}, ${free} of them free.`
-          : `${list.length} ${guide.noun} on ${longDay(tonight)}.${first ? ` The first starts at ${first}.` : ""}`;
+          ? [`${list.length} listed, ${monthDay(tonight)} to ${monthDay(last)}.`]
+          : [`${list.length} listed on ${longDay(tonight)}.`, first && `The first starts at ${first}.`];
 
   return (
     <>
