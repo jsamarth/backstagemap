@@ -5,10 +5,21 @@
 -- Run this only after the site that lists its columns is live: a page that still asks for
 -- every column gets an error instead of shows.
 --
--- A column added to events later is private until it is added to this list.
+-- Visitors keep every other column the table has when this runs, so it is safe before or after
+-- 20261226000000_show_facts, and safe to run twice. A column added to events later is private
+-- until it is granted.
 
-revoke select on public.events from anon, authenticated;
-grant select (
-  id, venue_id, event_name, artist_name, date, time_start, time_end, price_type, price_amount,
-  event_type, source_url, recurring, parsed_at, created_at, hidden_reason, performers_checked_at
-) on public.events to anon, authenticated;
+do $$
+declare
+  readable text;
+begin
+  select string_agg(quote_ident(column_name), ', ' order by ordinal_position)
+    into readable
+    from information_schema.columns
+   where table_schema = 'public' and table_name = 'events' and column_name <> 'description';
+
+  -- Revoking the table also removes every column grant, so all of them are granted again.
+  revoke select on public.events from anon, authenticated;
+  execute format('grant select (%s) on public.events to anon, authenticated', readable);
+end;
+$$;
