@@ -31,7 +31,7 @@ export default function VenuePage() {
   const address = venue.address.replace(/, USA$/, "");
   return (
     <>
-      <PageHead title={venue.name} lead={venue.neighborhood ? `${address}. ${areaName(venue.neighborhood)}.` : address}>
+      <PageHead title={venue.name} lead={venue.neighborhood ? [`${address}.`, `${areaName(venue.neighborhood)}.`] : [address]}>
         <div className="flex flex-wrap gap-2 max-md:pt-4">
           <a href={directionsUrl(venue)} target="_blank" rel="noopener noreferrer" className={button("solid")}>
             Directions

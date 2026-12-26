@@ -30,6 +30,8 @@ const asDate = (date: string) => new Date(date + "T12:00:00");
 export const dayLabel = (date: string) => format(asDate(date), "EEE, MMM d");
 /** "Saturday, December 26" */
 export const longDay = (date: string) => format(asDate(date), "EEEE, MMMM d");
+/** "December 26" */
+export const monthDay = (date: string) => format(asDate(date), "MMMM d");
 /** "Sat 26" */
 export const shortDay = (date: string) => format(asDate(date), "EEE d");
 

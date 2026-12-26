@@ -166,16 +166,16 @@ for (const path of ["/", "/tonight"]) {
     await page.goto(`${path}?styles=jam`);
     await expect(main(page).getByRole("listitem")).toHaveCount(1);
     await expect(main(page).getByRole("listitem")).toContainText("Tomorrow Session");
-    await expect(main(page).getByText("Nothing like that is left tonight")).toBeVisible();
+    await expect(main(page).getByText("None tonight. This is the next night.")).toBeVisible();
 
     // Changing something keeps the visitor on the night they are looking at.
     if (path === "/") await main(page).getByRole("button", { name: "Clear", exact: true }).click();
     else await page.getByRole("navigation", { name: "Filters" }).getByRole("button", { name: "All", exact: true }).click();
     await expect(night(page, 1)).toHaveAttribute("aria-pressed", "true");
-    await expect(main(page).getByText("Nothing like that")).toHaveCount(0);
+    await expect(main(page).getByText("None tonight")).toHaveCount(0);
 
     await page.goto(`${path}?styles=classical`);
-    await expect(main(page).getByText("Nothing like that is listed in the next two weeks")).toBeVisible();
+    await expect(main(page).getByText("None listed soon, so here's everything.")).toBeVisible();
     await expect(main(page).getByRole("listitem").first()).toBeVisible();
   });
 }
@@ -261,6 +261,19 @@ test("the theme switch is remembered", async ({ page }) => {
   await expect(page.locator("html")).toHaveClass(/dark/);
   await page.reload();
   await expect(page.locator("html")).toHaveClass(/dark/);
+});
+
+test("the lines under page titles don't break", async ({ page }) => {
+  for (const path of ["/tonight?styles=jam", "/week?styles=jam", "/open-mics-and-jams/nyc", "/tonight/jazz", "/worth-going-out", "/picks", "/saved", "/feedback", "/privacy"]) {
+    await page.goto(path);
+    const lead = main(page).locator("h1 + p");
+    await expect(lead).not.toContainText("Loading");
+    // Phones give each sentence its own line; elsewhere they share one.
+    for (const part of isPhone(page) ? await lead.locator("> span").all() : [lead]) {
+      const lines = await part.evaluate((el) => Math.round(el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight)));
+      expect(lines, `${path}: ${await part.textContent()}`).toBe(1);
+    }
+  }
 });
 
 test("no page scrolls sideways on a small phone", async ({ page }) => {

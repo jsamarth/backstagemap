@@ -200,7 +200,6 @@ export const plain = (s: string) =>
 export interface Guide {
   path: string;
   title: string;
-  noun: string;
   /** Tonight only, or the next seven nights. */
   when: "tonight" | "week";
   matches: (e: EventWithVenue) => boolean;
@@ -213,35 +212,30 @@ export const GUIDES: Guide[] = [
   {
     path: "/open-mics-and-jams/nyc",
     title: "Open mics and jams this week",
-    noun: "open mics and jam sessions",
     when: "week",
     matches: (e) => stylesOf(e).includes("jam"),
   },
   {
     path: "/tonight/free-in-brooklyn",
     title: "Free live music in Brooklyn tonight",
-    noun: "free shows",
     when: "tonight",
     matches: isFreeIn("Brooklyn"),
   },
   {
     path: "/tonight/free-in-manhattan",
     title: "Free live music in Manhattan tonight",
-    noun: "free shows",
     when: "tonight",
     matches: isFreeIn("Manhattan"),
   },
   {
     path: "/tonight/jazz",
     title: "Jazz in New York tonight",
-    noun: "jazz shows",
     when: "tonight",
     matches: (e) => stylesOf(e).includes("jazz"),
   },
   {
     path: "/tonight/djs",
     title: "DJs and dancing tonight",
-    noun: "DJ nights",
     when: "tonight",
     matches: (e) => stylesOf(e).includes("dj"),
   },
