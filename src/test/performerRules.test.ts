@@ -10,6 +10,7 @@ import {
   pickMusicBrainz,
   pickSpotify,
   pickWikidata,
+  withoutWrongMatches,
   type WdEntity,
 } from "../../api/_lib/performerRules";
 
@@ -23,6 +24,16 @@ const wd = (id: string, label: string, description: string, claims: Record<strin
   sitelinks: enwiki ? { enwiki: { title: enwiki } } : {},
 });
 const human = { P31: [{ id: "Q5" }] };
+
+describe("known wrong matches", () => {
+  it("drops the Korean singer Andrew Choi but keeps another act with that name", () => {
+    const korean = wd("Q15229870", "Andrew Choi", "South Korean singer and songwriter", human);
+    expect(pickWikidata("Andrew Choi", [korean])?.id).toBe("Q15229870");
+    expect(pickWikidata("Andrew Choi", withoutWrongMatches([korean]))).toBeNull();
+    const spotify = [{ id: "7JBaynR7JFeniONqbnn1U4", name: "Andrew Choi" }, { id: "local", name: "Andrew Choi" }];
+    expect(pickSpotify("Andrew Choi", withoutWrongMatches(spotify))?.id).toBe("local");
+  });
+});
 
 describe("names", () => {
   it("drops placeholders and keeps real names", () => {

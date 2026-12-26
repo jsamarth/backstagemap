@@ -46,6 +46,21 @@ const STOP_NAMES = new Set(
   ].map(normalizeName),
 );
 
+/**
+ * Artists our listings were wrongly matched to: a local player shares the name, and no source lists
+ * the local one, so the rules below can't tell. Ids from Wikidata, MusicBrainz and Spotify.
+ */
+export const WRONG_MATCHES = new Set([
+  // Andrew Choi, the Korean singer. Ours plays jazz at Ornithology.
+  "Q15229870",
+  "3bc0a256-bd32-46af-ba2d-5404dce176fe",
+  "7JBaynR7JFeniONqbnn1U4",
+]);
+
+export function withoutWrongMatches<T extends { id: string }>(items: T[]): T[] {
+  return items.filter((i) => !WRONG_MATCHES.has(i.id));
+}
+
 /** A name worth looking up: has letters, isn't a placeholder, isn't absurdly long. */
 export function isUsableName(name: string): boolean {
   const key = nameKey(name);
