@@ -1,5 +1,5 @@
 import type { VercelRequest, VercelResponse } from "@vercel/node";
-import { serviceClient } from "../_lib/pipeline.js";
+import { serviceClient } from "../_lib/supabase.js";
 import { relocateVenues } from "../_lib/venueRelocation.js";
 
 export const config = { maxDuration: 60 };

@@ -1,7 +1,10 @@
-// The scrape pipeline behind /api/cron/scrape. One invocation scrapes a small batch of
+// The scrape pipeline behind src/trigger/scrapeVenues.ts. One run scrapes a small batch of
 // venues that are due, writes their events, and removes listings that went stale.
+//
+// It runs on Trigger.dev only: Vercel's acceptable use policy doesn't allow scraping, so nothing
+// that Vercel serves (api/*.ts and api/cron/*.ts) may import this file.
 
-import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import type { SupabaseClient } from "@supabase/supabase-js";
 import OpenAI from "openai";
 import { FirecrawlBudgetError, reserveFirecrawlCall } from "./firecrawlBudget.js";
 import { fallbackGenres, isMusicVenue, prioritizeVenues } from "./musicVenues.js";
@@ -25,19 +28,13 @@ import {
   viewcyTimesToNewYork,
   type ExtractedEvent,
 } from "./scrapeRules.js";
+import { serviceClient } from "./supabase.js";
 
 const MODEL = "gpt-4o-mini";
 export const USER_AGENT = "Mozilla/5.0 (compatible; BackstageMapBot/1.0; +https://www.backstagemap.com)";
 const MIN_PAGE_CHARS = 1200; // Shorter plain-fetch pages are usually JavaScript shells.
 const MAX_MODEL_CHARS = 60_000;
 const VENUE_TIMEOUT_MS = 150_000;
-
-export function serviceClient(): SupabaseClient {
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL ?? process.env.SUPABASE_URL ?? process.env.VITE_SUPABASE_URL;
-  const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
-  if (!url || !key) throw new Error("Supabase URL or service role key is not set");
-  return createClient(url, key, { auth: { persistSession: false } });
-}
 
 function openaiClient(): OpenAI {
   const apiKey = process.env.OPENAI_API_KEY;
@@ -388,8 +385,8 @@ export async function processVenue(
 }
 
 /**
- * Reads and parses one venue without changing it or its shows. Used to check the pipeline on a
- * preview deployment before it goes live.
+ * Reads and parses one venue without changing it or its shows. Used to check a change to the
+ * pipeline before it goes live.
  */
 export async function previewVenue(venueId?: string) {
   const supabase = serviceClient();
