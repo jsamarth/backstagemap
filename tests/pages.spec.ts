@@ -8,7 +8,6 @@ const EMPTY = "00000000-0000-4000-8000-0000000000aa";
 test.use({ baseURL: PAGES_URL });
 test.beforeEach(async ({ page }) => {
   await page.route((url) => !["localhost", "127.0.0.1"].includes(url.hostname), (route) => route.abort());
-  await page.addInitScript(() => localStorage.setItem("backstagemap_welcomed", "1"));
 });
 
 test.describe("without JavaScript, as many crawlers read it", () => {
@@ -50,7 +49,7 @@ test("a venue page opens the venue on the map", async ({ page }) => {
   await expect(page.getByRole("region", { name: "Shows" }).getByRole("link", { name: "Sample Quartet" })).toBeVisible();
   await page.getByRole("button", { name: /^Back to / }).click();
   await page.getByRole("button", { name: "Show all neighborhoods" }).click();
-  await expect(page.getByRole("heading", { level: 1 })).toContainText("Tonight on the map");
+  await expect(page.getByRole("heading", { level: 1 })).toContainText("Live music tonight at the small spots");
 });
 
 test("the homepage still starts the map, and a missing page says so", async ({ page }) => {
