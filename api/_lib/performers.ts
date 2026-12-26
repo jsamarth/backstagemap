@@ -5,7 +5,6 @@
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import OpenAI from "openai";
-import { serviceClient } from "./pipeline.js";
 import { nycToday } from "./scrapeRules.js";
 import {
   combine,
@@ -33,6 +32,7 @@ import {
   type SpCandidate,
   type WdEntity,
 } from "./performerRules.js";
+import { serviceClient } from "./supabase.js";
 
 const MODEL = "gpt-4o-mini";
 // Wikidata and MusicBrainz both ask for a descriptive user agent with a contact URL.

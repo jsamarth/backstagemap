@@ -1,0 +1,60 @@
+import { queue, schedules, schemaTask } from "@trigger.dev/sdk";
+import { z } from "zod";
+import { coverageReport, robotsReport } from "../../api/_lib/coverage";
+import { previewVenue, runScrapeBatch } from "../../api/_lib/pipeline";
+import { serviceClient } from "../../api/_lib/supabase";
+
+// The scraper belongs here and not on Vercel, whose acceptable use policy doesn't allow scraping.
+
+// One scrape at a time, so two runs never read the same venue or overspend Firecrawl.
+const scraper = queue({ name: "scraper", concurrencyLimit: 1 });
+
+// A batch stops starting new venues at 200 seconds, and a venue takes at most 150.
+const BATCH = { concurrency: 3, budgetMs: 200_000 };
+const MAX_SECONDS = 420;
+
+async function scrape(options: { limit: number; venueId?: string }) {
+  const summary = await runScrapeBatch({ ...BATCH, ...options });
+  const { results, ...totals } = summary;
+  console.log("[scrape-venues]", totals);
+  // Which venues came back empty or failed, so a lost venue shows up in the logs.
+  console.log(`[scrape-venues] venues ${results.map((r) => `${r.name}: ${r.status} ${r.events}`).join("; ")}`);
+  return summary;
+}
+
+/** Scrapes the next venues that are due. */
+export const scrapeVenues = schedules.task({
+  id: "scrape-venues",
+  // Production only: a development run would write to the live database too.
+  cron: { pattern: "*/30 * * * *", timezone: "America/New_York", environments: ["PRODUCTION"] },
+  queue: scraper,
+  maxDuration: MAX_SECONDS,
+  retry: { maxAttempts: 1 },
+  run: () => scrape({ limit: 6 }),
+});
+
+/** Run by hand from the dashboard's Test page: scrapes one venue now, or only shows what it would find. */
+export const scrapeVenue = schemaTask({
+  id: "scrape-venue",
+  schema: z.object({ venueId: z.string().uuid(), dryRun: z.boolean().default(false) }),
+  queue: scraper,
+  maxDuration: MAX_SECONDS,
+  retry: { maxAttempts: 1 },
+  run: async ({ venueId, dryRun }) => (dryRun ? previewVenue(venueId) : scrape({ limit: 1, venueId })),
+});
+
+/**
+ * Run by hand, changes nothing. "summary" counts venues with shows, "lost" lists those that have
+ * none now, and "robots" lists those whose robots.txt keeps the scraper from a page it reads.
+ */
+export const scraperReport = schemaTask({
+  id: "scraper-report",
+  schema: z.object({ kind: z.enum(["summary", "lost", "robots"]).default("summary") }),
+  maxDuration: MAX_SECONDS,
+  retry: { maxAttempts: 1 },
+  run: async ({ kind }) => {
+    if (kind === "robots") return robotsReport(serviceClient());
+    const { list, ...summary } = await coverageReport(serviceClient());
+    return kind === "lost" ? list.filter((v) => v.upcoming === 0 && (v.past > 0 || v.music)) : summary;
+  },
+});

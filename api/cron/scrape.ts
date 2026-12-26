@@ -1,7 +1,8 @@
 import type { VercelRequest, VercelResponse } from "@vercel/node";
 import { waitUntil } from "@vercel/functions";
 import { coverageReport, robotsReport } from "../_lib/coverage.js";
-import { previewVenue, runScrapeBatch, serviceClient } from "../_lib/pipeline.js";
+import { previewVenue, runScrapeBatch } from "../_lib/pipeline.js";
+import { serviceClient } from "../_lib/supabase.js";
 import { scheduleCaller } from "../_lib/scheduleAuth.js";
 
 // Hobby plans cap functions at 300 seconds. The batch stops starting new venues
