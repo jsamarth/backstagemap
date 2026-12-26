@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { nycToday, nycTonight } from "@/lib/dates";
-import { countShows, hasEnded, nightName, priceLabel, sortEvents, timesLabel } from "@/lib/eventFormat";
+import { countShows, nightName, priceLabel, sortEvents, timesLabel } from "@/lib/eventFormat";
+import { hasEnded } from "../../api/_lib/nights";
 import type { EventWithVenue } from "@/types";
 
 describe("nycToday", () => {

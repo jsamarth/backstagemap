@@ -1,6 +1,6 @@
 import { GENRES } from "@api/_lib/listingFacts";
 import { isMusicVenue } from "@api/_lib/musicVenues";
-import { startTimes } from "@/lib/eventFormat";
+import { startTimes } from "@api/_lib/nights";
 import { areaName, boroughOf } from "@/lib/areas";
 import type { EventWithVenue } from "@/types";
 import { GENRE_LABELS } from "@/types";

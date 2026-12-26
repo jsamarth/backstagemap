@@ -10,9 +10,9 @@ import {
 
 const template = `<!doctype html><html><head>
 <title>BackstageMap: live music in NYC, on a map</title>
-<meta name="description" content="Find hidden live music events across NYC neighborhoods." />
+<meta name="description" content="Find live music in NYC tonight, from small rooms to big stages, on one free map." />
 <meta property="og:title" content="BackstageMap: live music in NYC, on a map" />
-<meta property="og:description" content="Find hidden live music events across NYC neighborhoods." />
+<meta property="og:description" content="Find live music in NYC tonight, from small rooms to big stages, on one free map." />
 </head><body class="dark"><div id="root"></div><script type="module" src="/assets/index.js"></script></body></html>`;
 
 const venue: SeoVenue = {
@@ -60,6 +60,16 @@ describe("buildEventMeta", () => {
     expect(ld.organizer.name).toBe("Pete's Candy Store");
     expect(ld.offers.price).toBe(0);
     expect(ld.location.name).toBe("Pete's Candy Store");
+  });
+
+  it("ends a show that runs past midnight on the next day", () => {
+    const end = (time_start: string | null, time_end: string, date = event.date) =>
+      (buildEventMeta({ ...event, date, time_start, time_end }).jsonLd as Record<string, unknown>).endDate;
+    expect(end("20:00:00", "23:00:00")).toBe("2026-12-05T23:00-05:00");
+    expect(end("20:00:00", "02:00:00")).toBe("2026-12-06T02:00-05:00");
+    expect(end("22:00:00", "00:00:00", "2026-12-31")).toBe("2027-01-01T00:00-05:00");
+    // Without a start, there's no telling which day the end is on.
+    expect(end(null, "02:00:00")).toBeUndefined();
   });
 });
 

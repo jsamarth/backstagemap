@@ -7,7 +7,9 @@
     <title>BackstageMap: live music in NYC, on a map</title>
     <meta name="description" content="Find live music in NYC tonight, from small rooms to big stages: live bands, DJ nights, open mics and jam sessions on one free map." />
     <meta property="og:title" content="BackstageMap: live music in NYC, on a map" />
-    <meta property="og:description" content="Find hidden live music events across NYC neighborhoods." />
+    <meta property="og:description" content="Find live music in NYC tonight, from small rooms to big stages, on one free map." />
+    <link rel="icon" href="/favicon.ico" sizes="48x48" />
+    <link rel="icon" type="image/png" href="/icon-192.png" sizes="192x192" />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="BackstageMap" />
     <meta property="og:image" content="https://www.backstagemap.com/og-image.png" />
@@ -27,16 +29,6 @@
         var dark = theme === "dark" || (theme !== "light" && matchMedia("(prefers-color-scheme: dark)").matches);
         document.documentElement.classList.toggle("dark", dark);
       })();
-    </script>
-    <!-- Google tag (gtag.js) -->
-    <script async src="https://www.googletagmanager.com/gtag/js?id=G-V19YG451YT"></script>
-    <script>
-      window.dataLayer = window.dataLayer || [];
-      // Set by /?count=off, so that browser is left out here too.
-      try { if (localStorage.getItem("backstagemap_dont_count")) window["ga-disable-G-V19YG451YT"] = true; } catch (e) { /* storage is blocked */ }
-      function gtag(){dataLayer.push(arguments);}
-      gtag('js', new Date());
-      gtag('config', 'G-V19YG451YT');
     </script>
   </head>
   <body>

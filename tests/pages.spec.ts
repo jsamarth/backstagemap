@@ -116,3 +116,41 @@ test("headings stay on one line on a small phone", async ({ page }) => {
     expect(broken, path).toEqual([]);
   }
 });
+
+test("the plain pages ask about cookies too", async ({ page }) => {
+  await page.addInitScript(() => Object.defineProperty(navigator, "webdriver", { get: () => false }));
+  await page.goto("/live-music/tonight?utm_source=google");
+  const panel = page.getByRole("region", { name: "Cookies and recordings" });
+  const google = page.waitForRequest("https://www.googletagmanager.com/**");
+  await panel.getByRole("button", { name: "Accept all" }).click();
+  await google;
+  await page.goto("/");
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+  await expect(panel, "answered once for the whole site").toHaveCount(0);
+});
+
+test("follows a visit from an ad across pages, whatever the cookie answer", async ({ page }) => {
+  const steps: string[] = [];
+  await page.addInitScript(() => Object.defineProperty(navigator, "webdriver", { get: () => false }));
+  await page.route("**/rpc/record_ad_visit", (route) => {
+    const { p_step, p_campaign } = route.request().postDataJSON();
+    expect(p_campaign).toBe("jams_test_1");
+    steps.push(p_step);
+    return route.fulfill({ status: 204 });
+  });
+  await page.goto("/live-music/tonight");
+  await page.waitForTimeout(300);
+  expect(steps, "not from an ad").toEqual([]);
+
+  await page.goto("/live-music/tonight?utm_source=google&utm_medium=cpc&utm_campaign=jams_test_1");
+  await page.getByRole("button", { name: "Reject all" }).click();
+  await page.getByRole("link", { name: "Sample Quartet" }).click();
+  await page.getByRole("link", { name: "Venue listing" }).click();
+  await expect.poll(() => steps).toEqual(["arrived", "show", "ticket"]);
+
+  await page.evaluate(() => {
+    const visit = JSON.parse(sessionStorage.getItem("backstagemap_ad_visit")!);
+    sessionStorage.setItem("backstagemap_ad_visit", JSON.stringify({ ...visit, seconds: 28 }));
+  });
+  await expect.poll(() => steps.at(-1)).toBe("stayed_30s");
+});

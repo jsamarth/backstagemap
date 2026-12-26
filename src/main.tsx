@@ -1,5 +1,6 @@
 import { createRoot } from "react-dom/client";
 import App from "@/App.tsx";
+import { startAdVisit } from "@/lib/humanVisits";
 import "@/index.css";
 
 async function start() {
@@ -11,4 +12,5 @@ async function start() {
   createRoot(document.getElementById("root")!).render(<App />);
 }
 
+startAdVisit();
 void start();
