@@ -6,6 +6,7 @@ import { existsSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import country from "../api/country";
 import seo from "../api/seo";
+import shows from "../api/shows";
 import sitemap from "../api/sitemap";
 import { nycOffset } from "../api/_lib/seo";
 import config from "../vercel.json";
@@ -13,7 +14,7 @@ import config from "../vercel.json";
 // The sample shows are for tonight, and pages leave out what is over. So here it is always 5 PM.
 const RealDate = Date;
 const fivePm = (() => {
-  const night = new RealDate(RealDate.now() - 4 * 3_600_000).toLocaleDateString("en-CA", { timeZone: "America/New_York" });
+  const night = new RealDate(RealDate.now() - 3 * 3_600_000).toLocaleDateString("en-CA", { timeZone: "America/New_York" });
   return RealDate.parse(`${night}T17:00:00${nycOffset(night)}`);
 })();
 const shift = fivePm - RealDate.now();
@@ -25,7 +26,7 @@ globalThis.Date = class extends RealDate {
 } as DateConstructor;
 
 const PORT = Number(process.env.PORT ?? 8091);
-const FUNCTIONS: Record<string, typeof seo> = { "/api/country": country, "/api/seo": seo, "/api/sitemap": sitemap };
+const FUNCTIONS: Record<string, typeof seo> = { "/api/country": country, "/api/seo": seo, "/api/shows": shows, "/api/sitemap": sitemap };
 const MIME: Record<string, string> = {
   ".html": "text/html",
   ".js": "text/javascript",

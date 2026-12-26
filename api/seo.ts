@@ -2,10 +2,11 @@ import type { VercelRequest, VercelResponse } from "@vercel/node";
 import { createClient } from "@supabase/supabase-js";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
-import { VENUE_FIELDS, comingShows } from "./_lib/listings.js";
+import { comingShows } from "./_lib/listings.js";
 import { tonightNyc } from "./_lib/nights.js";
 import { buildHomePage, buildTopicPage, buildVenuePage } from "./_lib/pages.js";
 import { SEO_EVENT_FIELDS, SITE_URL, buildEventMeta, renderHtml, type PageMeta, type SeoEvent } from "./_lib/seo.js";
+import { VENUE_FIELDS } from "./_lib/showFields.js";
 import { findTopic } from "./_lib/topics.js";
 
 // Public, read-only client. Row-level security applies, same as the browser app.
@@ -64,7 +65,7 @@ async function venuePage(id: string, tonight: string, now: Date): Promise<PageMe
   return buildVenuePage({ venue, upcoming: withVenue(upcoming.data), past: withVenue(past.data), city, tonight, now });
 }
 
-/** Seconds until the next quarter of an hour, when shows end and, at 4 AM, "tonight" does. */
+/** Seconds until the next quarter of an hour, when shows end and, at 3 AM, "tonight" does. */
 const secondsToQuarter = (now: Date) => Math.ceil(900 - ((now.getTime() / 1000) % 900));
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
@@ -127,11 +128,17 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     );
   }
 
-  // Event pages refresh in the background. The others list what is still on, so they are never
-  // served past the next time a show can end.
+  // Event pages and the homepage refresh in the background, so nobody waits for the database. The
+  // homepage's app then replaces its list with what is on now. The others are only a list of what is
+  // still on, so they are never served past the next time a show can end.
+  const quarter = `public, s-maxage=${secondsToQuarter(now)}`;
   res.setHeader(
     "Cache-Control",
-    type === "event" ? "public, s-maxage=3600, stale-while-revalidate=86400" : `public, s-maxage=${secondsToQuarter(now)}`,
+    type === "event"
+      ? "public, s-maxage=3600, stale-while-revalidate=86400"
+      : type === "home"
+        ? `${quarter}, stale-while-revalidate=3600, stale-if-error=86400`
+        : quarter,
   );
   return res.status(200).send(renderHtml(template, meta));
 }

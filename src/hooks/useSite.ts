@@ -13,7 +13,7 @@ export type Sheet =
 
 /** What every page shares, so a night or a filter picked on the map still holds on the list. */
 export interface Site extends ReturnType<typeof useBookmarks>, ReturnType<typeof useOpened> {
-  /** The current night out. It lasts until 4 AM. */
+  /** The current night out. It lasts until 3 AM. */
   tonight: string;
   /** The night being looked at. */
   date: string;

@@ -40,9 +40,9 @@ const text = (html: string) => html.replace(/&nbsp;/g, " ");
 const names = (events: SeoEvent[]) => events.map((e) => e.event_name);
 
 describe("tonight and the weekend", () => {
-  it("keeps tonight going until 4 AM in New York", () => {
-    expect(tonightNyc(new Date("2026-12-26T08:59:00Z"))).toBe("2026-12-25");
-    expect(tonightNyc(new Date("2026-12-26T09:00:00Z"))).toBe("2026-12-26");
+  it("keeps tonight going until 3 AM in New York", () => {
+    expect(tonightNyc(new Date("2026-12-26T07:59:00Z"))).toBe("2026-12-25");
+    expect(tonightNyc(new Date("2026-12-26T08:00:00Z"))).toBe("2026-12-26");
   });
 
   it("runs Friday to Sunday, from today once it has started", () => {

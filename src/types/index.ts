@@ -1,4 +1,5 @@
 import type { Tables } from "@/integrations/supabase/types";
+import { SHOW_FIELDS, VENUE_FIELDS } from "@api/_lib/showFields";
 import { z } from 'zod'
 
 /** What the site reads about a venue. */
@@ -6,15 +7,14 @@ export type Venue = Pick<
   Tables<"venues">,
   "id" | "name" | "address" | "neighborhood" | "latitude" | "longitude" | "website_url"
 >;
-export const VENUE_COLUMNS = "id, name, address, neighborhood, latitude, longitude, website_url";
-/** What the site reads about a show. `description` is left out: it can be the venue's own copyrighted text. */
+export const VENUE_COLUMNS = VENUE_FIELDS;
+/** What the site reads about a show. */
 export type Event = Pick<
   Tables<"events">,
   | "id" | "venue_id" | "event_name" | "artist_name" | "date" | "time_start" | "time_end"
   | "later_times" | "price_type" | "price_amount" | "price_confidence" | "genres" | "event_type" | "source_url" | "hidden_reason"
 >;
-export const EVENT_COLUMNS =
-  "id, venue_id, event_name, artist_name, date, time_start, time_end, later_times, price_type, price_amount, price_confidence, genres, event_type, source_url, hidden_reason";
+export const EVENT_COLUMNS = SHOW_FIELDS;
 /** The same without the columns that the show_facts and price_confidence migrations add. */
 export const EVENT_COLUMNS_BEFORE_SHOW_FACTS = EVENT_COLUMNS.replace(" later_times,", "").replace(" genres,", "").replace(" price_confidence,", "");
 export type Bookmark = Tables<"bookmarks">;
