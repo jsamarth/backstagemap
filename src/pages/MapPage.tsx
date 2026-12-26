@@ -93,42 +93,45 @@ export default function MapPage({ openVenueId }: MapPageProps) {
 
   return (
     <div className="md:grid md:grid-cols-[400px_minmax(0,1fr)] md:grid-rows-[auto_1fr] md:items-start xl:grid-cols-[460px_minmax(0,1fr)]">
-      <div className={cn("px-4 pb-3 pt-3.5 md:col-start-1 md:row-start-1 md:px-7 md:pb-0 md:pt-6", !isHome && "md:hidden")}>
-        <Pitch className="text-balance text-[27px] font-extrabold leading-none tracking-[-.01em] stretch-tight md:text-[46px] md:leading-[.95]">
-          Live music {/^To/.test(night) ? night.toLowerCase() : `on ${night}`} at the small spots in your neighborhood
-        </Pitch>
-        <p className="pt-1.5 md:pt-3 md:text-lg">Tap your part of New York to see who's playing.</p>
-      </div>
-      <div className="flex flex-col max-md:border-b-4 md:col-start-2 md:row-span-2 md:row-start-1 md:sticky md:top-[--top] md:h-[calc(100dvh-var(--top)-var(--banner,0px))] md:border-l">
-        <nav
-          aria-label="Time of day"
-          className="no-scrollbar flex flex-none overflow-x-auto bg-bar px-3 py-2 md:gap-1 md:px-4 text-bar-foreground [&_:focus-visible]:outline-accent"
-        >
-          {[{ key: null, label: "All" }, ...TIMES_OF_DAY].map(({ key, label }) => (
-            <button
-              key={label}
-              type="button"
-              aria-pressed={time === key}
-              onClick={() => setTime(key)}
-              className={cn(
-                "min-h-11 flex-none whitespace-nowrap px-2 text-[17px] font-extrabold stretch-tight md:px-4 md:text-xl",
-                time === key && "bg-accent text-accent-foreground",
-              )}
-            >
-              {label}
-            </button>
-          ))}
-          <FiltersButton className="ml-auto max-md:px-2.5" />
-        </nav>
-        <div className="h-[430px] max-h-[56dvh] md:h-auto md:max-h-none md:flex-1">
-          <AreaMap
-            shows={everywhere}
-            quietVenues={quietVenues}
-            areas={areas}
-            onPickArea={(area) => pickAreas([area])}
-            venueId={venueId}
-            onPickVenue={pickVenue}
-          />
+      {/* On phones this fits between the header and the tabs, with the nights just in view below the map. */}
+      <div className="max-md:flex max-md:max-h-[calc(100dvh-var(--top)-var(--banner,0px)-env(safe-area-inset-bottom,0px)-115px)] max-md:min-h-[440px] max-md:flex-col md:contents">
+        <div className={cn("flex-none px-4 pb-3 pt-3.5 md:col-start-1 md:row-start-1 md:px-7 md:pb-0 md:pt-6", !isHome && "md:hidden")}>
+          <Pitch className="text-balance text-[27px] font-extrabold leading-none tracking-[-.01em] stretch-tight md:text-[46px] md:leading-[.95]">
+            Live music {/^To/.test(night) ? night.toLowerCase() : `on ${night}`} at the small spots in your neighborhood
+          </Pitch>
+          <p className="pt-1.5 md:pt-3 md:text-lg">Tap your part of New York to see who's playing.</p>
+        </div>
+        <div className="flex min-h-0 flex-col max-md:border-b-4 md:col-start-2 md:row-span-2 md:row-start-1 md:sticky md:top-[--top] md:h-[calc(100dvh-var(--top)-var(--banner,0px))] md:border-l">
+          <nav
+            aria-label="Time of day"
+            className="no-scrollbar flex flex-none overflow-x-auto bg-bar px-3 py-2 md:gap-1 md:px-4 text-bar-foreground [&_:focus-visible]:outline-accent"
+          >
+            {[{ key: null, label: "All" }, ...TIMES_OF_DAY].map(({ key, label }) => (
+              <button
+                key={label}
+                type="button"
+                aria-pressed={time === key}
+                onClick={() => setTime(key)}
+                className={cn(
+                  "min-h-11 flex-none whitespace-nowrap px-2 text-[17px] font-extrabold stretch-tight md:px-4 md:text-xl",
+                  time === key && "bg-accent text-accent-foreground",
+                )}
+              >
+                {label}
+              </button>
+            ))}
+            <FiltersButton className="ml-auto max-md:px-2.5" />
+          </nav>
+          <div className="min-h-0 max-md:h-[430px] max-md:shrink md:flex-1">
+            <AreaMap
+              shows={everywhere}
+              quietVenues={quietVenues}
+              areas={areas}
+              onPickArea={(area) => pickAreas([area])}
+              venueId={venueId}
+              onPickVenue={pickVenue}
+            />
+          </div>
         </div>
       </div>
 
