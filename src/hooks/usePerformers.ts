@@ -9,7 +9,10 @@ export interface PerformerLink {
   url: string;
 }
 
-/** Links in the order people usually want them: listen first, then read. */
+/**
+ * Links in the order people usually want them: listen first, then read. Without a known Spotify
+ * page the name is searched there instead, which claims nothing about who the act is.
+ */
 export function performerLinks(p: Performer): PerformerLink[] {
   const links: [string, string | null][] = [
     ["Spotify", p.spotify_url],
@@ -20,12 +23,14 @@ export function performerLinks(p: Performer): PerformerLink[] {
     ["Wikipedia", p.wikipedia_url],
     ["Website", p.website_url],
   ];
-  return links
+  const known = links
     .filter((l): l is [string, string] => !!l[1] && /^https:\/\//.test(l[1]))
     .map(([label, url]) => ({ label, url }));
+  if (known.some((l) => l.label === "Spotify")) return known;
+  return [...known, { label: "Search Spotify", url: `https://open.spotify.com/search/${encodeURIComponent(p.name)}` }];
 }
 
-/** Confirmed musicians on this show who have at least one link. */
+/** The acts on this show, leaving out anyone known not to be a musician. */
 export function usePerformers(eventId: string | null) {
   return useQuery({
     queryKey: ["performers", eventId],
@@ -42,7 +47,7 @@ export function usePerformers(eventId: string | null) {
       if (error || !data) return [];
       return data
         .map((row) => row.performers as Performer | null)
-        .filter((p): p is Performer => !!p && p.kind === "musician" && performerLinks(p).length > 0);
+        .filter((p): p is Performer => !!p && p.kind !== "not_musician");
     },
   });
 }
