@@ -8,7 +8,6 @@ import {
   isUsableName,
   linksFromMusicBrainz,
   pickMusicBrainz,
-  pickSpotify,
   pickWikidata,
   withoutWrongMatches,
   type WdEntity,
@@ -28,10 +27,9 @@ const human = { P31: [{ id: "Q5" }] };
 describe("known wrong matches", () => {
   it("drops the Korean singer Andrew Choi but keeps another act with that name", () => {
     const korean = wd("Q15229870", "Andrew Choi", "South Korean singer and songwriter", human);
-    expect(pickWikidata("Andrew Choi", [korean])?.id).toBe("Q15229870");
     expect(pickWikidata("Andrew Choi", withoutWrongMatches([korean]))).toBeNull();
-    const spotify = [{ id: "7JBaynR7JFeniONqbnn1U4", name: "Andrew Choi" }, { id: "local", name: "Andrew Choi" }];
-    expect(pickSpotify("Andrew Choi", withoutWrongMatches(spotify))?.id).toBe("local");
+    const local = wd("Q1", "Andrew Choi", "American singer", human);
+    expect(pickWikidata("Andrew Choi", withoutWrongMatches([korean, local]))?.id).toBe("Q1");
   });
 });
 
@@ -95,10 +93,18 @@ describe("pickWikidata", () => {
 
   it("needs an American match when other sources know several acts by the name", () => {
     const singer = [wd("Q7", "Andrew Choi", "South Korean singer and songwriter", human)];
-    expect(pickWikidata("Andrew Choi", singer)?.id).toBe("Q7");
-    expect(pickWikidata("Andrew Choi", singer, true)).toBeNull();
+    expect(pickWikidata("Andrew Choi", singer, { shared: true })).toBeNull();
     const local = [wd("Q8", "Joe Martin", "American bassist", human)];
-    expect(pickWikidata("Joe Martin", local, true)?.id).toBe("Q8");
+    expect(pickWikidata("Joe Martin", local, { shared: true })?.id).toBe("Q8");
+  });
+
+  it("needs more than a name to match a person from elsewhere", () => {
+    const singer = [wd("Q7", "Andrew Choi", "South Korean singer and songwriter", { ...human, P434: ["mb-7"] })];
+    expect(pickWikidata("Andrew Choi", singer)).toBeNull();
+    expect(pickWikidata("Andrew Choi", singer, { onlyMbId: "another" })).toBeNull();
+    expect(pickWikidata("Andrew Choi", singer, { onlyMbId: "mb-7" })?.id).toBe("Q7");
+    const band = [wd("Q18", "Khruangbin Two", "British rock band", { P434: ["mb-8"] })];
+    expect(pickWikidata("Khruangbin Two", band)?.id).toBe("Q18");
   });
 
   it("ignores the dead, albums, offices and one-word nicknames", () => {
@@ -130,6 +136,12 @@ describe("MusicBrainz", () => {
     expect(pick?.id).toBe("b");
   });
 
+  it("needs a person to be from the US", () => {
+    expect(pickMusicBrainz("Ana Silva", [{ id: "d", name: "Ana Silva", score: 100, type: "Person", country: "PT" }])).toBeNull();
+    expect(pickMusicBrainz("Ana Silva", [{ id: "e", name: "Ana Silva", score: 100, type: "Person", country: "US" }])?.id).toBe("e");
+    expect(pickMusicBrainz("Fado Trio", [{ id: "f", name: "Fado Trio", score: 100, type: "Group", country: "PT" }])?.id).toBe("f");
+  });
+
   it("flags comedy from tags", () => {
     const pick = pickMusicBrainz("Jeff Arcuri", [{ id: "c", name: "Jeff Arcuri", score: 100, tags: [{ name: "stand-up comedy" }] }]);
     expect(pick?.comedy).toBe(true);
@@ -149,33 +161,19 @@ describe("MusicBrainz", () => {
   });
 });
 
-describe("Spotify", () => {
-  it("only links a single exact match", () => {
-    expect(pickSpotify("Silverada", [{ id: "1", name: "Silverada" }])?.id).toBe("1");
-    expect(pickSpotify("Lotus", [{ id: "1", name: "Lotus" }, { id: "2", name: "Lotus" }])).toBeNull();
-  });
-});
-
 describe("combine", () => {
   it("keeps a comedian with an album as not a musician and drops their links", () => {
     const r = combine({
       wd: pickWikidata("Jeff Arcuri", [wd("Q9", "Jeff Arcuri", "American stand-up comedian", human)]),
       mb: null,
       mbLinks: null,
-      sp: { id: "s1", url: "https://open.spotify.com/artist/s1", comedy: false },
     });
     expect(r.kind).toBe("not_musician");
     expect(r.spotify_url).toBeNull();
   });
 
-  it("treats a lone Spotify match as a musician", () => {
-    const r = combine({ wd: null, mb: null, mbLinks: null, sp: { id: "s2", url: "https://open.spotify.com/artist/s2", comedy: false } });
-    expect(r.kind).toBe("musician");
-    expect(r.spotify_url).toBe("https://open.spotify.com/artist/s2");
-  });
-
   it("leaves unknown acts unknown", () => {
-    expect(combine({ wd: null, mb: null, mbLinks: null, sp: null }).kind).toBe("unknown");
+    expect(combine({ wd: null, mb: null, mbLinks: null }).kind).toBe("unknown");
   });
 });
 
