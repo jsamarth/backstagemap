@@ -1,6 +1,6 @@
 /**
- * Pure helpers for the performer job: name checks, parsing Wikidata, MusicBrainz and
- * Spotify answers, and the rules that decide "musician", "not a musician" or "unknown".
+ * Pure helpers for the performer job: name checks, parsing Wikidata and
+ * MusicBrainz answers, and the rules that decide "musician", "not a musician" or "unknown".
  * No network calls here, so everything is unit tested.
  */
 import { normalizeName } from "./scrapeRules.js";
@@ -48,13 +48,12 @@ const STOP_NAMES = new Set(
 
 /**
  * Artists our listings were wrongly matched to: a local player shares the name, and no source lists
- * the local one, so the rules below can't tell. Ids from Wikidata, MusicBrainz and Spotify.
+ * the local one, so the rules below can't tell. Ids from Wikidata and MusicBrainz.
  */
 export const WRONG_MATCHES = new Set([
   // Andrew Choi, the Korean singer. Ours plays jazz at Ornithology.
   "Q15229870",
   "3bc0a256-bd32-46af-ba2d-5404dce176fe",
-  "7JBaynR7JFeniONqbnn1U4",
 ]);
 
 export function withoutWrongMatches<T extends { id: string }>(items: T[]): T[] {
@@ -179,7 +178,6 @@ export interface WdCandidate {
   music: boolean;
   nonMusic: boolean;
   musicbrainzId: string | null;
-  spotifyId: string | null;
   links: PerformerLinks;
 }
 
@@ -209,7 +207,6 @@ export function readWikidata(e: WdEntity): WdCandidate {
     music,
     nonMusic,
     musicbrainzId: claimString(e, "P434"),
-    spotifyId,
     links: {
       spotify_url: spotifyId ? `https://open.spotify.com/artist/${spotifyId}` : null,
       wikipedia_url: enwiki ? `https://en.wikipedia.org/wiki/${encodeURIComponent(enwiki.replace(/ /g, "_"))}` : null,
@@ -228,10 +225,15 @@ const LOCAL_HINT = /\b(american|new york|brooklyn|us|u s|united states)\b/;
  * Pick the one Wikidata item this performer most likely is. Items that are neither people
  * nor music acts (a "sandcastle" object, a place) are ignored. Two plausible music matches
  * with no way to tell them apart count as no match: a wrong link is worse than none.
- * When other sources know several acts by this name (`shared`), Wikidata having only one of
- * them proves little, so the match also has to be American.
+ * One matching item isn't enough when MusicBrainz knows several acts by this name (`shared`), or
+ * when the item is a person, since a local player often shares a famous person's name. It then has
+ * to be American, or for a person be the only act of this name on MusicBrainz too (`onlyMbId`).
  */
-export function pickWikidata(name: string, entities: WdEntity[], shared = false): WdCandidate | null {
+export function pickWikidata(
+  name: string,
+  entities: WdEntity[],
+  { shared = false, onlyMbId = null }: { shared?: boolean; onlyMbId?: string | null } = {},
+): WdCandidate | null {
   const key = nameKey(name);
   const candidates = entities
     .filter((e) => wikidataNames(e).some((n) => nameKey(n) === key))
@@ -240,7 +242,8 @@ export function pickWikidata(name: string, entities: WdEntity[], shared = false)
     .filter((c) => c.human || c.music);
 
   const music = candidates.filter((c) => c.music);
-  if (music.length === 1 && !shared) return music[0];
+  const inBoth = (c: WdCandidate) => onlyMbId !== null && c.musicbrainzId === onlyMbId;
+  if (music.length === 1 && !shared && (!music[0].human || inBoth(music[0]))) return music[0];
   if (music.length > 0) {
     const local = music.filter((c) => LOCAL_HINT.test(normalizeName(c.description ?? "")));
     return local.length === 1 ? local[0] : null;
@@ -284,11 +287,11 @@ export function exactMusicBrainz(name: string, artists: MbArtist[]): MbArtist[] 
   );
 }
 
-/** One exact-name artist (preferring US/NYC when there are several, or the name is `shared`), or null. */
+/** One exact-name artist, or null. A person, or one of several acts, also has to be from the US. */
 export function pickMusicBrainz(name: string, artists: MbArtist[], shared = false): MbCandidate | null {
   const exact = exactMusicBrainz(name, artists);
   let pick: MbArtist | undefined;
-  if (exact.length === 1 && !shared) pick = exact[0];
+  if (exact.length === 1 && !shared && exact[0].type !== "Person") pick = exact[0];
   else if (exact.length > 0) {
     const local = exact.filter((a) => a.country === "US" || /new york|brooklyn/i.test(a.area?.name ?? ""));
     if (local.length === 1) pick = local[0];
@@ -306,8 +309,8 @@ export interface MbRelation {
 }
 
 /** Links from an artist's MusicBrainz URL relationships. */
-export function linksFromMusicBrainz(relations: MbRelation[]): PerformerLinks & { wikidataId: string | null; spotifyId: string | null } {
-  const out = { ...EMPTY_LINKS, wikidataId: null as string | null, spotifyId: null as string | null };
+export function linksFromMusicBrainz(relations: MbRelation[]): PerformerLinks & { wikidataId: string | null } {
+  const out = { ...EMPTY_LINKS, wikidataId: null as string | null };
   for (const r of relations) {
     const url = r.url?.resource;
     if (!url) continue;
@@ -320,7 +323,6 @@ export function linksFromMusicBrainz(relations: MbRelation[]): PerformerLinks & 
     const host = u.hostname.replace(/^www\./, "");
     const spotify = host === "open.spotify.com" && u.pathname.match(/^\/artist\/([A-Za-z0-9]+)/);
     if (spotify) {
-      out.spotifyId ??= spotify[1];
       out.spotify_url ??= `https://open.spotify.com/artist/${spotify[1]}`;
     } else if (host.endsWith("bandcamp.com")) out.bandcamp_url ??= url;
     else if (host === "youtube.com" || host === "m.youtube.com") out.youtube_url ??= url;
@@ -333,70 +335,36 @@ export function linksFromMusicBrainz(relations: MbRelation[]): PerformerLinks & 
   return out;
 }
 
-// ---------- Spotify ----------
-
-export interface SpArtist {
-  id: string;
-  name: string;
-  genres?: string[];
-  external_urls?: { spotify?: string };
-}
-
-export interface SpCandidate {
-  id: string;
-  url: string;
-  comedy: boolean;
-}
-
-export function exactSpotify(name: string, artists: SpArtist[]): SpArtist[] {
-  const key = nameKey(name);
-  return artists.filter((a) => nameKey(a.name) === key);
-}
-
-/** Exactly one Spotify artist with this exact name, or null. Same-name acts are common. */
-export function pickSpotify(name: string, artists: SpArtist[]): SpCandidate | null {
-  const exact = exactSpotify(name, artists);
-  if (exact.length !== 1) return null;
-  const a = exact[0];
-  return {
-    id: a.id,
-    url: a.external_urls?.spotify ?? `https://open.spotify.com/artist/${a.id}`,
-    comedy: (a.genres ?? []).some((g) => /comedy|stand up/.test(normalizeName(g))),
-  };
-}
-
 // ---------- Combining ----------
 
 /**
  * Merge what each source found. "Not a musician" needs a source that says so (a
  * description or a comedy tag) and no source describing them as a musician. A plain
- * MusicBrainz or Spotify entry counts as music, but not over a comedy signal, since
+ * MusicBrainz entry counts as music, but not over a comedy signal, since
  * comedians release albums too. Links are only kept for musicians.
  */
 export function combine(input: {
   wd: WdCandidate | null;
   mb: MbCandidate | null;
   mbLinks: PerformerLinks | null;
-  sp: SpCandidate | null;
 }): PerformerResult {
-  const { wd, mb, mbLinks, sp } = input;
+  const { wd, mb, mbLinks } = input;
   const strongMusic = !!wd?.music || describesMusician(mb?.description);
   const nonMusicNotes = [
     wd?.nonMusic ? `Wikidata: ${wd.description}` : null,
     mb?.comedy ? `MusicBrainz: ${mb.description ?? "comedy"}` : null,
-    sp?.comedy ? "Spotify: comedy" : null,
   ].filter((n): n is string => !!n);
 
   let kind: PerformerKind = "unknown";
   if (nonMusicNotes.length > 0 && !strongMusic) kind = "not_musician";
-  else if (strongMusic || mb || sp) kind = "musician";
+  else if (strongMusic || mb) kind = "musician";
 
   const description = wd?.description ?? mb?.description ?? null;
   const evidence =
     kind === "not_musician"
       ? nonMusicNotes.join("; ")
       : kind === "musician"
-        ? [wd?.music ? "Wikidata" : null, mb ? "MusicBrainz" : null, sp ? "Spotify" : null].filter(Boolean).join(", ")
+        ? [wd?.music ? "Wikidata" : null, mb ? "MusicBrainz" : null].filter(Boolean).join(", ")
         : null;
 
   const links: PerformerLinks = { ...EMPTY_LINKS };
@@ -404,7 +372,6 @@ export function combine(input: {
     for (const k of Object.keys(links) as (keyof PerformerLinks)[]) {
       links[k] = wd?.links[k] ?? mbLinks?.[k] ?? null;
     }
-    links.spotify_url ??= sp?.url ?? null;
   }
 
   return {
@@ -414,7 +381,7 @@ export function combine(input: {
     ...links,
     musicbrainz_id: mb?.id ?? wd?.musicbrainzId ?? null,
     wikidata_id: wd?.id ?? null,
-    spotify_id: wd?.spotifyId ?? (links.spotify_url ? sp?.id ?? null : null),
+    spotify_id: links.spotify_url?.match(/\/artist\/([A-Za-z0-9]+)/)?.[1] ?? null,
   };
 }
 
