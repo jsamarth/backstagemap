@@ -3,10 +3,19 @@ import { Link } from "react-router-dom";
 import { answerRecording, canRecord, recordingAnswer, startRecording, type Answer } from "@/lib/recording";
 import { button, LINK } from "@/lib/ui";
 
-/** Asks before recording a visit. It never blocks the page, and no answer means no recording. */
+/**
+ * Asks before recording a visit, once the visitor has clicked something, so the opening map has nothing
+ * in front of it. No answer means no recording.
+ */
 export function RecordingAsk() {
-  const [asking, setAsking] = useState(() => canRecord() && !recordingAnswer());
-  useEffect(startRecording, []);
+  const [asking, setAsking] = useState(false);
+  useEffect(() => {
+    startRecording();
+    if (recordingAnswer()) return;
+    const ask = () => setAsking(canRecord() && !recordingAnswer());
+    window.addEventListener("click", ask, { once: true });
+    return () => window.removeEventListener("click", ask);
+  }, []);
   if (!asking) return null;
 
   const reply = (answer: Answer) => {

@@ -117,7 +117,6 @@ export default function Privacy() {
           <Section title="What stays in your browser">
             <p>We keep these in your browser's local storage:</p>
             <ul className="space-y-1 list-disc list-inside">
-              <li>Whether you've seen the welcome screen</li>
               <li>The shows you've saved</li>
               <li>The last 20 shows you opened, used only to suggest others on your Picks page</li>
               <li>Whether you chose the light or dark theme</li>

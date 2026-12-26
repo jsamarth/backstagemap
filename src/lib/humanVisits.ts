@@ -15,7 +15,6 @@ const ACTIONS = {
   open_show: "show",
   open_venue: "show",
   open_tickets: "ticket",
-  close_welcome: null,
   search: null,
   search_empty: null,
   save_show: null,
@@ -32,8 +31,8 @@ const ACTIONS = {
 
 export type VisitorAction = keyof typeof ACTIONS;
 
-/** Things the site showed the visitor, most of them places to get stuck. */
-export type Sight = "see_welcome" | "no_shows" | "no_matches" | "load_error";
+/** Things the site showed the visitor that are places to get stuck. */
+export type Sight = "no_shows" | "no_matches" | "load_error";
 
 interface Visit {
   /** The last New York day this browser was counted, and what was counted then. */
