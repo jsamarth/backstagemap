@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const json = (body: unknown, status = 200) =>
-  new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
+const json = (body: unknown, status = 200, headers: Record<string, string> = {}) =>
+  new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json", ...headers } });
 
 /** Wikidata and MusicBrainz know nothing; Spotify search answers as given. */
 function stubSources(spotifySearch: () => Response) {
@@ -42,6 +42,33 @@ describe("Spotify lookups", () => {
     const l = await lookupPerformer("Small Local Band");
     expect(l.errors).toEqual([]);
     expect(l.spotifyChecked).toBe(true);
+  });
+
+  it("stops searching once the quota is spent, until the time Spotify gives", async () => {
+    const search = vi.fn(() => json({ error: { status: 429, reason: "QUOTA_EXCEEDED" } }, 429, { "Retry-After": "7200" }));
+    stubSources(search);
+    const { lookupPerformer } = await import("../../api/_lib/performers");
+    const first = await lookupPerformer("Small Local Band");
+    expect(first.errors).toEqual(["spotify: api.spotify.com 429 QUOTA_EXCEEDED, retry after 7200s"]);
+
+    const second = await lookupPerformer("Another Local Band");
+    expect(search).toHaveBeenCalledTimes(1);
+    expect(second.errors).toEqual([]);
+    expect(second.spotifyChecked).toBe(false);
+
+    vi.setSystemTime(Date.now() + 7_201_000);
+    search.mockImplementation(() => json({ artists: { items: [] } }));
+    expect((await lookupPerformer("Another Local Band")).spotifyChecked).toBe(true);
+    vi.useRealTimers();
+  });
+
+  it("waits out a short rate limit and searches again", async () => {
+    const search = vi.fn(() => json({ artists: { items: [] } }));
+    search.mockImplementationOnce(() => json({}, 429, { "Retry-After": "1" }));
+    stubSources(search);
+    const { lookupPerformer } = await import("../../api/_lib/performers");
+    expect((await lookupPerformer("Small Local Band")).spotifyChecked).toBe(true);
+    expect(search).toHaveBeenCalledTimes(2);
   });
 });
 
