@@ -3,9 +3,10 @@ import { createClient } from "@supabase/supabase-js";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { VENUE_FIELDS, comingShows } from "./_lib/listings.js";
+import { tonightNyc } from "./_lib/nights.js";
 import { buildHomePage, buildTopicPage, buildVenuePage } from "./_lib/pages.js";
 import { SEO_EVENT_FIELDS, SITE_URL, buildEventMeta, renderHtml, type PageMeta, type SeoEvent } from "./_lib/seo.js";
-import { findTopic, tonightNyc } from "./_lib/topics.js";
+import { findTopic } from "./_lib/topics.js";
 
 // Public, read-only client. Row-level security applies, same as the browser app.
 const supabase = createClient(
@@ -48,7 +49,7 @@ async function eventPage(id: string): Promise<PageMeta | null> {
   return data && !data.hidden_reason ? buildEventMeta(data as unknown as SeoEvent) : null;
 }
 
-async function venuePage(id: string, tonight: string): Promise<PageMeta | null> {
+async function venuePage(id: string, tonight: string, now: Date): Promise<PageMeta | null> {
   const { data: venue, error } = await supabase.from("venues").select(VENUE_FIELDS).eq("id", id).maybeSingle();
   if (error) throw error;
   if (!venue) return null;
@@ -60,22 +61,17 @@ async function venuePage(id: string, tonight: string): Promise<PageMeta | null> 
   ]);
   if (upcoming.error) throw upcoming.error;
   const withVenue = (rows: unknown[] | null) => (rows as SeoEvent[] | null ?? []).map((e) => ({ ...e, venues: venue }));
-  return buildVenuePage({ venue, upcoming: withVenue(upcoming.data), past: withVenue(past.data), city, tonight });
+  return buildVenuePage({ venue, upcoming: withVenue(upcoming.data), past: withVenue(past.data), city, tonight, now });
 }
 
-/** Seconds until "tonight" becomes the next day, so no page outlives its date. */
-function secondsLeftTonight(tonight: string, now = Date.now()): number {
-  let hours = 1;
-  while (hours < 26 && tonightNyc(new Date(now + hours * 3_600_000)) === tonight) hours++;
-  let minutes = (hours - 1) * 60;
-  while (tonightNyc(new Date(now + minutes * 60_000)) === tonight) minutes++;
-  return Math.max(60, minutes * 60);
-}
+/** Seconds until the next quarter of an hour, when shows end and, at 4 AM, "tonight" does. */
+const secondsToQuarter = (now: Date) => Math.ceil(900 - ((now.getTime() / 1000) % 900));
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   const type = String(req.query.type ?? "");
   const id = String(req.query.id ?? "");
-  const tonight = tonightNyc();
+  const now = new Date();
+  const tonight = tonightNyc(now);
   // "?map=1" opens a venue on the map instead of its page.
   const plain = !IS_SAMPLE && (type === "topic" || (type === "venue" && !req.query.map));
 
@@ -94,12 +90,12 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   let meta: PageMeta | null = null;
   try {
     if (type === "home") {
-      meta = buildHomePage(await comingShows(supabase, tonight), tonight);
+      meta = buildHomePage(await comingShows(supabase, tonight), tonight, now);
     } else if (type === "topic") {
       const topic = findTopic(String(req.query.kind ?? ""), String(req.query.place ?? ""));
-      meta = topic ? buildTopicPage(topic, await comingShows(supabase, tonight), tonight) : null;
+      meta = topic ? buildTopicPage(topic, await comingShows(supabase, tonight), tonight, now) : null;
     } else if (UUID_RE.test(id)) {
-      meta = type === "event" ? await eventPage(id) : type === "venue" ? await venuePage(id, tonight) : null;
+      meta = type === "event" ? await eventPage(id) : type === "venue" ? await venuePage(id, tonight, now) : null;
     }
   } catch (err) {
     console.error("[seo] lookup failed", type, id, err);
@@ -131,11 +127,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     );
   }
 
-  // Refreshed in the background, except pages that say "tonight": those must never be a day old.
-  const maxAge = Math.min(1800, secondsLeftTonight(tonight));
+  // Event pages refresh in the background. The others list what is still on, so they are never
+  // served past the next time a show can end.
   res.setHeader(
     "Cache-Control",
-    type === "event" ? "public, s-maxage=3600, stale-while-revalidate=86400" : `public, s-maxage=${maxAge}`,
+    type === "event" ? "public, s-maxage=3600, stale-while-revalidate=86400" : `public, s-maxage=${secondsToQuarter(now)}`,
   );
   return res.status(200).send(renderHtml(template, meta));
 }

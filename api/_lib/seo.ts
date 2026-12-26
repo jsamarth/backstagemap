@@ -20,7 +20,7 @@ export interface SeoVenue {
 
 // No description on purpose: it can be the venue's own copyrighted text, so no page repeats it.
 export const SEO_EVENT_FIELDS =
-  "id, event_name, artist_name, date, time_start, time_end, event_type, price_type, price_amount, source_url, hidden_reason";
+  "id, event_name, artist_name, date, time_start, time_end, later_times, event_type, price_type, price_amount, source_url, hidden_reason";
 
 export interface SeoEvent {
   id: string;
@@ -29,6 +29,7 @@ export interface SeoEvent {
   date: string; // YYYY-MM-DD
   time_start: string | null; // HH:MM[:SS]
   time_end: string | null;
+  later_times?: string[] | null; // further sets the same day
   event_type: string;
   price_type: string | null; // null when the venue's page states no price
   price_amount: number | null;
