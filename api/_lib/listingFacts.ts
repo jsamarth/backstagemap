@@ -47,6 +47,10 @@ const MINIMUM =
 const PART_OF_PRICE = /\$\s?\d+(?:\.\d+)?\s*(?:face value|(?:in |service |booking |ticket )?fees?\b)/g;
 const AMOUNT = /(?:\$\s?|\bprice: )(\d{1,3}(?:,\d{3})+|\d+)(\.\d{1,2})?/g;
 
+// "Free ($10 suggested donation)" is free: nobody has to pay a suggestion.
+const DONATION = /\$\s?\d+(?:\.\d+)?\s*(?:suggested )?donation\b|\bsuggested donation:?(?: of)? \$\s?\d+(?:\.\d+)?/g;
+const FREE_ENTRY = /\bfree\b|\b(?:no|never a) cover\b|\$\s?0\b/;
+
 /** Reads a price from the page's own words. No quote, or a quote that names no price, means unknown. */
 export function priceFromQuote(quote: string | null, said: { type?: string | null; amount?: number | null }): Price {
   const price = (price_type: PriceType | null, price_amount: number | null = null): Price => ({
@@ -56,7 +60,8 @@ export function priceFromQuote(quote: string | null, said: { type?: string | nul
     price_checked_at: null,
   });
   if (!quote) return price(null);
-  const text = quote.replace(MINIMUM, " ").replace(PART_OF_PRICE, " ").replace(NOT_FREE_ENTRY, " ");
+  const entry = quote.replace(MINIMUM, " ").replace(PART_OF_PRICE, " ").replace(NOT_FREE_ENTRY, " ");
+  const text = FREE_ENTRY.test(entry) ? entry.replace(DONATION, " ") : entry;
   const amounts = [...text.matchAll(AMOUNT)].map((m) => Number(m[1].replace(/,/g, "") + (m[2] ?? ""))).filter((n) => n > 0 && n <= 10_000);
   if (amounts.length > 0) {
     const amount = said.amount != null && amounts.includes(said.amount) ? said.amount : Math.min(...amounts);
@@ -64,7 +69,7 @@ export function priceFromQuote(quote: string | null, said: { type?: string | nul
     return price(cover ? "cover" : "ticketed", amount);
   }
   // "price: 0" in a page's event data doesn't count: ticket plugins write it when a price is missing.
-  if (/\bfree\b|\b(?:no|never a) cover\b|\$\s?0\b/.test(text)) return price("free");
+  if (FREE_ENTRY.test(text)) return price("free");
   if (/\bcover\b/.test(text)) return price("cover");
   if (/\btickets?\b|\btix\b/.test(text)) return price("ticketed");
   return price(null);
@@ -72,6 +77,13 @@ export function priceFromQuote(quote: string | null, said: { type?: string | nul
 
 /** Free or an amount, which is all the site shows as a price. */
 export const isSettled = (p: Pick<Price, "price_type" | "price_amount">) => p.price_type === "free" || p.price_amount !== null;
+
+/**
+ * A price stated for one show is sure, except "Free" on New Year's Eve: tickets are often free
+ * online for a party that charges at the door.
+ */
+export const sureness = (p: Price, date: string, statedForShow: boolean): PriceConfidence =>
+  statedForShow && !(p.price_type === "free" && date.endsWith("-12-31")) ? "high" : "medium";
 
 /**
  * Whether the quote stands below this show's name with no other show's name in between, so it

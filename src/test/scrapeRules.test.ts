@@ -107,6 +107,13 @@ describe("grounding", () => {
     expect(isGrounded({ event_name: "Late show", artist_name: "The Cords" }, normalizeName(page))).toBe(true);
     expect(isGrounded({ event_name: "Cafe Tacvba Tribute", artist_name: null }, normalizeName(page))).toBe(true);
   });
+  it("drops acts named only in captions of old photos", () => {
+    const captions = "Tonight at Pete's\nPuss N Boots, 2009\nMilton, 2019";
+    const act = { ...music, event_name: "Puss N Boots", artist_name: null };
+    expect(cleanEvents([act], "2026-12-20", captions)).toEqual([]);
+    expect(cleanEvents([act], "2026-12-20", `${captions}\nMon Dec 21 Puss N Boots 9pm`)).toHaveLength(1);
+    expect(cleanEvents([act], "2026-12-20", "Mon Dec 21, Puss N Boots, 2026")).toHaveLength(1);
+  });
   it("drops invented events", () => {
     const invented = { ...music, event_name: "DJ Set with DJ Spinmaster", artist_name: null };
     expect(cleanEvents([invented], "2026-12-20", page)).toEqual([]);

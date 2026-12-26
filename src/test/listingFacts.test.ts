@@ -10,7 +10,7 @@ const price = (quote: string | null, said = {}) => {
 
 describe("prices", () => {
   it("reads free entry", () => {
-    for (const q of ["FREE", "Never a cover, no cover ever", "No Cover", "Free with RSVP", "No cover, $20 minimum"]) {
+    for (const q of ["FREE", "Never a cover, no cover ever", "No Cover", "Free with RSVP", "No cover, $20 minimum", "All shows are free ($10 suggested donation)"]) {
       expect(price(q), q).toEqual(["free", null]);
     }
   });

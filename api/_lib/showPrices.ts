@@ -5,7 +5,7 @@
 // sellers are left alone. Everything here is pure, so it is easy to test; pipeline.ts does the
 // reading and asks the model.
 
-import { isSettled, priceFromQuote, quotable, quoteOnPage, type Price } from "./listingFacts.js";
+import { isSettled, priceFromQuote, quotable, quoteOnPage, sureness, type Price } from "./listingFacts.js";
 import { isGrounded, normalizeName, priceRank, showKey, type ExtractedEvent } from "./scrapeRules.js";
 
 export type PageRead = { url: string; text: string };
@@ -99,6 +99,36 @@ export function showPages(events: ExtractedEvent[], pages: PageRead[]): Map<stri
   return found;
 }
 
+/**
+ * Shows with a ticket seller's link below their name and above the next show's. A door price for
+ * every show may not hold for them.
+ */
+export function soldElsewhere(events: ExtractedEvent[], pages: PageRead[]): Set<string> {
+  const sold = new Set<string>();
+  const names = [...new Set(events.map((e) => e.event_name.toLowerCase()))].filter((n) => n.length >= 3);
+  for (const page of pages) {
+    const lower = page.text.toLowerCase();
+    const sellers = linksIn(page.text).filter(({ url }) => {
+      try {
+        return TICKET_SELLER.test(new URL(url).hostname.toLowerCase());
+      } catch {
+        return false;
+      }
+    });
+    for (const e of events) {
+      const name = e.event_name.toLowerCase();
+      for (let at = lower.indexOf(name); at >= 0; at = lower.indexOf(name, at + name.length)) {
+        const from = at + name.length;
+        const link = sellers.find((l) => l.at >= from && l.at - from < 1500);
+        if (!link) continue;
+        const between = lower.slice(from, link.at);
+        if (!names.some((n) => !name.includes(n) && between.includes(n))) sold.add(showKey(e));
+      }
+    }
+  }
+  return sold;
+}
+
 /** Pages where a venue tends to state its usual door price. */
 export function infoPages(pages: PageRead[]): string[] {
   const urls: string[] = [];
@@ -165,7 +195,7 @@ export type ShowPage = { event: ExtractedEvent; text: string };
 
 export const pricesSystemPrompt = `You read lines from a music venue's website and copy out the words that state what it costs to get in.
 - shows: for each numbered show, price_text is the exact words that state the price of that show, such as "$12 Advance, $15 Day of Show", "General Admission $20" or "Free Event". The lines may also mention other shows: ignore their prices. Use null when no price is stated for this show.
-- house: exact sentences from the "Venue" lines that state one entry price or cover for every show, or for every show on certain weekdays, such as "Entry is $35 per person Sunday thru Thursday" or "There is never a cover". Copy the whole sentence, with its weekdays. Leave out prices for one special event, for part of a night, for members, drinks, food, minimums, cancellations, private events, and anything true of only some or most shows. Return an empty array if there is none.
+- house: exact sentences from the "Venue" lines that state one entry price or cover for every show, or for every show on certain weekdays, such as "Entry is $35 per person Sunday thru Thursday", "There is never a cover" or "All shows are free unless otherwise listed". Copy the whole sentence, with its weekdays. Leave out prices for one special event, for part of a night, for members, drinks, food, minimums, cancellations, private events, and anything true of only some or most shows. Return an empty array if there is none.
 Copy words exactly. Never write a price that isn't there.`;
 
 export function pricesPrompt(showPages: ShowPage[], venueLines: string): string {
@@ -215,7 +245,7 @@ export function priceFromShowPage({ event, text }: ShowPage, quote: unknown): Pr
   if (typeof quote !== "string" || !isGrounded(event, normalizeName(text))) return null;
   const price = priceFromQuote(quoteOnPage(quote, quotable(priceLines(text))), {});
   if (!isSettled(price)) return null;
-  return { ...price, price_confidence: namesDate(text, event.date) ? "high" : "medium" };
+  return { ...price, price_confidence: sureness(price, event.date, namesDate(text, event.date)) };
 }
 
 const DAYS = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
@@ -237,14 +267,19 @@ export function weekdaysIn(sentence: string): Set<number> | null {
 
 // Words that show a sentence isn't a price for every show.
 const NOT_EVERY_SHOW =
-  /\b(?:most|some|many|select|usually|often|sometimes|typically|generally|occasional(?:ly)?|unless|except|may|might|varies|vary|cancel\w*|no[- ]shows?|refund\w*|deposit|private|rental|buy ?out|members?|students?|seniors?|new year'?s|happy hour|brunch|(?:before|after|until|till) (?:\d|mid))/i;
+  /\b(?:most|some|many|select|usually|often|sometimes|typically|generally|occasional(?:ly)?|unless(?! (?:otherwise )?(?:listed|noted|stated|posted|specified|indicated|marked))|except|may|might|varies|vary|cancel\w*|no[- ]shows?|refund\w*|deposit|private|rental|buy ?out|members?|students?|seniors?|new year'?s|happy hour|brunch|(?:before|after|until|till) (?:\d|mid))/i;
+
+// Words that show a sentence is about shows in general. A calendar's "$15 cover" is about one of them.
+const EVERY_SHOW = /\b(?:all|every|each|any|always|never|(?:shows|events|performances) are|(?:entry|admission|cover(?: charge)?) (?:is|to))\b/i;
+const ONE_DATE = /\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.? \d|\b\d{1,2}\/\d{1,2}\b/i;
+const isGeneral = (q: string) => !NOT_EVERY_SHOW.test(q) && !ONE_DATE.test(q) && (EVERY_SHOW.test(q) || weekdaysIn(q) !== null);
 
 export type HouseRule = { price: Price; days: Set<number> | null };
 
 export function houseRules(quotes: unknown, venueLines: string): HouseRule[] {
   const page = quotable(venueLines);
   return (Array.isArray(quotes) ? quotes : []).flatMap((q) => {
-    const quote = typeof q === "string" && !NOT_EVERY_SHOW.test(q) ? quoteOnPage(q, page) : null;
+    const quote = typeof q === "string" && isGeneral(q) ? quoteOnPage(q, page) : null;
     const price = priceFromQuote(quote, {});
     return quote && isSettled(price) ? [{ price: { ...price, price_confidence: "medium" as const }, days: weekdaysIn(quote) }] : [];
   });
