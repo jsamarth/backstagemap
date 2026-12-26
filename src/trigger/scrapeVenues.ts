@@ -4,7 +4,7 @@ import { coverageReport, robotsReport } from "../../api/_lib/coverage";
 import { previewVenue, runScrapeBatch } from "../../api/_lib/pipeline";
 import { serviceClient } from "../../api/_lib/supabase";
 
-// The scraper belongs here and not on Vercel, whose acceptable use policy doesn't allow scraping.
+// The scraper runs here and not on Vercel, whose acceptable use policy doesn't allow scraping.
 
 // One scrape at a time, so two runs never read the same venue or overspend Firecrawl.
 const scraper = queue({ name: "scraper", concurrencyLimit: 1 });

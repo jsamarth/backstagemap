@@ -90,11 +90,6 @@
     }
   ],
   "schedules": {
-    "scrape-venues": {
-      "schedule": "*/30 * * * *",
-      "path": "/api/cron/scrape",
-      "requestMethod": "GET"
-    },
     "find-performers": {
       "schedule": "15 * * * *",
       "path": "/api/cron/performers",
