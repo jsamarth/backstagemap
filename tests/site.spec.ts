@@ -286,33 +286,31 @@ test("counts a visit once, and only after a real action", async ({ page }) => {
   await expect.poll(() => sent.at(-1), "a new day is a new visit").toEqual({ p_action: "filter", p_new_visit: true });
 });
 
-/** Stands in for Google Analytics, which the tests can't reach, and collects what it is told. */
-async function watchGoogle(page: Page): Promise<unknown[][]> {
-  const told: unknown[][] = [];
-  await page.exposeFunction("tellTest", (args: unknown[]) => void told.push(args));
-  await page.addInitScript(() => {
-    const w = window as unknown as { tellTest: (args: unknown[]) => void; dataLayer: { push: (a: IArguments) => void } };
-    w.dataLayer = { push: (a) => a[0] === "event" && w.tellTest(Array.from(a).filter((v) => v !== undefined)) };
-  });
-  return told;
-}
+/** What the site handed to Google Analytics, whose own script the tests can't load. */
+const toldGoogle = (page: Page) =>
+  page.evaluate(() => ((window as unknown as { dataLayer?: IArguments[] }).dataLayer ?? []).map((a) => Array.from(a)));
+const choose = (page: Page, analytics: boolean, recordings: boolean) =>
+  page.addInitScript(
+    (choices) => localStorage.setItem("backstagemap_choices", choices),
+    JSON.stringify({ analytics, recordings }),
+  );
 
 test("tells Google Analytics where visitors go and get stuck", async ({ page }) => {
   await watchCounter(page);
-  const told = await watchGoogle(page);
+  await choose(page, true, false);
+  const events = async () => (await toldGoogle(page)).filter(([kind]) => kind === "event");
   await page.goto("/");
   await night(page, 1).click();
   await list(page).getByText("Tomorrow Session").click();
   await page.getByRole("button", { name: "Save", exact: true }).first().click();
   await page.getByRole("button", { name: "Saved", exact: true }).first().click();
   await expect
-    .poll(() => told.map(([, name]) => name))
+    .poll(async () => (await events()).map(([, name]) => name))
     .toEqual(["change_date", "open_show", "save_show"]);
 
-  told.length = 0;
   await page.getByRole("link", { name: "Search" }).first().click();
   await page.getByRole("searchbox").pressSequentially("Zzzz", { delay: 30 });
-  await expect.poll(() => told, "once, after the typing stops").toEqual([["event", "search_empty", { search_term: "zzzz" }]]);
+  await expect.poll(async () => (await events()).slice(3), "once, after the typing stops").toEqual([["event", "search_empty", { search_term: "zzzz" }]]);
 });
 
 test("counts moving the map, but not opening it", async ({ page }) => {
@@ -342,62 +340,97 @@ test("doesn't count automated browsers or a browser that opted out", async ({ pa
   await page.goto("/?count=off");
   await expect(page.getByText("Visits from this browser aren't counted", { exact: true })).toBeVisible();
   await expect(page).toHaveURL("/");
-  const told = await watchGoogle(page);
+  await choose(page, true, true);
   await page.goto("/");
   await night(page, 1).click();
   await page.waitForTimeout(300);
   expect(sent, "opted out").toEqual([]);
-  expect(told, "opted out of Google Analytics").toEqual([]);
-  expect(await page.evaluate(() => (window as unknown as Record<string, unknown>)["ga-disable-G-V19YG451YT"])).toBe(true);
+  expect(await toldGoogle(page), "opted out of Google Analytics").toEqual([]);
 
   await page.goto("/?count=on");
   await night(page, 1).click();
   await expect.poll(() => sent).toEqual([{ p_action: "filter", p_new_visit: true }]);
 });
 
-test("records a visit only after a yes, and stops when asked", async ({ page }) => {
-  const clarity: string[] = [];
-  page.on("request", (r) => r.url().includes("clarity.ms") && clarity.push(r.url()));
+const panel = (page: Page) => page.getByRole("region", { name: "Cookies and recordings" });
+
+/** Collects requests for the scripts that need a yes. */
+function watchTags(page: Page) {
+  const asked: string[] = [];
+  page.on("request", (r) => {
+    const { hostname } = new URL(r.url());
+    if (["www.clarity.ms", "www.googletagmanager.com"].includes(hostname)) asked.push(hostname);
+  });
+  return asked;
+}
+
+test("asks on arrival, and loads nothing unless accepted", async ({ page }) => {
+  const tags = watchTags(page);
   await watchCounter(page);
   await page.goto("/");
-  const ask = page.getByRole("region", { name: "Recording" });
-  await expect(list(page).getByText("Sample Quartet")).toBeVisible();
-  await expect(ask, "nothing in front of the opening map").toHaveCount(0);
+  await expect(panel(page)).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1 })).toBeInViewport({ ratio: 1 });
   await night(page, 1).click();
-  await expect(ask).toBeVisible();
-  await page.waitForTimeout(300);
-  expect(clarity, "no answer yet").toEqual([]);
+  await expect(list(page).getByText("Tomorrow Session"), "the page works without an answer").toBeVisible();
+  expect(tags, "no answer").toEqual([]);
 
-  await ask.getByRole("button", { name: "No thanks" }).click();
+  await panel(page).getByRole("button", { name: "Reject all" }).click();
   await page.reload();
   await expect(list(page).getByText("Sample Quartet")).toBeVisible();
-  await expect(ask).toHaveCount(0);
-  expect(clarity, "said no").toEqual([]);
-
-  await page.goto("/privacy");
-  await page.getByRole("button", { name: "Allow recording" }).click();
-  await expect.poll(() => clarity).toEqual(["https://www.clarity.ms/tag/testproject"]);
-  await page.getByRole("button", { name: "Stop recording" }).click();
-  await expect(page.getByText("Visits from this browser aren't recorded.")).toBeVisible();
-  await page.reload();
-  await page.waitForTimeout(300);
-  expect(clarity, "nothing after stopping").toHaveLength(1);
+  await expect(panel(page), "asked once").toHaveCount(0);
+  expect(tags, "rejected").toEqual([]);
 });
 
-test("never asks to record a browser that signals no, or opted out", async ({ page }) => {
+test("accepting all starts both, and choices can be changed later", async ({ page }) => {
+  const tags = watchTags(page);
+  await watchCounter(page);
+  // The ad's tags have to survive moving to another page before the answer.
+  await page.goto("/?utm_source=google&utm_medium=cpc&utm_campaign=test&utm_term=jazz");
+  await list(page).getByText("Sample Quartet").click();
+  await panel(page).getByRole("button", { name: "Accept all" }).click();
+  await expect.poll(() => [...tags].sort()).toEqual(["www.clarity.ms", "www.googletagmanager.com"]);
+  expect((await toldGoogle(page)).find(([kind]) => kind === "config")).toEqual([
+    "config",
+    "G-V19YG451YT",
+    { campaign_source: "google", campaign_medium: "cpc", campaign_name: "test", campaign_term: "jazz" },
+  ]);
+
+  await page.goto("/privacy");
+  await page.context().addCookies([{ name: "_ga", value: "x", url: page.url() }]);
+  await expect.poll(() => tags.length, "both start again on a new page").toBe(4);
+  tags.length = 0;
+  await page.getByRole("button", { name: "Change your choices" }).click();
+  await expect(panel(page).getByLabel("Analytics cookies")).toBeChecked();
+  await panel(page).getByLabel("Analytics cookies").uncheck();
+  await panel(page).getByRole("button", { name: "Save" }).click();
+  await expect.poll(() => tags, "starts afresh with recordings only").toEqual(["www.clarity.ms"]);
+  expect((await page.context().cookies()).map((c) => c.name)).not.toContain("_ga");
+});
+
+test("choosing one leaves the other off", async ({ page }) => {
+  const tags = watchTags(page);
+  await watchCounter(page);
+  await page.goto("/");
+  await panel(page).getByRole("button", { name: "Choose" }).click();
+  await expect(panel(page).getByLabel("Recordings")).not.toBeChecked();
+  await panel(page).getByLabel("Analytics cookies").check();
+  await panel(page).getByRole("button", { name: "Save" }).click();
+  await expect.poll(() => tags).toEqual(["www.googletagmanager.com"]);
+  await expect(panel(page)).toHaveCount(0);
+});
+
+test("never asks a browser that signals no, or opted out", async ({ page }) => {
   await watchCounter(page);
   await page.goto("/?count=off");
   await expect(list(page).getByText("Sample Quartet")).toBeVisible();
   await page.goto("/");
-  await night(page, 1).click();
-  await expect(list(page).getByText("Tomorrow Session")).toBeVisible();
-  await expect(page.getByRole("region", { name: "Recording" })).toHaveCount(0);
+  await expect(list(page).getByText("Sample Quartet")).toBeVisible();
+  await expect(panel(page)).toHaveCount(0);
   await page.evaluate(() => localStorage.removeItem("backstagemap_dont_count"));
   await page.addInitScript(() => Object.defineProperty(navigator, "globalPrivacyControl", { get: () => true }));
   await page.goto("/");
-  await night(page, 1).click();
-  await expect(list(page).getByText("Tomorrow Session")).toBeVisible();
-  await expect(page.getByRole("region", { name: "Recording" })).toHaveCount(0);
+  await expect(list(page).getByText("Sample Quartet")).toBeVisible();
+  await expect(panel(page)).toHaveCount(0);
 });
 
 test("search keeps its words through going back, but out of the address", async ({ page }) => {
@@ -410,8 +443,19 @@ test("search keeps its words through going back, but out of the address", async 
   expect(page.url()).not.toContain("Quartet");
 });
 
-test("keeps an ad's tags in the address, where Google Analytics reads them", async ({ page }) => {
-  await page.goto("/?utm_source=google&utm_medium=cpc&utm_campaign=test");
-  await expect(list(page).getByText("Sample Quartet")).toBeVisible();
-  expect(page.url()).toContain("utm_campaign=test");
+test("counts an ad's arrival on the app's own pages, and nothing the visitor didn't do", async ({ page }) => {
+  const sent = await watchCounter(page);
+  const steps: string[] = [];
+  await page.route("**/rpc/record_ad_visit", (route) => {
+    steps.push(route.request().postDataJSON().p_step);
+    return route.fulfill({ status: 204 });
+  });
+  for (const path of ["/", "/week", "/tonight"]) {
+    await page.goto(`${path}?utm_medium=cpc&utm_campaign=jams_test_1`);
+    await expect(page.getByRole("link", { name: /Sample Quartet/ }).first()).toBeVisible();
+    expect(steps, path).toEqual(["arrived"]);
+    await page.evaluate(() => sessionStorage.clear());
+    steps.length = 0;
+  }
+  expect(sent).toEqual([]);
 });

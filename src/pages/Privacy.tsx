@@ -1,9 +1,10 @@
 import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
-import { RecordingChoice } from "@/components/RecordingChoice";
 import { PageHead } from "@/components/PageHead";
 import { usePageTitle } from "@/hooks/usePageTitle";
-import { H2 } from "@/lib/ui";
+import { canAsk } from "@/lib/consent";
+import { openChoices } from "@/lib/consentPanel";
+import { button, H2 } from "@/lib/ui";
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
@@ -62,41 +63,52 @@ export default function Privacy() {
               within a week, it tells us once how many days that took, and we add one to a total.
             </p>
             <p>
-              To leave your browser out of these daily totals and out of Google Analytics,{" "}
+              If you came from one of our ads, we add one to that ad campaign's totals for the day when you arrive, when the site has been
+              open for 30 seconds and for two minutes, and when you open a show, a venue or a source link. Your browser
+              keeps track of this until you close the tab. The totals don't say who you are.
+            </p>
+            <p>
+              To leave your browser out of these daily totals, Google Analytics and recordings,{" "}
               <Link to="/?count=off" className="underline">open this link</Link>.
             </p>
           </Section>
 
-          <Section title="Analytics">
+          <Section title="Cookies and recordings, only if you say yes">
+            <p>
+              We ask when you arrive. Nothing goes to Google Analytics or Microsoft Clarity unless you accept, and no
+              answer counts as no. We don't ask browsers that send the Global Privacy Control signal, and leave both
+              off.
+            </p>
             <p>
               <External href="https://policies.google.com/technologies/partner-sites">Google Analytics 4</External> tells
-              us which pages are visited, roughly where visitors are, how long visits last and which devices people
-              use. We also send it what people do here, such as opening a show, changing a filter, saving or sharing,
-              the words typed into search, and when a page has nothing to show. That tells us where the site is hard
-              to use. We never send it what you write in our forms. It sets cookies to tell visitors and visits apart. You can block it with
-              the <External href="https://tools.google.com/dlpage/gaoptout">Google Analytics opt-out add-on</External>.
+              us which pages are visited, roughly where visitors are, how long visits last, which ad they came from and
+              which devices people use. We also send it what people do here, such as opening a show, changing a filter,
+              saving or sharing, the words typed into search, and when a page has nothing to show. We never send it
+              what you write in our forms. It sets cookies to tell visitors and visits apart.
             </p>
+            <p>
+              <External href="https://clarity.microsoft.com">Microsoft Clarity</External> records how you use the site:
+              which pages you see, and where you tap, move and scroll. What you type is hidden. It sets a cookie to
+              join up your visits, and keeps most recordings for 30 days and some for up to nine months. Microsoft
+              handles this data under
+              its <External href="https://www.microsoft.com/privacy/privacystatement">privacy statement</External>.
+            </p>
+            {canAsk() ? (
+              <button type="button" onClick={() => openChoices(true)} className={button()}>
+                Change your choices
+              </button>
+            ) : (
+              <p>Both are off in this browser.</p>
+            )}
+          </Section>
+
+          <Section title="Counts without cookies">
             <p>
               <External href="https://vercel.com/docs/analytics/privacy-policy">Vercel Web Analytics</External> counts
               page views, and <External href="https://vercel.com/docs/speed-insights/privacy-policy">Vercel Speed Insights</External> measures
-              how fast pages load. Vercel says neither uses cookies.
+              how fast pages load. Vercel says neither uses cookies, so these run for everyone, like our own totals
+              above.
             </p>
-          </Section>
-
-          <Section title="Screen recordings, only if you say yes">
-            <p>
-              We may ask to record how you use the site: which pages you see, and where you tap, move and scroll. If
-              you say yes, <External href="https://clarity.microsoft.com">Microsoft Clarity</External> makes the
-              recording, sets a cookie to join up your visits, and keeps most recordings for 30 days and some for up
-              to nine months. What you type is hidden. We use recordings to find out where the site is hard to use.
-              Microsoft handles this data under
-              its <External href="https://www.microsoft.com/privacy/privacystatement">privacy statement</External>.
-            </p>
-            <p>
-              Until you say yes, nothing goes to Clarity. We don't ask browsers that send the Global Privacy Control
-              signal.
-            </p>
-            <RecordingChoice />
           </Section>
 
           <Section title="Services that load the site">
@@ -122,7 +134,7 @@ export default function Privacy() {
               <li>Whether you chose the light or dark theme</li>
               <li>Which shows you've opened or voted on, so we don't count you twice</li>
               <li>The first and last day we counted you, and which actions we counted on the last one</li>
-              <li>Whether you said yes or no to recording</li>
+              <li>What you chose about cookies and recordings</li>
               <li>That you asked not to be counted, if you did</li>
             </ul>
             <p>Clearing your browser's data for this site removes them.</p>

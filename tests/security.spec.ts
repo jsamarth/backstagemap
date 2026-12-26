@@ -150,3 +150,23 @@ test("a return within a week is added to the day the visitor was new", async () 
   const { data } = await admin.from("daily_usage").select("new_visitors, came_back_in_week").eq("day", day).single();
   expect(data).toEqual({ new_visitors: 5, came_back_in_week: 2 });
 });
+
+test("a stranger can add to the ad totals but not read or change them", async () => {
+  const client = createClient(url, anonKey, options);
+  const day = new Date().toLocaleDateString("en-CA", { timeZone: "America/New_York" });
+  for (const p_step of ["arrived", "stayed_30s", "stayed_2m", "show", "ticket"]) {
+    expect((await client.rpc("record_ad_visit", { p_step, p_campaign: "made up by a stranger" })).error).toBeNull();
+  }
+  expect((await client.rpc("record_ad_visit", { p_step: "other", p_campaign: "jams_test_1" })).error?.code).toBe("22023");
+  expect((await client.from("ad_visits").select("*")).error?.code).toBe("42501");
+  await client.from("ad_visits").update({ arrived: 999 }).eq("day", day);
+  const { data } = await admin.from("ad_visits").select("*").eq("day", day).eq("campaign", "other").single();
+  expect(data.arrived).toBeLessThan(999);
+  for (const column of ["arrived", "stayed_30s", "stayed_2m", "opened_show", "opened_ticket_link"]) {
+    expect(data[column], column).toBeGreaterThan(0);
+  }
+
+  await client.rpc("record_ad_visit", { p_step: "arrived", p_campaign: "jams_test_1" });
+  const { data: rows } = await admin.from("ad_visits").select("campaign").eq("day", day).order("campaign");
+  expect(rows, "unknown names share one row").toEqual([{ campaign: "jams_test_1" }, { campaign: "other" }]);
+});

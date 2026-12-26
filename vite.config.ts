@@ -23,11 +23,6 @@ export default defineConfig(() => ({
   },
   plugins: [
     react(),
-    // Visits to a preview don't belong in the site's Google Analytics.
-    isSample && {
-      name: "no-analytics-on-previews",
-      transformIndexHtml: (html: string) => html.replace(/<!-- Google tag[\s\S]*?gtag\('config'[\s\S]*?<\/script>/, ""),
-    },
   ],
   build: {
     rollupOptions: {

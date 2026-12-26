@@ -3,7 +3,7 @@ import { addDaysISO, nycToday } from "@/lib/dates";
 /** What counts as a real person using the site. Loading a page does not. */
 type HumanAction = "map" | "filter" | "show" | "ticket";
 
-// Everything a visitor can do that we count. Each goes to Google Analytics under this name; the ones
+// Everything a visitor can do that we count. Each goes to Google Analytics under this name, if the visitor accepted it; the ones
 // with a HumanAction also add to our own daily totals.
 const ACTIONS = {
   use_map: "map",
@@ -25,8 +25,6 @@ const ACTIONS = {
   vote_wrong: null,
   report_listing: null,
   send_feedback: null,
-  allow_recording: null,
-  refuse_recording: null,
 } satisfies Record<string, HumanAction | null>;
 
 export type VisitorAction = keyof typeof ACTIONS;
@@ -47,20 +45,18 @@ interface Visit {
 // Kept in this browser, never sent anywhere.
 const VISIT_KEY = "backstagemap_visit";
 // Set by opening the site with ?count=off, so the owner's own devices aren't counted.
-// index.html and page.html read it too, to keep Google Analytics off.
 const OPT_OUT_KEY = "backstagemap_dont_count";
-const GOOGLE_OFF = "ga-disable-G-V19YG451YT";
 const RETURN_DAYS = 7;
 
 // Previews and local copies can share the live database, so only the real site counts.
 const COUNTED_HOSTS = (import.meta.env.VITE_COUNTED_HOSTS ?? "www.backstagemap.com,backstagemap.com").split(",");
 
-type GoogleWindow = Window & { gtag?: (...args: unknown[]) => void; [GOOGLE_OFF]?: boolean };
+/** gtag is there only once the visitor accepts Google Analytics: see consent.ts. */
+type GoogleWindow = Window & { gtag?: (...args: unknown[]) => void };
 
 export function setCounted(counted: boolean) {
   if (counted) localStorage.removeItem(OPT_OUT_KEY);
   else localStorage.setItem(OPT_OUT_KEY, "1");
-  (window as GoogleWindow)[GOOGLE_OFF] = !counted;
 }
 
 /** Throws when storage is blocked. */
@@ -111,6 +107,57 @@ function countOncePerDay(action: HumanAction) {
   if (isFirst || daysSinceFirst) addToTotals("record_visitor", { p_days_since_first: daysSinceFirst ?? 0 });
 }
 
+type AdStep = "arrived" | "stayed_30s" | "stayed_2m" | "show" | "ticket";
+
+interface AdVisit {
+  campaign: string;
+  steps: AdStep[];
+  /** How long the site has been in view. */
+  seconds: number;
+}
+
+// Lasts until the tab closes, so the visit holds together across the plain pages and the app.
+const AD_KEY = "backstagemap_ad_visit";
+const STAYS: [number, AdStep][] = [
+  [30, "stayed_30s"],
+  [120, "stayed_2m"],
+];
+
+function adVisit(): AdVisit | null {
+  return JSON.parse(sessionStorage.getItem(AD_KEY) ?? "null");
+}
+
+/** Adds to the ad totals, once per visit for each step. Does nothing on other visits. */
+function countAdStep(step: AdStep) {
+  const visit = adVisit();
+  if (!visit || visit.steps.includes(step)) return;
+  sessionStorage.setItem(AD_KEY, JSON.stringify({ ...visit, steps: [...visit.steps, step] }));
+  addToTotals("record_ad_visit", { p_step: step, p_campaign: visit.campaign });
+}
+
+/** Call once as a page loads. Follows a visit that an ad started, without cookies or saying who it is. */
+export function startAdVisit() {
+  try {
+    if (!isCounted()) return;
+    const tags = new URLSearchParams(window.location.search);
+    if (!adVisit()) {
+      if (tags.get("utm_medium") !== "cpc") return;
+      sessionStorage.setItem(AD_KEY, JSON.stringify({ campaign: tags.get("utm_campaign") ?? "", steps: [], seconds: 0 }));
+    }
+    countAdStep("arrived");
+    const timer = setInterval(() => {
+      const visit = adVisit();
+      if (!visit || visit.seconds >= STAYS[STAYS.length - 1][0]) return clearInterval(timer);
+      if (document.visibilityState !== "visible") return;
+      const seconds = visit.seconds + 1;
+      sessionStorage.setItem(AD_KEY, JSON.stringify({ ...visit, seconds }));
+      for (const [after, step] of STAYS) if (seconds >= after) countAdStep(step);
+    }, 1000);
+  } catch {
+    // Storage is blocked: the visit can't be followed.
+  }
+}
+
 let usedMap = false;
 
 /**
@@ -128,6 +175,7 @@ export function countHumanAction(action: VisitorAction, details?: Record<string,
     if (action !== "use_map" || !usedMap) (window as GoogleWindow).gtag?.("event", action, details);
     if (action === "use_map") usedMap = true;
     if (total) countOncePerDay(total);
+    if (total === "show" || total === "ticket") countAdStep(total);
   } catch {
     // Storage is blocked: better to miss a visit than to count it on every action.
   }
