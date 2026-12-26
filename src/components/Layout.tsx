@@ -8,6 +8,7 @@ import { ListingSheet } from "@/components/sheets/ListingSheet";
 import { ShareSheet } from "@/components/sheets/ShareSheet";
 import { useSite } from "@/hooks/useSite";
 import { useToast } from "@/hooks/use-toast";
+import { clearGoogleCookies } from "@/lib/consent";
 import { startChoices } from "@/lib/consentPanel";
 import { setCounted } from "@/lib/humanVisits";
 import { GUIDES } from "@/lib/shows";
@@ -161,6 +162,7 @@ function useLinkOptions() {
     if (contact === "listing") openSheet({ name: "listing", about: "" });
     if (count) {
       setCounted(count === "on");
+      if (count === "off") clearGoogleCookies();
       toast({
         title: count === "on" ? "Visits from this browser are counted" : "Visits from this browser aren't counted",
       });
@@ -173,7 +175,7 @@ export function Layout() {
   const { pathname } = useLocation();
   const { sheet } = useSite();
   useLinkOptions();
-  useEffect(() => startChoices(true), []);
+  useEffect(() => void startChoices(true), []);
   const how = useNavigationType();
   useEffect(() => {
     // Going back keeps the place in the list.
