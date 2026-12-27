@@ -5,6 +5,7 @@ import { FilterStrip } from "@/components/FilterStrip";
 import { Highlight } from "@/components/Highlight";
 import { LoadError } from "@/components/LoadError";
 import { PageHead } from "@/components/PageHead";
+import { BARS_KEY } from "@/components/Price";
 import { ShowCell } from "@/components/ShowCell";
 import { Skeleton } from "@/components/Skeleton";
 import { usePageTitle } from "@/hooks/usePageTitle";
@@ -46,6 +47,7 @@ export default function WeekPage() {
           <>
             <Highlight>Highlighted</Highlight> means free.
           </>,
+          BARS_KEY,
         ]}
       />
       <FilterStrip shows={shows} />

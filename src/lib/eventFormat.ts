@@ -21,7 +21,7 @@ export function knownPrice(e: Pick<Priced, "price_type" | "price_amount">): stri
   return `$${Number.isInteger(e.price_amount) ? e.price_amount : e.price_amount.toFixed(2)}`;
 }
 
-export const priceLabel = (e: Pick<Priced, "price_type" | "price_amount">) => knownPrice(e) ?? "Check venue";
+export const priceLabel = (e: Pick<Priced, "price_type" | "price_amount">) => knownPrice(e) ?? "Check venue for price";
 
 export type Confidence = "low" | "medium" | "high";
 

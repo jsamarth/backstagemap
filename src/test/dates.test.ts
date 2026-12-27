@@ -64,8 +64,8 @@ describe("list helpers", () => {
     expect(nightName("2026-12-21", "2026-12-20")).toBe("Tomorrow");
     expect(priceLabel({ price_type: "free", price_amount: null })).toBe("Free");
     expect(priceLabel({ price_type: "cover", price_amount: 15 })).toBe("$15");
-    expect(priceLabel({ price_type: "ticketed", price_amount: null })).toBe("Check venue");
-    expect(priceLabel({ price_type: null, price_amount: null })).toBe("Check venue");
+    expect(priceLabel({ price_type: "ticketed", price_amount: null })).toBe("Check venue for price");
+    expect(priceLabel({ price_type: null, price_amount: null })).toBe("Check venue for price");
     expect(priceLabel({ price_type: "ticketed", price_amount: 12.5 })).toBe("$12.50");
     expect(priceConfidence({ price_type: "free", price_amount: null, price_confidence: "high" })).toBe("high");
     // An old price nobody confirmed, and no price at all.

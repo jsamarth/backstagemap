@@ -6,6 +6,7 @@ import { FiltersButton } from "@/components/FilterStrip";
 import { Highlight } from "@/components/Highlight";
 import { LoadError } from "@/components/LoadError";
 import { NoMatches } from "@/components/NoMatches";
+import { BARS_KEY } from "@/components/Price";
 import { ShowRow } from "@/components/ShowRow";
 import { Skeleton } from "@/components/Skeleton";
 import { usePageTitle } from "@/hooks/usePageTitle";
@@ -169,7 +170,7 @@ export default function MapPage({ openVenueId }: MapPageProps) {
           {isHome && !isLoading && !loadFailed && (
             <>
               {" "}
-              <Highlight>Highlighted</Highlight> shows are free. Listings aren't always right, so check with the venue before you head out.
+              <Highlight>Highlighted</Highlight> shows are free. {BARS_KEY} Listings aren't always right, so check with the venue before you head out.
             </>
           )}
         </p>
