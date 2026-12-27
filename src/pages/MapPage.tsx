@@ -8,6 +8,7 @@ import { LoadError } from "@/components/LoadError";
 import { NoMatches } from "@/components/NoMatches";
 import { BARS_KEY } from "@/components/Price";
 import { ShowRow } from "@/components/ShowRow";
+import { SignInPrompt } from "@/components/SignInPrompt";
 import { Skeleton } from "@/components/Skeleton";
 import { usePageTitle } from "@/hooks/usePageTitle";
 import { useShows, useVenue } from "@/hooks/useShows";
@@ -30,7 +31,7 @@ export default function MapPage({ openVenueId }: MapPageProps) {
   const [venueId, setVenueId] = useState<string | null>(openVenueId ?? null);
   const { data: opened } = useVenue(openVenueId ?? "", !!openVenueId);
   const [leftOpened, setLeftOpened] = useState(false);
-  const { shows, isLoading: isFetching, loadFailed, retry } = useShows(date, date);
+  const { shows, isLoading: isFetching, isLocked, loadFailed, retry } = useShows(date, date);
   const isLoading = isFetching || isLooking;
   const openedArea = !leftOpened && opened?.venue.neighborhood ? areaName(opened.venue.neighborhood) : null;
   const areas = useMemo(
@@ -87,7 +88,7 @@ export default function MapPage({ openVenueId }: MapPageProps) {
   const filtered = filtersInWords({ ...filters, areas: [] });
   const lead = isLoading
     ? `Loading ${longDay(date)}.`
-    : loadFailed
+    : loadFailed || isLocked
       ? `${longDay(date)}.`
       : picked
         ? picked.venue.address.replace(/, USA$/, "")
@@ -103,7 +104,7 @@ export default function MapPage({ openVenueId }: MapPageProps) {
           <Pitch className="text-balance text-[27px] font-extrabold leading-none tracking-[-.01em] stretch-tight md:text-[46px] md:leading-[.95]">
             Live music {/^To/.test(night) ? night.toLowerCase() : `on ${night}`} at the small spots in your neighborhood
           </Pitch>
-          <p className="pt-1.5 md:pt-3 md:text-lg">{linkNote ?? "Tap your area to see who's playing."}</p>
+          <p className="pt-1.5 md:pt-3 md:text-lg">{linkNote ?? (isLocked ? "Tonight is open to everyone." : "Tap your area to see who's playing.")}</p>
         </div>
         <div className="flex min-h-0 flex-col max-md:border-b-4 md:col-start-2 md:row-span-2 md:row-start-1 md:sticky md:top-[--top] md:h-[calc(100dvh-var(--top)-var(--banner,0px))] md:border-l">
           <nav
@@ -167,7 +168,7 @@ export default function MapPage({ openVenueId }: MapPageProps) {
         </List>
         <p className="pb-4 pt-3 text-[17px] md:text-lg">
           {lead}
-          {isHome && !isLoading && !loadFailed && (
+          {isHome && !isLoading && !loadFailed && !isLocked && (
             <>
               {" "}
               <Highlight>Highlighted</Highlight> shows are free. {BARS_KEY} Listings aren't always right, so check with the venue before you head out.
@@ -191,6 +192,8 @@ export default function MapPage({ openVenueId }: MapPageProps) {
           <div className="-mx-4 md:-mx-7">
             <LoadError onRetry={retry} />
           </div>
+        ) : isLocked ? (
+          <SignInPrompt night={date} />
         ) : picked ? (
           <>
             <Link to={venuePath(picked.venue)} className="mb-4 inline-flex min-h-11 items-center font-bold underline underline-offset-[3px]">

@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { LoadError } from "@/components/LoadError";
 import { PageHead } from "@/components/PageHead";
 import { ShowRow } from "@/components/ShowRow";
+import { SignInPrompt } from "@/components/SignInPrompt";
 import { Skeleton } from "@/components/Skeleton";
 import { usePageTitle } from "@/hooks/usePageTitle";
 import { useShows } from "@/hooks/useShows";
@@ -14,7 +15,7 @@ import { button } from "@/lib/ui";
 
 export default function PicksPage() {
   const { saved, opened, forgetOpened, tonight } = useSite();
-  const { shows, isLoading, loadFailed, retry } = useShows(tonight, addDaysISO(tonight, 6));
+  const { shows, isLoading, isLimited, loadFailed, retry } = useShows(tonight, addDaysISO(tonight, 6));
   usePageTitle("Picks for you");
 
   const groups = useMemo(() => {
@@ -51,9 +52,16 @@ export default function PicksPage() {
         {!isLoading && !loadFailed && groups.length === 0 && (
           <p className="max-w-[700px] pb-7 text-lg">
             {hasHistory
-              ? "Nothing this week is close enough to what you saved or opened. Until something is, this week's list is a good start."
+              ? isLimited
+                ? "Nothing tonight is close enough to what you saved or opened."
+                : "Nothing this week is close enough to what you saved or opened. Until something is, this week's list is a good start."
               : "Save a show or two and picks appear here. Until then, this week's list is a good start."}
           </p>
+        )}
+        {isLimited && hasHistory && (
+          <div className="pb-9">
+            <SignInPrompt title="Get picks from the whole week" />
+          </div>
         )}
         <div className="flex flex-wrap gap-2">
           <Link to="/worth-going-out" className={button("solid")}>

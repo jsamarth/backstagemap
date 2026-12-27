@@ -7,6 +7,8 @@ import type { EventWithVenue } from "@/types";
 export type Sheet =
   | { name: "filters" }
   | { name: "date" }
+  /** Signing in, or the account of someone who has. */
+  | { name: "account" }
   | { name: "share"; show: EventWithVenue }
   /** Asks to correct or remove a listing. `about` is the show or venue, or "" when not known yet. */
   | { name: "listing"; about: string };

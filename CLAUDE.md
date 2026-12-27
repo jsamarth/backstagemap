@@ -23,10 +23,20 @@ bun tests/load.ts    # Send a crowd at that database (never at the live site: Ve
 
 Each page in `src/pages/` is a route (see `src/App.tsx`), inside `Layout` (header, phone tabs, footer, sheets). The map, `MapPage`, is the home page. `SiteProvider` holds what pages share, read with `useSite()`: the chosen night, filters, time of day, saved shows and the open sheet.
 
-- `useShows` loads lists through `api/shows.ts`, whose answers Vercel keeps for everyone (10 minutes), so a crowd doesn't reach the database. `bun run dev` and made-up previews ask Supabase directly, because `api/` isn't there. `useShow` / `useVenue` read one show or venue from Supabase. `src/lib/shows.ts` filters, groups and searches them, and splits a night into afternoon, evening (6 PM) and late night (11 PM).
-- `useBookmarks` and `useOpened` keep saved and opened shows in the browser. Picks are based on them. There are no accounts.
+- `useShows` loads lists through `api/shows.ts`, whose answers Vercel keeps for everyone (10 minutes), so a crowd doesn't reach the database. `bun run dev` and made-up previews ask Supabase directly, because `api/` isn't there. `useShow` / `useVenue` read one show or venue through `api/listing.ts`. `src/lib/shows.ts` filters, groups and searches them, and splits a night into afternoon, evening (6 PM) and late night (11 PM).
+- `useBookmarks` and `useOpened` keep saved and opened shows in the browser. Picks are based on them. They stay on the device, with or without an account.
 
 "Tonight" lasts until 3 AM in New York (`NIGHT_ENDS_HOUR` in `api/_lib/nights.ts`).
+
+### Accounts
+
+Two levels: without an account, visitors see all of tonight; signing in with Google (free) opens every date. `SIGN_IN_ON` turns this on when `VITE_GOOGLE_CLIENT_ID` is set, for the app (`src/lib/account.ts`) and the server (`api/_lib/signInOn.ts`). Without it every night is open.
+
+- The limit is enforced three times: `useShows` stops at tonight and reports `isLimited` / `isLocked`, `api/shows.ts` gives later dates only for `full=1` with a valid token (never in the shared cache), and row-level security stops the public key at tonight. So the functions in `api/` read with `listingsClient`, which uses the service role: name the columns, and leave out hidden shows.
+- Single shows and venues (`api/listing.ts`) and the plain pages stay open on every date, because people share them and search engines read them.
+- Sign-in goes to Google and back to `/signed-in`, then through `api/google.ts` to Supabase. We ask only for the email address. `api/account.ts` deletes an account.
+- `bun run dev` asks Supabase directly, so without signing in, a link to a later show says it's gone there. In previews with made-up shows the button signs in at once, without Google.
+- Tests sign in with `tests/signIn.ts`.
 
 ### Links that open with filters on
 

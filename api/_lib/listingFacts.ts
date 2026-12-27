@@ -167,6 +167,10 @@ export function isWrongNight(name: string, date: string): boolean {
   return day !== night && day !== (night + 1) % 7;
 }
 
+/** Whether the site lists a show at all: not hidden, and really live music on that date. */
+export const isListed = (e: { event_name: string; date: string; hidden_reason: string | null }) =>
+  !e.hidden_reason && !isPlainKaraoke(e.event_name) && !isNotAShow(e.event_name) && !isWrongNight(e.event_name, e.date);
+
 // ── Sets ───────────────────────────────────────────────────────────────────────
 
 /** Order within one night: a set at 00:30 comes after one at 22:00. */

@@ -28,6 +28,7 @@ import {
   type Topic,
 } from "./topics.js";
 import { hasEnded, startTimes } from "./nights.js";
+import { SIGN_IN_ON } from "./signInOn.js";
 import { addDays } from "./scrapeRules.js";
 
 /** A page stops adding days once it has this many shows, but always finishes the day. */
@@ -315,7 +316,7 @@ export function buildTopicPage(topic: Topic, upcoming: SeoEvent[], tonight: stri
       (topic.kind.note ? para(topic.kind.note) : "") +
       byDay(shown, tonight, true) +
       (shown.length < events.length
-        ? `<p class="mt-6">There are ${events.length - shown.length} more on later dates. <a class="${LINK}" href="/">See them on the map</a>.</p>`
+        ? `<p class="mt-6">There are ${events.length - shown.length} more on later dates. <a class="${LINK}" href="/">See them on the map</a>${SIGN_IN_ON ? " with a free account" : ""}.</p>`
         : "") +
       (venues
         ? `<section><h2 class="${H2}">Busiest venues</h2><p class="mb-4">Most ${escapeHtml(topic.kind.many)} ${venueWindow}.</p><ul class="space-y-2">${venues}</ul></section>`

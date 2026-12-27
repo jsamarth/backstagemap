@@ -18,6 +18,7 @@ const [mode = "shared", rate = "10", seconds = "60"] = process.argv.slice(2);
 const { url, anonKey, serviceRoleKey } = localSupabase();
 process.env.VITE_SUPABASE_URL = url;
 process.env.VITE_SUPABASE_PUBLISHABLE_KEY = anonKey;
+process.env.SUPABASE_SERVICE_ROLE_KEY = serviceRoleKey;
 const { default: showsHandler } = await import("../api/shows");
 
 const admin = createClient(url, serviceRoleKey, { auth: { persistSession: false } });

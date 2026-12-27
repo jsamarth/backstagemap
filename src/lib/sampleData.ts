@@ -128,6 +128,13 @@ export function makeSample(tonight = nycTonight()): { venues: Venue[]; shows: Ev
   return { venues, shows: shows.sort((a, b) => (order(a) < order(b) ? -1 : 1)) };
 }
 
+/** How many made-up shows each night has. */
+export function sampleCounts(): Record<string, number> {
+  const counts: Record<string, number> = {};
+  for (const { date } of makeSample().shows) counts[date] = (counts[date] ?? 0) + 1;
+  return counts;
+}
+
 /** Answers every database request on this page from the sample. Reads and writes never leave the browser. */
 export function answerWithSample(databaseUrl: string) {
   const { venues, shows } = makeSample();
