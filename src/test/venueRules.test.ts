@@ -59,6 +59,17 @@ describe("shows at another place", () => {
     expect(placeCheck({ id: "vitus", name: "Saint Vitus Bar" }, [])({ event_name: "Flurry", place: "TV Eye" })).toBe(true);
   });
 
+  it("sorts a calendar shared by several clubs", () => {
+    const clubs = [
+      { id: "smalls", name: "Smalls Jazz Club", address: "183 W 10th St, New York, NY 10014" },
+      { id: "mezzrow", name: "Mezzrow", address: "163 W 10th St, New York, NY 10014" },
+      { id: "jazzcultural", name: "Jazzcultural", address: "349 W 46th St, New York, NY 10036" },
+    ];
+    const places = ["Live at Smalls", "Live at Mezzrow", "live at jazzcultural"];
+    const at = (i: number) => places.map((place) => placeCheck(clubs[i], clubs)({ event_name: "Trio", place }));
+    expect([0, 1, 2].map(at)).toEqual([[true, false, false], [false, true, false], [false, false, true]]);
+  });
+
   it("knows the venues that need their own rule", () => {
     const candlelight = placeCheck({ id: CANDLELIGHT, name: "Candlelight Concerts" }, known);
     const page = "Candlelight: Vivaldi St. Ann & the Holy Trinity Church 4.8\nCandlelight: ABBA Sony Hall 4.8\nCandlelight: Queen";
