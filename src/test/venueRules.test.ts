@@ -97,6 +97,8 @@ describe("listings that aren't shows", () => {
     expect(isWrongNight("FRIDAY NIGHT LIVE MUSIC NY", "2026-12-30")).toBe(true);
     expect(isWrongNight("FRIDAY NIGHT LIVE MUSIC NY", "2027-01-01")).toBe(false);
     expect(isWrongNight("Friday Night Late Set", "2027-01-02")).toBe(false);
+    expect(isWrongNight("Friday Artist Showcase @ Unveiled", "2027-01-06")).toBe(true);
+    expect(isWrongNight("Friday Artist Showcase @ Unveiled", "2027-01-08")).toBe(false);
     expect(isWrongNight("THURSDAY: Full City Devolucion", "2027-01-19")).toBe(false);
   });
 });
@@ -125,6 +127,19 @@ describe("nights that repeat", () => {
     expect(dates(jam, page)).toEqual(["2026-12-28"]);
     // Idaho's jam is only on some Mondays.
     expect(dates(jam, page, "b9926b6e-e91a-42ba-b04c-82e4f7788718")).toEqual(["2027-01-04", "2027-01-18"]);
+  });
+
+  it("lists a night once when two pages name it differently", () => {
+    const check = { scheduleOf: (name: string) => scheduleOf("b9926b6e-e91a-42ba-b04c-82e4f7788718", name) };
+    const raw = ["Old-Thyme Jam", "Open Old-Time Jam Session"].map((name) => show(name, { time_start: "19:00" }));
+    const jams = cleanEvents(raw, TODAY, "Old-Thyme Jam\nOpen Old-Time Jam Session", check);
+    expect(jams.map((e) => `${e.event_name} ${e.date}`)).toEqual(["Old-Thyme Jam 2027-01-04", "Old-Thyme Jam 2027-01-18"]);
+  });
+
+  it("puts Desert 5 Spot's Sunday classes on Sunday", () => {
+    const desert = "ca06d06b-c170-44c0-98ee-64325a64a48d";
+    expect(dates(show("BUCKAROO", { date: "2026-12-31" }), "SUNDAYS\nBUCKAROO", desert)).toEqual(["2026-12-27"]);
+    expect(dates(show("BABY BUCK LINE DANCING", { date: "2026-12-30" }), "BABY BUCK LINE DANCING", desert)).toEqual(["2026-12-30"]);
   });
 
   it("keeps a date that the page writes out, or that already fits", () => {

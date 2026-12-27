@@ -14,8 +14,8 @@ type VenueRule = {
   onePage?: true;
   /** Shows the venue puts on somewhere we don't list. */
   elsewhere?: RegExp;
-  /** Nights whose days are only written out on a page the scraper may not open. */
-  nights?: { name: RegExp; when: string }[];
+  /** Nights that the scraper puts on the wrong day. `as` gives one name to a night that two pages call differently. */
+  nights?: { name: RegExp; when: string; as?: string }[];
 };
 
 const RULES: Record<string, VenueRule> = {
@@ -30,7 +30,9 @@ const RULES: Record<string, VenueRule> = {
   // The Sultan Room sells tickets for parties at Xanadu, a roller rink nearby.
   "3389e3d9-94a8-4d43-a487-0d3f52c83c08": { elsewhere: /\bxanadu\b/i },
   // Idaho: its homepage says "Monday", the jam's own page says which Mondays. Checked 2026-12-26.
-  "b9926b6e-e91a-42ba-b04c-82e4f7788718": { nights: [{ name: /\bold[- ]th?(?:yme|ime) jam\b/i, when: "1st & 3rd Mondays" }] },
+  "b9926b6e-e91a-42ba-b04c-82e4f7788718": { nights: [{ name: /\bold[- ]th?(?:yme|ime) jam\b/i, when: "1st & 3rd Mondays", as: "Old-Thyme Jam" }] },
+  // Desert 5 Spot: both are under "SUNDAYS" on its page, and were saved as Thursday. Checked 2026-12-27.
+  "ca06d06b-c170-44c0-98ee-64325a64a48d": { nights: [{ name: /^(?:buckaroo|buck wild line dancing)$/i, when: "Sundays" }] },
 };
 
 export const isOutdated = (venueId: string): boolean => RULES[venueId]?.outdated === true;
@@ -87,8 +89,8 @@ export function trustedText(venueId: string, text: string): string {
   return room ? entriesIn(room, text) : text;
 }
 
-export function scheduleOf(venueId: string, eventName: string): string | null {
-  return RULES[venueId]?.nights?.find((n) => n.name.test(eventName))?.when ?? null;
+export function scheduleOf(venueId: string, eventName: string): { when: string; as?: string } | null {
+  return RULES[venueId]?.nights?.find((n) => n.name.test(eventName)) ?? null;
 }
 
 export type KnownVenue = { id: string; name: string; address: string | null };

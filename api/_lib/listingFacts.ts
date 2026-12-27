@@ -160,7 +160,7 @@ export function isNotAShow(name: string): boolean {
 
 /** A weekly night on the wrong day, such as "Friday Night Live Music" on a Wednesday. */
 export function isWrongNight(name: string, date: string): boolean {
-  const night = WEEKDAYS.indexOf(name.match(/^\s*(\w+day) night\b/i)?.[1].toLowerCase() ?? "");
+  const night = WEEKDAYS.indexOf(name.match(/^\s*(\w+day) (?:night|(?:artist )?showcase)\b/i)?.[1].toLowerCase() ?? "");
   if (night < 0) return false;
   const day = new Date(`${date}T12:00:00Z`).getUTCDay();
   // A set after midnight can carry the next day's date.
