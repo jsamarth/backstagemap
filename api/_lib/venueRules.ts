@@ -40,7 +40,7 @@ export const isOutdated = (venueId: string): boolean => RULES[venueId]?.outdated
 export const readsOnePage = (venueId: string): boolean => RULES[venueId]?.onePage === true;
 
 /** Before this moment the scraper didn't know these rules, so what it saved then can be wrong. */
-export const RULES_SINCE = "2026-12-27T14:20:00.000Z";
+export const RULES_SINCE = "2026-12-27T14:45:00.000Z";
 
 /**
  * Venues to read once more after RULES_SINCE, ahead of their turn.
@@ -48,8 +48,6 @@ export const RULES_SINCE = "2026-12-27T14:20:00.000Z";
  */
 export const REREAD = [
   "839eeaac-1e20-47b0-8080-abe7ffab8eca", // Cafe Wha?: an under-21 menu was read as the price
-  "697cfd52-987b-4975-a874-f8bd9a56fd12", // Sony Hall: VIP seats instead of the cheapest ticket
-  "7e9a283a-cea7-4505-912b-9044fb5bb2c6", // Zone One: prices without their fees
 ];
 
 /** True when finding no shows is a normal answer for this venue, so old ones can go at once. */

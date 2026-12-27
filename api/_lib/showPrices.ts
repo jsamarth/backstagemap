@@ -16,7 +16,7 @@ const MAX_INFO_PAGES = 2;
 /** A price found on another page is kept this long before that page is opened again. */
 const KEEP_PRICE_DAYS = 6;
 /** Prices found before this moment could be a VIP seat's or a price without its fees, so they are looked up again. */
-const PRICES_SINCE = "2026-12-27T14:20:00.000Z";
+export const PRICES_SINCE = "2026-12-27T14:20:00.000Z";
 
 // ── Which pages to open ────────────────────────────────────────────────────────
 
