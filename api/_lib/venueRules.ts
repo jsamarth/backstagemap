@@ -19,6 +19,8 @@ type VenueRule = {
 const RULES: Record<string, VenueRule> = {
   // Den of Splendor: its "Superbowl watch party" on February 11 is from 2024. Checked 2026-12-26.
   "562ffa3b-ccc4-4fad-b9ca-6e907b12d6e1": { outdated: true },
+  // Marian's Brooklyn: every event on its page is from 2023. Checked 2026-12-26.
+  "068ab9e0-abc7-47e7-b5bc-1d71854cea79": { outdated: true },
   // Hi-Note Radio (hnt.fm): "Radio" and "The Booth" are broadcasts. Only "The Room" has an audience.
   "a76dcff0-b6f3-4e60-a2f0-73caeb768bc4": { publicRoom: "The Room" },
   // Candlelight Concerts: about eight churches and halls. Our pin is at 157 Montague St.
@@ -71,6 +73,12 @@ export type KnownVenue = { id: string; name: string; address: string | null };
 
 const street = (address: string | null) => normalizeName((address ?? "").split(",")[0].replace(/\s*#.*$/, ""));
 
+/** "Live at Smalls" and "Smalls Jazz Club" are the same place. */
+const shortName = (name: string) =>
+  normalizeName(name)
+    .replace(/^(?:live )?at /, "")
+    .replace(/ (?:jazz club|nyc)$/, "");
+
 /**
  * Tells whether a show is at the venue whose calendar it is on. `place` is what the page says about
  * where it is. A room, such as "Zone One", is fine: a show only goes when the place is another
@@ -78,19 +86,19 @@ const street = (address: string | null) => normalizeName((address ?? "").split("
  */
 export function placeCheck(venue: { id: string; name: string }, known: KnownVenue[]) {
   const rule = RULES[venue.id];
-  const own = normalizeName(venue.name);
+  const own = shortName(venue.name);
   const ownStreet = street(known.find((v) => v.id === venue.id)?.address ?? null);
   const others = new Set(
-    known.filter((v) => v.id !== venue.id && street(v.address) && ownStreet && street(v.address) !== ownStreet).map((v) => normalizeName(v.name)),
+    known.filter((v) => v.id !== venue.id && street(v.address) && ownStreet && street(v.address) !== ownStreet).map((v) => shortName(v.name)),
   );
   // The same name can be on the list twice, or stand for this venue too.
-  for (const v of known) if (street(v.address) === ownStreet) others.delete(normalizeName(v.name));
+  for (const v of known) if (street(v.address) === ownStreet) others.delete(shortName(v.name));
 
   return ({ event_name, place }: { event_name: string; place: string | null }): boolean => {
     if (rule?.onlyAt) return place !== null && rule.onlyAt.test(place);
     if (rule?.elsewhere?.test(`${event_name} | ${place ?? ""}`)) return false;
     if (!place) return true;
-    const names = [place, place.split(/[,(|]/)[0]].map(normalizeName);
+    const names = [place, place.split(/[,(|]/)[0]].map(shortName);
     return names.some((n) => ` ${n} `.includes(` ${own} `)) || !names.some((n) => others.has(n));
   };
 }
