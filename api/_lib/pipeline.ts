@@ -47,6 +47,7 @@ import {
   type ShowPage,
 } from "./showPrices.js";
 import { serviceClient } from "./supabase.js";
+import { jamNames, saveJams } from "./jams.js";
 import { canBeEmpty, isOutdated, placeCheck, scheduleOf, trustedText, type KnownVenue } from "./venueRules.js";
 
 const MODEL = "gpt-4o-mini";
@@ -434,13 +435,16 @@ async function upsertEvents(
 
 /** Deletes this venue's future events that the latest scrape did not confirm. */
 async function removeUnconfirmed(supabase: SupabaseClient, venueId: string, today: string, before: string) {
-  const { data, error } = await supabase
+  let stale = supabase
     .from("events")
     .delete()
     .eq("venue_id", venueId)
     .gte("date", today)
-    .or(`parsed_at.is.null,parsed_at.lt."${before}"`)
-    .select("id");
+    .or(`parsed_at.is.null,parsed_at.lt."${before}"`);
+  // Jams from our own list aren't on the venue's calendar, so not finding them there means nothing.
+  const jams = jamNames(venueId);
+  if (jams.length > 0) stale = stale.not("event_name", "in", `(${jams.map((name) => `"${name}"`).join(",")})`);
+  const { data, error } = await stale.select("id");
   if (error) throw new Error(`Stale event cleanup failed: ${error.message}`);
   return data?.length ?? 0;
 }
@@ -746,9 +750,19 @@ export async function runScrapeBatch({ limit, concurrency, budgetMs, venueId }: 
     await supabase.from("venues").update({ last_scraped_at: venue.last_scraped_at }).eq("id", venue.id);
   }
 
+  // After the scrapes, so that a jam on a venue's own calendar is seen first.
+  let jams: { saved: number; removed: number } | { error: string };
+  try {
+    jams = await saveJams(supabase, now, today);
+  } catch (err) {
+    jams = { error: (err as Error).message };
+    console.warn(`[pipeline] jams failed: ${jams.error}`);
+  }
+
   return {
     today,
     pruned,
+    jams,
     picked: venues.length,
     processed: results.length,
     events: results.reduce((n, r) => n + r.events, 0),

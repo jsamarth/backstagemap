@@ -46,6 +46,10 @@ The site shows "Free" or an amount with confidence bars, or "Check venue for pri
 
 `api/_lib/scrapeRules.ts` turns UTC times in page data into New York times, and works out the dates of nights that a page only calls "Mondays" or "1st & 3rd Mondays" (`repeatingDates`). A show that a calendar lists at another venue we know is dropped (`placeCheck`). What we know about single venues, such as a calendar that is years old, is in `api/_lib/venueRules.ts`.
 
+### Jams checked by hand
+
+`api/_lib/jams.ts` lists jam sessions that repeat and that the scraper can't read, each confirmed on the venue's or host's own page, and the venues we list only for their jams. Every scraper run saves their dates for the next 6 weeks (`saveJams`). A jam on the venue's own calendar replaces ours. A jam not checked again within 90 days (`checked`) stops being listed. Other jam directories are only leads.
+
 ### Neighborhoods
 
 A venue's neighborhood comes only from its coordinates and the city's boundary shapes (`getNeighborhoodFromCoords` in `src/trigger/lib/geo.ts`). `areaName` in `src/lib/areas.ts` turns that key into the name shown, joining halves such as Bushwick (West) and (East). `src/data/areas.json` is what the map draws, built from the same boundaries by `scripts/build-areas.ts`.
