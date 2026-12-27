@@ -56,14 +56,16 @@ export default function Privacy() {
               anything else, and we never see your password.
             </p>
             <p>
-              We store those two, and when you signed up and last signed in, in our database at Supabase. Supabase
-              also keeps sign-in records with IP addresses, for security. We use all of this only to sign you in and
-              to know how many people have accounts. We don't publish it, and we would ask you before
-              emailing you anything.
+              We store those two, when you signed up and last signed in, and the shows you save while signed in
+              with when you saved them, in our database at Supabase. Shows already saved in your browser move to
+              your account when you sign in. Only you can see your saved shows on the site. Supabase
+              also keeps sign-in records with IP addresses, for security. We use all of this only to sign you in, to
+              show your saved shows on every device and to know how many people have accounts. We don't publish it,
+              and we would ask you before emailing you anything.
             </p>
             <p>
               Your browser keeps you signed in until you sign out. To delete your account, open it from the top of
-              any page and choose Delete account. That deletes it right away. Supabase's
+              any page and choose Delete account. That deletes it and its saved shows right away. Supabase's
               log of past sign-ins can keep your email address for longer.
             </p>
           </Section>
@@ -162,7 +164,7 @@ export default function Privacy() {
           <Section title="What stays in your browser">
             <p>We keep these in your browser's local storage:</p>
             <ul className="space-y-1 list-disc list-inside">
-              <li>The shows you've saved</li>
+              <li>The shows you've saved without signing in</li>
               <li>The last 20 shows you opened, used only to suggest others on your Picks page</li>
               <li>Whether you chose the light or dark theme</li>
               <li>Which shows you've opened or voted on, so we don't count you twice</li>

@@ -34,7 +34,7 @@ export function AccountSheet() {
     return (
       <Sheet
         title="Sign in to see every night"
-        lead="Tonight is open to everyone. A free account opens every other night, in search, picks and this week too."
+        lead="Tonight is open to everyone. A free account opens every other night, and keeps your saved shows on every device."
         onClose={closeSheet}
       >
         <SignInButton />
@@ -51,7 +51,7 @@ export function AccountSheet() {
     return (
       <Sheet
         title="Delete your account?"
-        lead="This can't be undone. Saved shows stay in this browser. You can sign up again at any time."
+        lead="This can't be undone. The shows saved in it are deleted too. You can sign up again at any time."
         onClose={closeSheet}
       >
         <SheetButtons>
@@ -72,7 +72,7 @@ export function AccountSheet() {
       lead={
         <>
           {/* Clarity's recordings leave this out. */}
-          Signed in as <b data-clarity-mask="true" className="[overflow-wrap:anywhere]">{account.email}</b>. Every coming night is open to you.
+          Signed in as <b data-clarity-mask="true" className="[overflow-wrap:anywhere]">{account.email}</b>. Every coming night is open to you, and your saved shows are here on every device you sign in on.
         </>
       }
       onClose={closeSheet}

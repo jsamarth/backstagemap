@@ -4,11 +4,13 @@
 // for proof of who they are, and Supabase makes the session from that. Google's page then says
 // backstagemap.com, where Supabase's own sign-in would show its long project address.
 
+import type { Session } from "@supabase/supabase-js";
 import { toast } from "@/hooks/use-toast";
 import { supabase } from "@/integrations/supabase/client";
 import type { Filters } from "@/lib/shows";
 
 export interface Account {
+  id: string;
   email: string;
 }
 
@@ -22,9 +24,10 @@ export const SIGN_IN_ON = IS_SAMPLE || !!CLIENT_ID;
 /** Where Supabase keeps the session. */
 const SESSION_KEY = `sb-${new URL(import.meta.env.VITE_SUPABASE_URL).hostname.split(".")[0]}-auth-token`;
 const SAMPLE_KEY = "backstagemap_sample_account";
+const SAMPLE_ACCOUNT: Account = { id: "sample", email: "you@example.com" };
 
 let account: Account | null | undefined = SIGN_IN_ON && localStorage.getItem(SESSION_KEY) ? undefined : null;
-if (IS_SAMPLE && sessionStorage.getItem(SAMPLE_KEY)) account = { email: "you@example.com" };
+if (IS_SAMPLE && sessionStorage.getItem(SAMPLE_KEY)) account = SAMPLE_ACCOUNT;
 let isFinishing = false;
 const listeners = new Set<() => void>();
 
@@ -34,16 +37,18 @@ export function onAccountChange(listener: () => void) {
   return () => void listeners.delete(listener);
 }
 
+const accountOf = ({ user }: Session): Account => ({ id: user.id, email: user.email ?? "" });
+
 function setAccount(next: Account | null) {
   // The session is renewed every hour, which changes nothing on the page.
-  if (next?.email === account?.email && account !== undefined) return;
+  if (next?.id === account?.id && next?.email === account?.email && account !== undefined) return;
   account = next;
   listeners.forEach((tell) => tell());
 }
 
 if (SIGN_IN_ON && !IS_SAMPLE) {
   supabase.auth.onAuthStateChange((_event, session) => {
-    if (session) setAccount({ email: session.user.email ?? "" });
+    if (session) setAccount(accountOf(session));
     else if (!isFinishing) setAccount(null);
   });
 }
@@ -74,7 +79,7 @@ const base64url = (bytes: Uint8Array) => btoa(String.fromCharCode(...bytes)).rep
 export async function startSignIn(place: Place) {
   if (IS_SAMPLE) {
     sessionStorage.setItem(SAMPLE_KEY, "1");
-    setAccount({ email: "you@example.com" });
+    setAccount(SAMPLE_ACCOUNT);
     return;
   }
   const attempt: Attempt = { ...place, state: random(), verifier: random(), nonce: random() };
@@ -133,11 +138,11 @@ export async function finishSignIn() {
     const { token } = await res.json();
     const { error } = await supabase.auth.signInWithIdToken({ provider: "google", token, nonce: attempt.nonce });
     if (error) throw error;
-    toast({ title: "You're signed in", description: "Every coming night is open." });
+    toast({ title: "You're signed in", description: "Every coming night is open, and your saved shows follow you." });
   } catch (err) {
     console.error(err);
     const { data } = await supabase.auth.getSession();
-    setAccount(data.session ? { email: data.session.user.email ?? "" } : null);
+    setAccount(data.session && accountOf(data.session));
     toast({ title: "Sign-in didn't work", description: "Please try again.", variant: "destructive" });
   } finally {
     isFinishing = false;

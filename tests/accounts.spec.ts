@@ -13,6 +13,7 @@ const options = { auth: { persistSession: false, autoRefreshToken: false } };
 const admin = createClient(url, serviceRoleKey, options);
 
 const TOMORROW_SESSION = "00000000-0000-4000-8000-0000000000e8";
+const QUARTET = "00000000-0000-4000-8000-0000000000e1";
 const CLUB = "00000000-0000-4000-8000-0000000000a4";
 const day = (n: number) =>
   new Date(Date.now() - 3 * 3_600_000 + n * 86_400_000).toLocaleDateString("en-CA", { timeZone: "America/New_York" });
@@ -192,6 +193,74 @@ test("signs out, and closes the later nights again", async ({ page }) => {
   await page.getByRole("button", { name: "Sign out" }).click();
   await expect(main(page).getByRole("button", { name: "Sign in to see them" })).toHaveCount(6);
   await expect(page.getByText("Tomorrow Session")).toHaveCount(0);
+});
+
+const savedInAccount = async (userId: string) =>
+  (await admin.from("bookmarks").select("event_id").eq("user_id", userId).order("created_at")).data!.map((row) => row.event_id);
+const savedOnDevice = (page: Page) => page.evaluate(() => JSON.parse(localStorage.getItem("backstagemap_bookmarks") ?? "[]").length);
+const saveButton = (page: Page, name: "Save" | "Saved") => page.getByRole("button", { name, exact: true });
+
+test("saved shows move into the account, follow it to another device, and leave with it", async ({ page, browser }) => {
+  // Saved before signing in, along with one the listings no longer have.
+  await page.goto(`/event/${QUARTET}/sample-quartet`);
+  await saveButton(page, "Save").click();
+  await expect(saveButton(page, "Saved")).toBeVisible();
+  await page.goto("/saved");
+  await expect(page.getByRole("heading", { name: "Keep them on every device" })).toBeVisible();
+  await page.evaluate(() => {
+    const shows = JSON.parse(localStorage.getItem("backstagemap_bookmarks")!);
+    const gone = { ...shows[0], id: "00000000-0000-4000-8000-00000000dead", event_name: "Gone Show" };
+    localStorage.setItem("backstagemap_bookmarks", JSON.stringify([...shows, gone]));
+  });
+
+  const session = await signIn(page);
+  await page.goto("/saved");
+  await expect(main(page).getByText("Sample Quartet")).toBeVisible();
+  await expect(main(page).getByText("Kept in your account.")).toBeVisible();
+  expect(await savedInAccount(session.user.id)).toEqual([QUARTET]);
+  expect(await savedOnDevice(page)).toBe(1);
+
+  const other = await (await browser.newContext({ baseURL: PAGES_URL })).newPage();
+  await other.route((url) => !["localhost", "127.0.0.1"].includes(url.hostname), (route) => route.abort());
+  await other.clock.setFixedTime(new Date(`${day(0)}T17:00:00Z`));
+  await other.addInitScript((s) => localStorage.setItem("sb-127-auth-token", s), JSON.stringify(session));
+  await other.goto("/saved");
+  await expect(main(other).getByText("Sample Quartet")).toBeVisible();
+  await other.goto(`/event/${TOMORROW_SESSION}/tomorrow-session`);
+  await saveButton(other, "Save").click();
+  await expect(saveButton(other, "Saved")).toBeVisible();
+  await expect.poll(() => savedInAccount(session.user.id)).toEqual([QUARTET, TOMORROW_SESSION]);
+  await other.goto("/saved");
+  await other.getByRole("button", { name: "Saved: Sample Quartet" }).click();
+  await expect.poll(() => savedInAccount(session.user.id)).toEqual([TOMORROW_SESSION]);
+  await other.context().close();
+
+  await page.reload();
+  await expect(main(page).getByText("Tomorrow Session")).toBeVisible();
+  await expect(main(page).getByText("Sample Quartet")).toHaveCount(0);
+  await page.getByRole("button", { name: "Your account" }).click();
+  await page.getByRole("button", { name: "Sign out" }).click();
+  await expect(main(page).getByText("Kept on this device.")).toBeVisible();
+  await expect(main(page).getByText("Tomorrow Session")).toHaveCount(0);
+  expect(await savedInAccount(session.user.id)).toEqual([TOMORROW_SESSION]);
+  await admin.auth.admin.deleteUser(session.user.id);
+  expect(await savedInAccount(session.user.id)).toEqual([]);
+});
+
+test("a show saved and unsaved at once stays unsaved, and a failed save says so", async ({ page }) => {
+  const { user } = await signIn(page);
+  await page.goto(`/event/${QUARTET}/sample-quartet`);
+  await saveButton(page, "Save").click();
+  await saveButton(page, "Saved").click();
+  await expect(saveButton(page, "Save")).toBeVisible();
+  await page.waitForLoadState("networkidle");
+  await expect(saveButton(page, "Save")).toBeVisible();
+  expect(await savedInAccount(user.id)).toEqual([]);
+
+  await page.route("**/rest/v1/bookmarks?on_conflict*", (route) => route.fulfill({ status: 500, json: { message: "down" } }));
+  await saveButton(page, "Save").click();
+  await expect(page.getByRole("status").getByText("The show wasn't saved", { exact: true })).toBeVisible();
+  await expect(saveButton(page, "Save")).toBeVisible();
 });
 
 test("a session the server refuses falls back to tonight", async ({ page }) => {

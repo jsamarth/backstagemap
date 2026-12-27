@@ -1,48 +1,15 @@
 import { useQuery } from "@tanstack/react-query";
-import type { PostgrestError } from "@supabase/supabase-js";
-import { eventTypeFrom, genresIn, isListed } from "@api/_lib/listingFacts";
-import { fallbackGenres } from "@api/_lib/musicVenues";
+import { isListed } from "@api/_lib/listingFacts";
 import { useAccount } from "@/hooks/useAccount";
 import { supabase } from "@/integrations/supabase/client";
 import { SIGN_IN_ON, signOut } from "@/lib/account";
 import { nycTonight } from "@/lib/dates";
 import { hasEnded } from "@api/_lib/nights";
 import { fetchAllPages } from "@/lib/fetchAllPages";
-import { EVENT_COLUMNS, EVENT_COLUMNS_BEFORE_SHOW_FACTS, VENUE_COLUMNS, type EventWithVenue, type Venue } from "@/types";
+import { readShows, withGenres } from "@/lib/readShows";
+import { VENUE_COLUMNS, type EventWithVenue, type Venue } from "@/types";
 
 const FIVE_MINUTES = 5 * 60 * 1000;
-
-// Until the show_facts and price_confidence migrations have run, asking for its columns fails. Then the site asks
-// without them.
-let hasShowFacts = true;
-const MISSING_OR_NOT_GRANTED = ["42703", "42501"];
-
-/**
- * Shows saved before genres existed get them from names, the way the scraper would. Their type was
- * often a guess, so karaoke or a band could be called an open mic: the name has to back it up.
- */
-function withGenres(e: EventWithVenue): EventWithVenue {
-  if (e.genres) return e;
-  const named = genresIn(e.event_name, e.artist_name);
-  return {
-    ...e,
-    event_type: eventTypeFrom(e.event_type, e.event_name),
-    genres: named.length ? named : fallbackGenres(e.venues.name),
-  };
-}
-
-async function read(run: (columns: string) => Promise<EventWithVenue[]>): Promise<EventWithVenue[]> {
-  if (hasShowFacts) {
-    try {
-      return (await run(`${EVENT_COLUMNS}, venues(${VENUE_COLUMNS})`)).map(withGenres);
-    } catch (err) {
-      if (!MISSING_OR_NOT_GRANTED.includes((err as PostgrestError).code)) throw err;
-      hasShowFacts = false;
-    }
-  }
-  const rows = await run(`${EVENT_COLUMNS_BEFORE_SHOW_FACTS}, venues(${VENUE_COLUMNS})`);
-  return rows.map((e) => withGenres({ ...e, later_times: null, price_confidence: null }));
-}
 
 // The real site reads lists of shows through api/shows.ts, which visitors share. `bun run dev` doesn't
 // run api/, and previews with made-up shows have no database behind it, so those ask directly.
@@ -87,7 +54,7 @@ export function useShows(from: string, asked: string | null, enabled = true) {
     staleTime: FIVE_MINUTES,
     queryFn: async () => {
       if (HAS_SHARED_SHOWS) return (await readShared(from, to, needsAccount && !isLimited)).filter(isOn);
-      const rows = await read((columns) =>
+      const rows = await readShows((columns) =>
         fetchAllPages((first, last) => {
           let query = supabase
             .from("events")
@@ -142,7 +109,7 @@ export function useShow(id: string) {
         const show = await readApi<EventWithVenue | null>(`/api/listing?show=${encodeURIComponent(id)}`);
         return show && withGenres(show);
       }
-      const rows = await read(async (columns) => {
+      const rows = await readShows(async (columns) => {
         const { data, error } = await supabase.from("events").select(columns).eq("id", id).returns<EventWithVenue[]>();
         // 22P02: the link holds something that isn't an id.
         if (error?.code === "22P02") return [];
@@ -169,7 +136,7 @@ export function useVenue(id: string, enabled = true) {
       if (error?.code === "22P02") return null;
       if (error) throw error;
       if (!venue) return null;
-      const shows = await read(async (columns) => {
+      const shows = await readShows(async (columns) => {
         const { data, error } = await supabase
           .from("events")
           .select(columns)

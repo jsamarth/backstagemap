@@ -24,7 +24,7 @@ bun tests/load.ts    # Send a crowd at that database (never at the live site: Ve
 Each page in `src/pages/` is a route (see `src/App.tsx`), inside `Layout` (header, phone tabs, footer, sheets). The map, `MapPage`, is the home page. `SiteProvider` holds what pages share, read with `useSite()`: the chosen night, filters, time of day, saved shows and the open sheet.
 
 - `useShows` loads lists through `api/shows.ts`, whose answers Vercel keeps for everyone (10 minutes), so a crowd doesn't reach the database. `bun run dev` and made-up previews ask Supabase directly, because `api/` isn't there. `useShow` / `useVenue` read one show or venue through `api/listing.ts`. `src/lib/shows.ts` filters, groups and searches them, and splits a night into afternoon, evening (6 PM) and late night (11 PM).
-- `useBookmarks` and `useOpened` keep saved and opened shows in the browser. Picks are based on them. They stay on the device, with or without an account.
+- `useBookmarks` keeps saved shows in the browser, or in the `bookmarks` table for someone signed in. Signing in moves the browser's shows into the account. A show the scraper deletes also leaves the accounts that saved it. `useOpened` keeps opened shows, always in the browser. Picks are based on both.
 
 "Tonight" lasts until 3 AM in New York (`NIGHT_ENDS_HOUR` in `api/_lib/nights.ts`).
 

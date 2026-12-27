@@ -5,6 +5,7 @@ import { PageHead } from "@/components/PageHead";
 import { ShowRow } from "@/components/ShowRow";
 import { SignInPrompt } from "@/components/SignInPrompt";
 import { Skeleton } from "@/components/Skeleton";
+import { useAccount } from "@/hooks/useAccount";
 import { usePageTitle } from "@/hooks/usePageTitle";
 import { useShows } from "@/hooks/useShows";
 import { useSite } from "@/hooks/useSite";
@@ -14,6 +15,7 @@ import { picksFor, seedFrom } from "@/lib/shows";
 import { button } from "@/lib/ui";
 
 export default function PicksPage() {
+  const account = useAccount();
   const { saved, opened, forgetOpened, tonight } = useSite();
   const { shows, isLoading, isLimited, loadFailed, retry } = useShows(tonight, addDaysISO(tonight, 6));
   usePageTitle("Picks for you");
@@ -27,7 +29,7 @@ export default function PicksPage() {
 
   return (
     <>
-      <PageHead title="Picks for you" lead={["Based on shows you saved or opened.", "That history stays on this device."]} />
+      <PageHead title="Picks for you" lead={["Based on shows you saved or opened.", account ? "What you opened stays on this device." : "That history stays on this device."]} />
       <div className="max-w-[1240px] px-4 pb-9 md:px-7 md:pb-12">
         {loadFailed ? (
           <div className="-mx-4 md:-mx-7">
