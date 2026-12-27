@@ -30,6 +30,7 @@ import {
 } from "./scrapeRules.js";
 import { isSettled, type Price } from "./listingFacts.js";
 import {
+  PRICES_SINCE,
   housePrice,
   houseRules,
   infoPages,
@@ -459,6 +460,21 @@ async function removeUnconfirmed(supabase: SupabaseClient, venueId: string, toda
   return data?.length ?? 0;
 }
 
+/**
+ * Shows that this scrape couldn't confirm stay when a calendar page went unread. An amount read
+ * before the price rules were corrected goes, because nothing will read it again.
+ */
+async function dropOldAmounts(supabase: SupabaseClient, venueId: string, today: string) {
+  const { error } = await supabase
+    .from("events")
+    .update({ price_amount: null, price_confidence: null, price_checked_at: null })
+    .eq("venue_id", venueId)
+    .gte("date", today)
+    .lt("parsed_at", PRICES_SINCE)
+    .not("price_amount", "is", null);
+  if (error) console.warn(`[pipeline] old prices stayed: ${error.message}`);
+}
+
 export async function processVenue(
   supabase: SupabaseClient,
   openai: OpenAI,
@@ -548,6 +564,8 @@ export async function processVenue(
   // so one bad read never wipes a venue's listings. A few venues are often empty for good reason.
   const removed =
     !calendarSkipped && (total > 0 || venue.scrape_status === "no_events" || canBeEmpty(venue.id)) ? await removeUnconfirmed(supabase, venue.id, today, startedAt) : 0;
+
+  await dropOldAmounts(supabase, venue.id, today);
 
   const status = total > 0 ? "extracted" : "no_events";
   await supabase
