@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import type { PostgrestError } from "@supabase/supabase-js";
-import { eventTypeFrom, genresIn, isPlainKaraoke } from "@api/_lib/listingFacts";
+import { eventTypeFrom, genresIn, isNotAShow, isPlainKaraoke, isWrongNight } from "@api/_lib/listingFacts";
 import { fallbackGenres } from "@api/_lib/musicVenues";
 import { supabase } from "@/integrations/supabase/client";
 import { nycTonight } from "@/lib/dates";
@@ -53,7 +53,8 @@ async function readShared(from: string, to: string | null): Promise<EventWithVen
 }
 
 /** Leaves out what isn't live music, and what is already over. */
-const isOn = (e: EventWithVenue) => !e.hidden_reason && !isPlainKaraoke(e.event_name) && !hasEnded(e);
+const isOn = (e: EventWithVenue) =>
+  !e.hidden_reason && !isPlainKaraoke(e.event_name) && !isNotAShow(e.event_name) && !isWrongNight(e.event_name, e.date) && !hasEnded(e);
 
 /** Shows from one date to another, or every show from a date on when `to` is null. */
 export function useShows(from: string, to: string | null, enabled = true) {

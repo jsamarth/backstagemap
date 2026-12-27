@@ -169,6 +169,54 @@ describe("extractJsonLdEvents", () => {
   });
 });
 
+describe("times written in UTC", () => {
+  const page = (...events: [name: string, start: string, end?: string][]) =>
+    `<script type="application/ld+json">${JSON.stringify(
+      events.map(([name, startDate, endDate]) => ({ "@type": "Event", name, startDate, endDate })),
+    )}</script>`;
+
+  it("moves them to New York", () => {
+    // From birds-nyc.com: 7 to 9 PM and 9 to 11 PM on December 26.
+    const lines = extractJsonLdEvents(
+      page(
+        ["David Bailis", "2026-12-27T00:00:00.000Z", "2026-12-27T02:00:00.000Z"],
+        ["DJ Tres Dos", "2026-12-27T02:00:00.000Z", "2026-12-27T04:00:00.000Z"],
+      ),
+    );
+    expect(lines).toEqual([
+      "name: David Bailis | start: 2026-12-26 19:00 | end: 2026-12-26 21:00",
+      "name: DJ Tres Dos | start: 2026-12-26 21:00 | end: 2026-12-26 23:00",
+    ]);
+  });
+
+  it("leaves New York times and bare dates that only look like UTC", () => {
+    const evening = extractJsonLdEvents(page(["Early", "2026-12-26T19:00:00Z"], ["Late", "2026-12-26T22:00:00Z", "2026-12-27T02:00:00Z"]));
+    expect(evening[0]).toContain("start: 2026-12-26T19:00:00Z");
+    const dates = extractJsonLdEvents(page(["Friday", "2026-12-25T00:00:00Z", "2026-12-25T00:00:00Z"]));
+    expect(dates[0]).toContain("start: 2026-12-25T00:00:00Z");
+    expect(extractJsonLdEvents(page(["Offset", "2026-12-26T00:30:00-05:00"]))[0]).toContain("00:30:00-05:00");
+  });
+
+  it("reads DICE's data and drops the wrong days printed beside it", () => {
+    const show = (name: string, date: string, date_end: string) => ({
+      name, date, date_end, perm_name: "x", timezone: "America/New_York", venue: "SILO Brooklyn ", url: "https://link.dice.fm/x",
+    });
+    const data = { props: { pageProps: { events: { data: [
+      show("New Year's Eve: Gravagerz", "2027-01-01T02:00:00Z", "2027-01-01T09:00:00Z"),
+      show("The Drop", "2027-01-21T23:30:00Z", "2027-01-22T03:00:00Z"),
+    ] } } } };
+    const text = pageToText(
+      `<p>Fri, Jan 1</p><h2>New Year's Eve: Gravagerz</h2><p>Thu, Jan 21</p><h2>The Drop</h2>
+       <script id="__NEXT_DATA__" type="application/json">${JSON.stringify(data)}</script>`,
+      "https://www.silobrooklyn.com/events",
+    );
+    expect(text).toContain("name: New Year's Eve: Gravagerz | start: 2026-12-31 21:00 | end: 2027-01-01 04:00 | place: SILO Brooklyn");
+    expect(text).toContain("start: 2027-01-21 18:30");
+    expect(text).not.toContain("Fri, Jan 1");
+    expect(text).toContain("Thu, Jan 21");
+  });
+});
+
 describe("viewcyTimesToNewYork", () => {
   const page = (...times: string[]) =>
     times.map((t) => `[**A Band**](https://www.viewcy.com/event/a_band)\n\n${t}`).join("\n\n");

@@ -1,0 +1,96 @@
+// What we know about single venues whose pages mislead the scraper. Each rule comes from comparing
+// our listings with the venue's own site. Add one only when no general rule can catch the problem.
+
+import { normalizeName } from "./scrapeRules.js";
+
+type VenueRule = {
+  /** The page still shows old events without a year, so nothing on it can be trusted. */
+  outdated?: true;
+  /** The schedule tags every entry with a room, and only this one is open to the public. */
+  publicRoom?: string;
+  /** The calendar covers many places, and only shows at this one belong on the pin. */
+  onlyAt?: RegExp;
+  /** Shows the venue puts on somewhere we don't list. */
+  elsewhere?: RegExp;
+  /** Nights whose days are only written out on a page the scraper may not open. */
+  nights?: { name: RegExp; when: string }[];
+};
+
+const RULES: Record<string, VenueRule> = {
+  // Den of Splendor: its "Superbowl watch party" on February 11 is from 2024. Checked 2026-12-26.
+  "562ffa3b-ccc4-4fad-b9ca-6e907b12d6e1": { outdated: true },
+  // Hi-Note Radio (hnt.fm): "Radio" and "The Booth" are broadcasts. Only "The Room" has an audience.
+  "a76dcff0-b6f3-4e60-a2f0-73caeb768bc4": { publicRoom: "The Room" },
+  // Candlelight Concerts: about eight churches and halls. Our pin is at 157 Montague St.
+  "1153c123-200f-4c50-a699-3b6d5f780a95": { onlyAt: /\bst\.? ann\b|\b157 montague\b/i },
+  // The Sultan Room sells tickets for parties at Xanadu, a roller rink nearby.
+  "3389e3d9-94a8-4d43-a487-0d3f52c83c08": { elsewhere: /\bxanadu\b/i },
+  // Idaho: its homepage says "Monday", the jam's own page says which Mondays. Checked 2026-12-26.
+  "b9926b6e-e91a-42ba-b04c-82e4f7788718": { nights: [{ name: /\bold[- ]th?(?:yme|ime) jam\b/i, when: "1st & 3rd Mondays" }] },
+};
+
+export const isOutdated = (venueId: string): boolean => RULES[venueId]?.outdated === true;
+
+/** True when finding no shows is a normal answer for this venue, so old ones can go at once. */
+export const canBeEmpty = (venueId: string): boolean => RULES[venueId]?.publicRoom !== undefined;
+
+const DAY = /^(?:Sun|Mon|Tue|Wed|Thu|Fri|Sat), [A-Z][a-z]{2} \d{1,2}, \d{4}$/;
+const CLOCK = /^\d{1,2}:\d{2} [AP]M\b/;
+
+/** Keeps the entries of a schedule tagged with one room. Each entry is a start and end time, then a name, then its tag. */
+export function entriesIn(room: string, text: string): string {
+  const kept: string[] = [];
+  let day = "";
+  let entry: string[] = [];
+  for (const line of text.split("\n")) {
+    const isTime = CLOCK.test(line);
+    if (DAY.test(line)) {
+      day = line;
+      entry = [];
+    } else if (isTime && entry.filter((l) => CLOCK.test(l)).length !== 1) {
+      entry = [line];
+    } else if (entry.length > 0) {
+      entry.push(line);
+      if (line === room) kept.push([day, ...entry].join("\n"));
+    }
+  }
+  return kept.join("\n\n");
+}
+
+/** The part of a page that a show must appear in to count as one at this venue. */
+export function trustedText(venueId: string, text: string): string {
+  const room = RULES[venueId]?.publicRoom;
+  return room ? entriesIn(room, text) : text;
+}
+
+export function scheduleOf(venueId: string, eventName: string): string | null {
+  return RULES[venueId]?.nights?.find((n) => n.name.test(eventName))?.when ?? null;
+}
+
+export type KnownVenue = { id: string; name: string; address: string | null };
+
+const street = (address: string | null) => normalizeName((address ?? "").split(",")[0].replace(/\s*#.*$/, ""));
+
+/**
+ * Tells whether a show is at the venue whose calendar it is on. `place` is what the page says about
+ * where it is. A room, such as "Zone One", is fine: a show only goes when the place is another
+ * venue we know at another address, or when a rule above says so.
+ */
+export function placeCheck(venue: { id: string; name: string }, known: KnownVenue[]) {
+  const rule = RULES[venue.id];
+  const own = normalizeName(venue.name);
+  const ownStreet = street(known.find((v) => v.id === venue.id)?.address ?? null);
+  const others = new Set(
+    known.filter((v) => v.id !== venue.id && street(v.address) && ownStreet && street(v.address) !== ownStreet).map((v) => normalizeName(v.name)),
+  );
+  // The same name can be on the list twice, or stand for this venue too.
+  for (const v of known) if (street(v.address) === ownStreet) others.delete(normalizeName(v.name));
+
+  return ({ event_name, place }: { event_name: string; place: string | null }): boolean => {
+    if (rule?.onlyAt) return place !== null && rule.onlyAt.test(place);
+    if (rule?.elsewhere?.test(`${event_name} | ${place ?? ""}`)) return false;
+    if (!place) return true;
+    const names = [place, place.split(/[,(|]/)[0]].map(normalizeName);
+    return names.some((n) => ` ${n} `.includes(` ${own} `)) || !names.some((n) => others.has(n));
+  };
+}
