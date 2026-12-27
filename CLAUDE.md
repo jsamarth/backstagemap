@@ -12,7 +12,7 @@ bun run test         # Run Vitest tests once
 bun run test:watch   # Run Vitest in watch mode
 bun run test:db      # Start a local test database in Docker (migrations + supabase/seed.sql)
 bun run test:e2e     # Run the Playwright browser and security tests against that database
-bun tests/load.ts    # Send a crowd at that database (never at the live site: Vercel forbids load tests)
+bun tests/load.ts    # Send a crowd, some signing in, at that database (never at the live site: Vercel forbids load tests)
 ```
 
 ## Architecture

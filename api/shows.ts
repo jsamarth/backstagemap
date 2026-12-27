@@ -13,6 +13,7 @@ import { listingsClient } from "./_lib/supabase.js";
 // If the database fails, the last good answer is served for up to a day.
 const SHARE = "public, s-maxage=600, stale-while-revalidate=3600, stale-if-error=86400";
 const KEEP_MS = 10 * 60_000;
+const RETRY_MS = 60_000;
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const isDate = (s: string) => DATE_RE.test(s) && !Number.isNaN(Date.parse(s));
@@ -41,10 +42,21 @@ function load(from: string, to: string | null): Promise<Show[]> {
 
 let kept: { tonight: string; until: number; shows: Promise<Show[]> } | null = null;
 
-/** Every show from last night on. Vercel can't share signed-in answers, so each server keeps the list itself. */
+/**
+ * Every show from last night on. Vercel can't share signed-in answers, so each server keeps the list itself.
+ * If the database fails, the server goes on with the list it has and tries again a minute later.
+ */
 function everyShow(tonight: string): Promise<Show[]> {
-  if (kept && kept.tonight === tonight && kept.until > Date.now()) return kept.shows;
+  const before = kept?.tonight === tonight ? kept : null;
+  if (before && before.until > Date.now()) return before.shows;
   const entry = { tonight, until: Date.now() + KEEP_MS, shows: load(addDays(tonight, -1), null) };
+  if (before) {
+    entry.shows = entry.shows.catch((err) => {
+      console.error("[shows] kept the older list", err);
+      entry.until = Date.now() + RETRY_MS;
+      return before.shows;
+    });
+  }
   kept = entry;
   // A failed load must not be remembered.
   entry.shows.catch(() => {

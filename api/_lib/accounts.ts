@@ -13,8 +13,10 @@ export const tokenOf = (req: VercelRequest) => req.headers.authorization?.match(
 export async function signedInUser(req: VercelRequest): Promise<string | null> {
   const token = tokenOf(req);
   if (!token) return null;
-  const { data, error } = await auth.getClaims(token);
+  // Left to itself, getClaims throws for an expired token as if the check had failed.
+  const { data, error } = await auth.getClaims(token, { allowExpired: true });
   if (error?.name === "AuthRetryableFetchError") throw error;
+  if (data && data.claims.exp * 1000 <= Date.now()) return null;
   // The public key is a token too, but not a person's.
   return !error && data?.claims.role === "authenticated" ? data.claims.sub : null;
 }
