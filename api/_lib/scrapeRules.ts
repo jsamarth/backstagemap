@@ -654,8 +654,8 @@ function datesFor(e: Pick<ExtractedEvent, "date" | "time_start">, when: string |
 export type VenueCheck = {
   /** False for a show that the venue's calendar lists at another place. */
   isHere?: (e: { event_name: string; place: string | null }) => boolean;
-  /** The days of a repeating night, such as "1st & 3rd Mondays", when we know them. */
-  scheduleOf?: (eventName: string) => string | null;
+  /** The days of a repeating night, such as "1st & 3rd Mondays", when we know them, and the name to list it under. */
+  scheduleOf?: (eventName: string) => { when: string; as?: string } | null;
 };
 
 /**
@@ -682,7 +682,7 @@ export function cleanEvents(
     // A radio station's round-the-clock program, not something to go to.
     if (e.time_start === "00:00" && e.time_end === "00:00") continue;
     const schedule = scheduleOf?.(e.event_name);
-    const dates = (schedule ? repeatingDates(schedule, today) : null) ?? datesFor(e, quoteOnPage(when_text, page), today, normalizedSource);
+    const dates = (schedule ? repeatingDates(schedule.when, today) : null) ?? datesFor(e, quoteOnPage(when_text, page), today, normalizedSource);
     if (normalizedSource !== null && !isGrounded(e, normalizedSource)) continue;
     if (isOldPhoto(e.event_name, page, today)) continue;
     if (isHere && !isHere({ event_name: e.event_name, place: quoteOnPage(place_text, page) })) continue;
@@ -695,6 +695,7 @@ export function cleanEvents(
       }
       out.push({
         ...e,
+        event_name: schedule?.as ?? e.event_name,
         date,
         event_type: eventTypeFrom(e.event_type, e.event_name, e.description),
         ...price,
