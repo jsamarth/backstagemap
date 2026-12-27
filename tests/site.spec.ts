@@ -50,9 +50,10 @@ test("opens on the map with tonight's shows, and leaves out hidden and past ones
   await expect(list(page).getByRole("listitem")).toHaveCount(TONIGHT.length);
   await expect(list(page).getByRole("listitem")).toContainText(TONIGHT);
   // The show with votes against it stays, and one with no stated price sends people to the venue.
-  await expect(list(page).getByRole("listitem").filter({ hasText: "Wrong Listing" })).toContainText("Check venue");
+  await expect(list(page).getByRole("listitem").filter({ hasText: "Wrong Listing" })).toContainText("Check venue for price");
   const sure = (name: string) => list(page).getByRole("listitem").filter({ hasText: name }).getByRole("img", { name: /price confidence/ });
-  await expect(sure("Wrong Listing")).toHaveAccessibleName("low price confidence");
+  await expect(sure("Wrong Listing")).toHaveCount(0);
+  await expect(sure("Sample Open Mic")).toHaveAccessibleName("low price confidence");
   await expect(sure("Sample Late Set")).toHaveAccessibleName("medium price confidence");
   await expect(sure("Sample Headliner")).toHaveAccessibleName("high price confidence");
 });

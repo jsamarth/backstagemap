@@ -6,6 +6,7 @@ import { Highlight } from "@/components/Highlight";
 import { LoadError } from "@/components/LoadError";
 import { NoMatches } from "@/components/NoMatches";
 import { PageHead } from "@/components/PageHead";
+import { BARS_KEY } from "@/components/Price";
 import { ShowCell } from "@/components/ShowCell";
 import { ShowRow } from "@/components/ShowRow";
 import { Skeleton } from "@/components/Skeleton";
@@ -43,6 +44,7 @@ export default function TonightPage() {
                   <>
                     <Highlight>Highlighted</Highlight> means free.
                   </>,
+                  BARS_KEY,
                 ]
         }
       >

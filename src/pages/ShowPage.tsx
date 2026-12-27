@@ -39,13 +39,15 @@ function PriceDetails({ show }: { show: EventWithVenue }) {
         ) : (
           <strong>{priceLabel(show)}</strong>
         )}
-        <span className="inline-flex items-baseline gap-2 text-base">
-          <ConfidenceBars level={level} />
-          <span aria-hidden>{level[0].toUpperCase() + level.slice(1)} confidence</span>
-        </span>
+        {price && (
+          <span className="inline-flex items-baseline gap-2 text-base">
+            <ConfidenceBars level={level} />
+            <span aria-hidden>{level[0].toUpperCase() + level.slice(1)} price confidence</span>
+          </span>
+        )}
       </span>
       <span className="mt-0.5 block text-base text-muted-foreground">
-        {price ? WHY[level] : `${kind ? `${kind}, but we` : "We"} haven't found the amount. Check with the venue.`}
+        {price ? WHY[level] : `${kind ? `${kind}, but we` : "We"} haven't found the amount.`}
       </span>
     </dd>
   );

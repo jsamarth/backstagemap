@@ -2,6 +2,7 @@ import { useMemo } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { LoadError } from "@/components/LoadError";
 import { PageHead } from "@/components/PageHead";
+import { BARS_KEY } from "@/components/Price";
 import { ShowRow } from "@/components/ShowRow";
 import { Skeleton } from "@/components/Skeleton";
 import { usePageTitle } from "@/hooks/usePageTitle";
@@ -29,8 +30,8 @@ export default function GuidePage() {
       : list.length === 0
         ? [`Nothing listed ${guide.when === "week" ? "this week" : "tonight"}.`, "Venues often post theirs late."]
         : guide.when === "week"
-          ? [`${list.length} listed, ${monthDay(tonight)} to ${monthDay(last)}.`]
-          : [`${list.length} listed on ${longDay(tonight)}.`, first && `The first starts at ${first}.`];
+          ? [`${list.length} listed, ${monthDay(tonight)} to ${monthDay(last)}.`, BARS_KEY]
+          : [`${list.length} listed on ${longDay(tonight)}.`, first && `The first starts at ${first}.`, BARS_KEY];
 
   return (
     <>

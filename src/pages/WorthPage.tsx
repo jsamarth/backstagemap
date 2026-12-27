@@ -2,7 +2,7 @@ import { useMemo } from "react";
 import { Link } from "react-router-dom";
 import { LoadError } from "@/components/LoadError";
 import { PageHead } from "@/components/PageHead";
-import { Price } from "@/components/Price";
+import { BARS_KEY, Price } from "@/components/Price";
 import { ShowName } from "@/components/ShowName";
 import { Skeleton } from "@/components/Skeleton";
 import { usePageTitle } from "@/hooks/usePageTitle";
@@ -28,7 +28,7 @@ export default function WorthPage() {
     <>
       <PageHead
         title="Worth going out for"
-        lead={["One a night, picked automatically.", "Free shows and music rooms come first."]}
+        lead={["One a night, picked automatically.", "Free shows and music rooms come first.", BARS_KEY]}
       />
       {loadFailed ? (
         <LoadError onRetry={retry} />

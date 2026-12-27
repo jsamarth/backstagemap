@@ -40,7 +40,7 @@ Google Analytics and screen recordings (Microsoft Clarity) load only through `sr
 
 ### Prices
 
-The site shows "Free", an amount, or "Check venue", each with confidence bars (`src/components/Price.tsx`). A price needs the exact words from the venue's own site (`priceFromQuote` in `api/_lib/listingFacts.ts`). When the calendar has none, `findPrices` in `api/_lib/pipeline.ts` opens the show's own page, then the venue's info pages, with a plain fetch only: no Firecrawl, no ticket sellers. High means the price is stated for that show, medium that it is on the venue's site but not tied to that show, and low is everything else.
+The site shows "Free" or an amount with confidence bars, or "Check venue for price" without them (`src/components/Price.tsx`). A price needs the exact words from the venue's own site (`priceFromQuote` in `api/_lib/listingFacts.ts`). When the calendar has none, `findPrices` in `api/_lib/pipeline.ts` opens the show's own page, then the venue's info pages, with a plain fetch only: no Firecrawl, no ticket sellers. High means the price is stated for that show, medium that it is on the venue's site but not tied to that show, and low is everything else.
 
 ### Neighborhoods
 
