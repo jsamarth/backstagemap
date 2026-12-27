@@ -1,6 +1,6 @@
 -- Sample data for the local test copy only. `supabase start` and `supabase db reset` load
 -- it into the database in Docker; nothing here is sent to the hosted project.
--- Every venue and show is made up. Dates are relative to tonight in New York, which lasts until 4 AM.
+-- Every venue and show is made up. Dates are relative to tonight in New York, which lasts until 3 AM.
 
 insert into public.venues (id, name, address, neighborhood, venue_type, website_url, latitude, longitude, scrape_status, extracted_at) values
   ('00000000-0000-4000-8000-0000000000a1', 'Test Cellar', '1 Sample St, Brooklyn, NY', 'williamsburg', 'bar', 'https://example.com/cellar', 40.7140, -73.9610, 'extracted', now()),
@@ -8,7 +8,7 @@ insert into public.venues (id, name, address, neighborhood, venue_type, website_
   ('00000000-0000-4000-8000-0000000000a3', 'Test Cafe', '3 Sample St, New York, NY', null, 'cafe', null, 40.7260, -73.9830, 'extracted', now()),
   ('00000000-0000-4000-8000-0000000000a4', 'Test Club', '4 Sample St, New York, NY', 'east_village', 'club', 'https://example.com/club', 40.7300, -73.9890, 'extracted', now());
 
-with d as (select (now() at time zone 'America/New_York' - interval '4 hours')::date as today)
+with d as (select (now() at time zone 'America/New_York' - interval '3 hours')::date as today)
 insert into public.events (id, venue_id, event_name, artist_name, date, time_start, time_end, price_type, price_amount, description, event_type, source_url, hidden_reason)
 select e.id::uuid, e.venue_id::uuid, e.event_name, e.artist_name, d.today + e.day_offset, e.time_start::time, e.time_end::time,
        e.price_type::public.price_type, e.price_amount, e.description, e.event_type::public.event_type, e.source_url, e.hidden_reason
@@ -28,7 +28,7 @@ from d, (values
 
 -- A nightly show for the next two weeks, so "This weekend" has listings on any day.
 insert into public.events (venue_id, event_name, date, time_start, price_type, event_type)
-select '00000000-0000-4000-8000-0000000000a4', 'Nightly Residency', (now() at time zone 'America/New_York' - interval '4 hours')::date + n, '22:00', 'cover', 'dj'
+select '00000000-0000-4000-8000-0000000000a4', 'Nightly Residency', (now() at time zone 'America/New_York' - interval '3 hours')::date + n, '22:00', 'cover', 'dj'
 from generate_series(2, 14) as n;
 
 insert into public.event_analytics (event_id, downvotes) values

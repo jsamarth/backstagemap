@@ -126,7 +126,7 @@ export default function Privacy() {
 
           <Section title="Services that load the site">
             <p>
-              Your browser gets the site from Vercel, listings from Supabase, map images
+              Your browser gets the site and lists of shows from Vercel, a show's details from Supabase, map images
               from <External href="https://openfreemap.org">OpenFreeMap</External> and fonts from Google. As with any
               website, each of them receives your IP address and basic browser details when it answers.
             </p>

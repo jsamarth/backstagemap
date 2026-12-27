@@ -42,6 +42,16 @@ async function read(run: (columns: string) => Promise<EventWithVenue[]>): Promis
   return rows.map((e) => withGenres({ ...e, later_times: null, price_confidence: null }));
 }
 
+// The real site reads lists of shows through api/shows.ts, which visitors share. `bun run dev` doesn't
+// run api/, and previews with made-up shows have no database behind it, so those ask directly.
+const HAS_SHARED_SHOWS = import.meta.env.PROD && !import.meta.env.VITE_SAMPLE_DATA;
+
+async function readShared(from: string, to: string | null): Promise<EventWithVenue[]> {
+  const res = await fetch(`/api/shows?from=${from}${to ? `&to=${to}` : ""}`);
+  if (!res.ok) throw new Error(`Shows didn't load: ${res.status}`);
+  return ((await res.json()) as EventWithVenue[]).map(withGenres);
+}
+
 /** Leaves out what isn't live music, and what is already over. */
 const isOn = (e: EventWithVenue) => !e.hidden_reason && !isPlainKaraoke(e.event_name) && !hasEnded(e);
 
@@ -52,6 +62,7 @@ export function useShows(from: string, to: string | null, enabled = true) {
     enabled,
     staleTime: FIVE_MINUTES,
     queryFn: async () => {
+      if (HAS_SHARED_SHOWS) return (await readShared(from, to)).filter(isOn);
       const rows = await read((columns) =>
         fetchAllPages((first, last) => {
           let query = supabase

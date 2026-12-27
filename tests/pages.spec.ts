@@ -70,6 +70,40 @@ test("the homepage still starts the map, and a missing page says so", async ({ p
   await expect(page.getByRole("heading", { name: "This one's over" })).toBeVisible();
 });
 
+test("the app's lists come from the answer visitors share", async ({ page, request }) => {
+  const direct: string[] = [];
+  page.on("request", (r) => r.url().includes("/rest/v1/events") && direct.push(r.url()));
+  await page.goto("/");
+  await expect(page.getByRole("region", { name: "Shows" }).getByRole("link", { name: "Sample Quartet" })).toBeVisible();
+  await page.goto("/search");
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+  expect(direct).toEqual([]);
+
+  const today = new Date(Date.now() - 3 * 3_600_000).toLocaleDateString("en-CA", { timeZone: "America/New_York" });
+  const res = await request.get(`/api/shows?from=${today}&to=${today}`);
+  expect(res.headers()["cache-control"]).toContain("stale-if-error");
+  const shows = (await res.json()) as Record<string, unknown>[];
+  expect(shows.map((s) => s.event_name)).toContain("Sample Quartet");
+  expect(shows.map((s) => s.event_name)).not.toContain("Hidden Comedy Hour");
+  expect(shows.every((s) => s.date === today && !("description" in s))).toBe(true);
+
+  for (const query of ["", "?from=yesterday", "?from=2020-01-01", `?from=${today}&to=x`]) {
+    const bad = await request.get(`/api/shows${query}`);
+    expect(bad.status(), query).toBe(400);
+    expect(bad.headers()["cache-control"], query).toBe("no-store");
+  }
+});
+
+test("says so when the shared shows can't be loaded, and recovers", async ({ page }) => {
+  await page.route("**/api/shows*", (route) => route.fulfill({ status: 503, json: { error: "down" } }));
+  await page.goto("/");
+  const list = page.getByRole("region", { name: "Shows" });
+  await expect(list.getByRole("alert")).toContainText("couldn't load the shows", { timeout: 20_000 });
+  await page.unroute("**/api/shows*");
+  await page.getByRole("button", { name: "Try again" }).click();
+  await expect(list.getByRole("link", { name: "Sample Quartet" })).toBeVisible();
+});
+
 test("counts a person opening a show from a plain page", async ({ page }) => {
   await page.addInitScript(() => Object.defineProperty(navigator, "webdriver", { get: () => false }));
   await page.goto("/live-music/tonight");

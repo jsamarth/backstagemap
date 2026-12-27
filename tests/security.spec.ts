@@ -170,3 +170,32 @@ test("a stranger can add to the ad totals but not read or change them", async ()
   const { data: rows } = await admin.from("ad_visits").select("campaign").eq("day", day).order("campaign");
   expect(rows, "unknown names share one row").toEqual([{ campaign: "jams_test_1" }, { campaign: "other" }]);
 });
+
+test("nobody can flood feedback, and an ordinary message still sends", async () => {
+  const stranger = createClient(url, anonKey, options);
+  const message = { name: "Load", email: "load@example.com", thoughts: "Hello" };
+  // Refused as a whole, so no messages are left behind for the other tests.
+  const flood = await stranger.from("feedback").insert(Array.from({ length: 201 }, () => message));
+  expect(flood.status).toBe(429);
+  const backdated = await stranger.from("feedback").insert(Array.from({ length: 201 }, () => ({ ...message, created_at: "2020-01-01" })));
+  expect(backdated.status).toBe(429);
+  expect((await stranger.from("feedback").insert({ ...message, thoughts: "x".repeat(1001) })).error?.code).toBe("23514");
+  expect((await stranger.from("feedback").insert(message)).error).toBeNull();
+});
+
+test("a show counts at most 30 votes an hour", async () => {
+  const stranger = createClient(url, anonKey, options);
+  const { data: show } = await admin
+    .from("events")
+    .insert({ venue_id: CELLAR, event_name: "Vote target", date: "2020-01-01", event_type: "dj" })
+    .select("id")
+    .single();
+  for (let i = 0; i < 20; i++) {
+    for (const fn of ["increment_event_upvote", "increment_event_downvote"]) {
+      expect((await stranger.rpc(fn, { p_event_id: show!.id })).error).toBeNull();
+    }
+  }
+  const counted = await admin.from("event_analytics").select("upvotes, downvotes").eq("event_id", show!.id).single();
+  expect(counted.data!.upvotes + counted.data!.downvotes).toBe(30);
+  await admin.from("events").delete().eq("id", show!.id);
+});

@@ -1,9 +1,8 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { addDays } from "./scrapeRules.js";
 import { SEO_EVENT_FIELDS, type SeoEvent } from "./seo.js";
+import { VENUE_FIELDS } from "./showFields.js";
 import { MAX_TOPIC_WEEKS } from "./topics.js";
-
-export const VENUE_FIELDS = "id, name, address, neighborhood, latitude, longitude, website_url";
 
 const PAGE = 1000; // Supabase's default max rows per request
 const MAX_ROWS = 45000; // Stay under the 50,000-URL sitemap limit

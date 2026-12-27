@@ -3,11 +3,15 @@
 
 import { nycToday } from "./scrapeRules.js";
 
-const LATE_NIGHT_HOURS = 4;
+/**
+ * A night out runs past midnight, so "tonight" lasts until this hour in New York. It is also midnight
+ * in California, when a Product Hunt day starts, so its first visitors see the coming night.
+ */
+export const NIGHT_ENDS_HOUR = 3;
 
-/** The date "tonight" means in New York: it runs until 4 AM. */
+/** The date "tonight" means in New York: it runs until 3 AM. */
 export function tonightNyc(now: Date = new Date()): string {
-  return nycToday(new Date(now.getTime() - LATE_NIGHT_HOURS * 3_600_000));
+  return nycToday(new Date(now.getTime() - NIGHT_ENDS_HOUR * 3_600_000));
 }
 
 export interface ShowTimes {
@@ -31,7 +35,7 @@ const DAY = 24 * 60;
 
 /**
  * True for a show that is most likely over, so "tonight" lists what a visitor can still catch.
- * Without an end time, a show counts as three hours long, or until 4 AM if it starts at 9 PM or later.
+ * Without an end time, a show counts as three hours long, or until the night ends if it starts at 9 PM or later.
  */
 export function hasEnded(e: ShowTimes, now: Date = new Date()): boolean {
   const times = startTimes(e).map(minutes);
@@ -39,7 +43,7 @@ export function hasEnded(e: ShowTimes, now: Date = new Date()): boolean {
   // A later set or an end time earlier on the clock than the first set is after midnight.
   const onNight = (m: number) => (m < times[0] ? m + DAY : m);
   const lastStart = onNight(times[times.length - 1]);
-  const assumedEnd = lastStart >= 21 * 60 ? DAY + 4 * 60 : lastStart + 3 * 60;
+  const assumedEnd = lastStart >= 21 * 60 ? DAY + NIGHT_ENDS_HOUR * 60 : lastStart + 3 * 60;
   const end = e.time_end ? onNight(minutes(e.time_end)) : assumedEnd;
 
   const clock = now.toLocaleTimeString("en-GB", { timeZone: "America/New_York", hour: "2-digit", minute: "2-digit" });

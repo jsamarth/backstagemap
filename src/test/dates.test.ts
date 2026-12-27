@@ -12,9 +12,10 @@ describe("nycToday", () => {
 
 describe("tonight after midnight", () => {
   const at1am = new Date("2026-12-21T06:00:00Z"); // 1 AM in New York on Dec 21
-  it("lasts until 4 AM", () => {
+  it("lasts until 3 AM", () => {
     expect(nycTonight(at1am)).toBe("2026-12-20");
-    expect(nycTonight(new Date("2026-12-21T09:00:00Z"))).toBe("2026-12-21");
+    expect(nycTonight(new Date("2026-12-21T07:59:00Z"))).toBe("2026-12-20");
+    expect(nycTonight(new Date("2026-12-21T08:00:00Z"))).toBe("2026-12-21");
   });
 });
 
