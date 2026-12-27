@@ -30,6 +30,16 @@ describe("prices", () => {
     expect(price("$20 per person minimum")).toEqual([null, null]);
     expect(price("$29.99-$2,249.99")).toEqual(["ticketed", 29.99]);
   });
+  it("doesn't take a menu's price for the show's", () => {
+    expect(price("There is a mandatory $25 fixed price menu for people under 21")).toEqual([null, null]);
+    expect(price("$75 three-course prix fixe menu")).toEqual([null, null]);
+    expect(price("$25 cover, menu available")).toEqual(["cover", 25]);
+  });
+  it("doesn't take an amount alone when the page says it is a menu or a part of the price", () => {
+    const page = quotable("General Admission $20.87 ($15.00 Face value + $5.87 Fees). Mandatory $25 fixed price menu. Late show $30");
+    for (const q of ["$15.00", "$25"]) expect(quoteOnPage(q, page), q).toBeNull();
+    for (const q of ["$20.87", "$30"]) expect(quoteOnPage(q, page), q).toBe(q);
+  });
   it("keeps cover and tickets without an amount", () => {
     expect(price("Cover charge")).toEqual(["cover", null]);
     expect(price("Buy Tickets")).toEqual(["ticketed", null]);

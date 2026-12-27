@@ -40,21 +40,16 @@ export const isOutdated = (venueId: string): boolean => RULES[venueId]?.outdated
 export const readsOnePage = (venueId: string): boolean => RULES[venueId]?.onePage === true;
 
 /** Before this moment the scraper didn't know these rules, so what it saved then can be wrong. */
-export const RULES_SINCE = "2026-12-27T01:12:00.000Z";
+export const RULES_SINCE = "2026-12-27T14:20:00.000Z";
 
 /**
  * Venues to read once more after RULES_SINCE, ahead of their turn.
  * One that needs Firecrawl is tried again in each run until today's allowance has room.
  */
 export const REREAD = [
-  "094caec6-4774-4325-88cb-5b985df6a8b0", // SILO
-  "4a26d7a4-fef3-432c-be95-2812ef8af096", // Birds
-  "29eb71eb-8411-48fe-8da1-e8fa2a1c3dc7", // Mezzrow
-  "b9926b6e-e91a-42ba-b04c-82e4f7788718", // Idaho
-  "a76dcff0-b6f3-4e60-a2f0-73caeb768bc4", // Hi-Note Radio
-  "75af5a5d-c786-46a3-943b-7e8c22bc9473", // Unveiled New York
-  "ca06d06b-c170-44c0-98ee-64325a64a48d", // Desert 5 Spot
-  "1153c123-200f-4c50-a699-3b6d5f780a95", // Candlelight Concerts (Firecrawl)
+  "839eeaac-1e20-47b0-8080-abe7ffab8eca", // Cafe Wha?: an under-21 menu was read as the price
+  "697cfd52-987b-4975-a874-f8bd9a56fd12", // Sony Hall: VIP seats instead of the cheapest ticket
+  "7e9a283a-cea7-4505-912b-9044fb5bb2c6", // Zone One: prices without their fees
 ];
 
 /** True when finding no shows is a normal answer for this venue, so old ones can go at once. */

@@ -109,12 +109,17 @@ describe("how sure a price is", () => {
 });
 
 describe("saved prices", () => {
+  const NOW = new Date("2026-12-31T12:00:00Z");
   const saved = (price_checked_at: string) => ({ price_type: "ticketed" as const, price_amount: 12, price_confidence: "high" as const, price_checked_at });
   it("keeps one for a few days, unless the listing now states its own", () => {
-    expect(withSavedPrice(show("A"), saved("2026-12-24T00:00:00Z"), NOW).price_amount).toBe(12);
-    expect(withSavedPrice(show("A"), saved("2026-12-10T00:00:00Z"), NOW)).toMatchObject({ price_amount: null, price_checked_at: null });
+    expect(withSavedPrice(show("A"), saved("2026-12-29T00:00:00Z"), NOW).price_amount).toBe(12);
+    expect(withSavedPrice(show("A"), saved("2026-12-24T00:00:00Z"), NOW)).toMatchObject({ price_amount: null, price_checked_at: null });
     const listed = show("A", TODAY, { price_type: "free", price_confidence: "high" });
-    expect(withSavedPrice(listed, saved("2026-12-24T00:00:00Z"), NOW)).toBe(listed);
+    expect(withSavedPrice(listed, saved("2026-12-29T00:00:00Z"), NOW)).toBe(listed);
+  });
+  it("looks again for one found before the rules were corrected", () => {
+    const found = saved("2026-12-27T13:00:00Z");
+    expect(withSavedPrice(show("A"), found, new Date("2026-12-27T15:00:00Z")).price_amount).toBeNull();
   });
 });
 
