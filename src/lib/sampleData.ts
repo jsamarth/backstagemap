@@ -1,6 +1,7 @@
 // Made-up venues and shows for preview sites, so a design can be tried without the live database.
 // Nothing here ships to the real site: main.tsx only loads it when VITE_SAMPLE_DATA is set.
 
+import { isListed } from "@api/_lib/listingFacts";
 import { NEIGHBORHOODS } from "@api/_lib/neighborhoods";
 import shapes from "@/data/areas.json";
 import { addDaysISO, nycTonight } from "@/lib/dates";
@@ -131,7 +132,7 @@ export function makeSample(tonight = nycTonight()): { venues: Venue[]; shows: Ev
 /** How many made-up shows each night has. */
 export function sampleCounts(): Record<string, number> {
   const counts: Record<string, number> = {};
-  for (const { date } of makeSample().shows) counts[date] = (counts[date] ?? 0) + 1;
+  for (const e of makeSample().shows) if (isListed(e)) counts[e.date] = (counts[e.date] ?? 0) + 1;
   return counts;
 }
 
