@@ -32,8 +32,14 @@ export function quoteOnPage(quote: string | null | undefined, page: string): str
   return q.length > 0 && forEntry(q, page).includes(q) ? q : null;
 }
 
-/** Where to look for a quote: "free" alone could be copied from "free parking", so those go first. */
-const forEntry = (quote: string, page: string) => (quote === "free" ? page.replace(NOT_FREE_ENTRY, " ") : page);
+/**
+ * Where to look for a quote. "free" alone could be copied from "free parking", and "$15" alone from
+ * "$15 face value", so those go first.
+ */
+function forEntry(quote: string, page: string): string {
+  if (quote === "free") return page.replace(NOT_FREE_ENTRY, " ");
+  return /^\$\s?[\d,.]+$/.test(quote) ? page.replace(PART_OF_PRICE, " ").replace(MENU, " ") : page;
+}
 
 // ── Price ──────────────────────────────────────────────────────────────────────
 
@@ -45,6 +51,8 @@ const MINIMUM =
   /\$\s?\d+(?:\.\d+)?(?:(?!\b(?:plus|and|with|w\/|cover|entry|admission|tickets?)\b)[^.;,|+&]){0,30}\bmin(?:imum)?\b/g;
 // Parts of a total: "$20.87 ($15.00 Face value + $5.87 Fees)".
 const PART_OF_PRICE = /\$\s?\d+(?:\.\d+)?\s*(?:face value|(?:in |service |booking |ticket )?fees?\b)/g;
+// "A mandatory $25 fixed price menu for people under 21" is dinner, not the price of the show.
+const MENU = /\$\s?\d+(?:\.\d+)?\s*(?:(?:per person|fixed|set|price|course|tasting|dinner|brunch|food|\w+-course|prix[- ]fixe|fixed-price)\s+)*(?:menu|prix[- ]fixe)\b/g;
 const AMOUNT = /(?:\$\s?|\bprice: )(\d{1,3}(?:,\d{3})+|\d+)(\.\d{1,2})?/g;
 
 // "Free ($10 suggested donation)" is free: nobody has to pay a suggestion.
@@ -60,7 +68,7 @@ export function priceFromQuote(quote: string | null, said: { type?: string | nul
     price_checked_at: null,
   });
   if (!quote) return price(null);
-  const entry = quote.replace(MINIMUM, " ").replace(PART_OF_PRICE, " ").replace(NOT_FREE_ENTRY, " ");
+  const entry = quote.replace(MINIMUM, " ").replace(PART_OF_PRICE, " ").replace(MENU, " ").replace(NOT_FREE_ENTRY, " ");
   const text = FREE_ENTRY.test(entry) ? entry.replace(DONATION, " ") : entry;
   const amounts = [...text.matchAll(AMOUNT)].map((m) => Number(m[1].replace(/,/g, "") + (m[2] ?? ""))).filter((n) => n > 0 && n <= 10_000);
   if (amounts.length > 0) {

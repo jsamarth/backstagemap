@@ -15,6 +15,8 @@ const MAX_SHOW_PAGES = 12;
 const MAX_INFO_PAGES = 2;
 /** A price found on another page is kept this long before that page is opened again. */
 const KEEP_PRICE_DAYS = 6;
+/** Prices found before this moment could be a VIP seat's or a price without its fees, so they are looked up again. */
+const PRICES_SINCE = "2026-12-27T14:20:00.000Z";
 
 // ── Which pages to open ────────────────────────────────────────────────────────
 
@@ -153,6 +155,7 @@ export function infoPages(pages: PageRead[]): string[] {
  */
 export function withSavedPrice(e: ExtractedEvent, saved: Price | undefined, now: Date): ExtractedEvent {
   if (!saved?.price_checked_at || (isSettled(e) && priceRank(e) >= priceRank(saved))) return e;
+  if (Date.parse(saved.price_checked_at) < Date.parse(PRICES_SINCE)) return e;
   const age = now.getTime() - Date.parse(saved.price_checked_at);
   if (!isSettled(saved) || age > KEEP_PRICE_DAYS * 86_400_000) return { ...e, price_checked_at: isSettled(saved) ? null : saved.price_checked_at };
   const { price_type, price_amount, price_confidence, price_checked_at } = saved;
@@ -194,8 +197,8 @@ export function priceLines(text: string, max = 25): string {
 export type ShowPage = { event: ExtractedEvent; text: string };
 
 export const pricesSystemPrompt = `You read lines from a music venue's website and copy out the words that state what it costs to get in.
-- shows: for each numbered show, price_text is the exact words that state the price of that show, such as "$12 Advance, $15 Day of Show", "General Admission $20" or "Free Event". The lines may also mention other shows: ignore their prices. Use null when no price is stated for this show.
-- house: exact sentences from the "Venue" lines that state one entry price or cover for every show, or for every show on certain weekdays, such as "Entry is $35 per person Sunday thru Thursday", "There is never a cover" or "All shows are free unless otherwise listed". Copy the whole sentence, with its weekdays. Leave out prices for one special event, for part of a night, for members, drinks, food, minimums, cancellations, private events, and anything true of only some or most shows. Return an empty array if there is none.
+- shows: for each numbered show, price_text is the exact words that state the price of that show, such as "$12 Advance, $15 Day of Show", "General Admission $20" or "Free Event". The lines may also mention other shows: ignore their prices. When there are several kinds of ticket, copy the cheapest one that lets anyone in, such as "Standing Room Only $25" rather than "VIP Seating $50". When a total with fees is shown, copy the total, not the part before fees. Use null when no price is stated for this show.
+- house: exact sentences from the "Venue" lines that state one entry price or cover for every show, or for every show on certain weekdays, such as "Entry is $35 per person Sunday thru Thursday", "There is never a cover" or "All shows are free unless otherwise listed". Copy the whole sentence, with its weekdays. Leave out prices for one special event, for part of a night, for members, for people under 21, drinks, food, menus, minimums, cancellations, private events, and anything true of only some or most shows. Return an empty array if there is none.
 Copy words exactly. Never write a price that isn't there.`;
 
 export function pricesPrompt(showPages: ShowPage[], venueLines: string): string {

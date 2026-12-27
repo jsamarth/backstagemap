@@ -399,7 +399,7 @@ Event type rules:
 
 const quoteRules = `
 Price and genre rules:
-- price_text: copy the exact words from the page that state this show's price or entry, such as "Free", "No cover", "$20", "$15 adv / $20 door", "price: 25" or "Buy tickets". Prefer words with an amount. A statement that covers every show, such as "never a cover", counts. Use null when the page says nothing about the price. Never write a price the page doesn't show.
+- price_text: copy the exact words from the page that state this show's price or entry, such as "Free", "No cover", "$20", "$15 adv / $20 door", "price: 25" or "Buy tickets". Prefer words with an amount. Food, menu and drink prices are not the price of a show. A statement that covers every show, such as "never a cover", counts. Use null when the page says nothing about the price. Never write a price the page doesn't show.
 - genre_text: copy the exact words from the page that say what kind of music this show is, such as "jazz trio" or "house and techno". Use null when the page doesn't say. Never use what you know about the artist.
 - If a show has several sets on one day, return one event for each start time, with the same name.`;
 
