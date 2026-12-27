@@ -151,6 +151,22 @@ export function isPlainKaraoke(name: string): boolean {
   return /\bkaraoke\b/i.test(name) && !/\b(?:live|band|piano)\b/i.test(name);
 }
 
+const WEEKDAYS = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
+
+/** Headings and notices that the model takes for shows, such as "This Week's Lineup". */
+export function isNotAShow(name: string): boolean {
+  return /^\s*(?:this week['’]?s? line-?up|open for (?:cocktails|drinks|dinner|brunch|lunch)|closed\b.*|.*\bwatch party)\s*$/i.test(name);
+}
+
+/** A weekly night on the wrong day, such as "Friday Night Live Music" on a Wednesday. */
+export function isWrongNight(name: string, date: string): boolean {
+  const night = WEEKDAYS.indexOf(name.match(/^\s*(\w+day) night\b/i)?.[1].toLowerCase() ?? "");
+  if (night < 0) return false;
+  const day = new Date(`${date}T12:00:00Z`).getUTCDay();
+  // A set after midnight can carry the next day's date.
+  return day !== night && day !== (night + 1) % 7;
+}
+
 // ── Sets ───────────────────────────────────────────────────────────────────────
 
 /** Order within one night: a set at 00:30 comes after one at 22:00. */

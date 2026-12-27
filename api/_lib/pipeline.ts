@@ -47,6 +47,7 @@ import {
   type ShowPage,
 } from "./showPrices.js";
 import { serviceClient } from "./supabase.js";
+import { canBeEmpty, isOutdated, placeCheck, scheduleOf, trustedText, type KnownVenue } from "./venueRules.js";
 
 const MODEL = "gpt-4o-mini";
 export const USER_AGENT = "Mozilla/5.0 (compatible; BackstageMapBot/1.0; +https://www.backstagemap.com)";
@@ -217,6 +218,20 @@ async function analyzeCalendar(openai: OpenAI, venueName: string, text: string, 
   return Array.isArray(args.events) ? args.events : [];
 }
 
+type Clean = (raw: unknown[], text: string) => ExtractedEvent[];
+
+/** Checks what the model found against the page and against what we know about this venue. */
+async function cleanerFor(supabase: SupabaseClient, venue: { id: string; name: string }, today: string): Promise<Clean> {
+  const { data, error } = await supabase.from("venues").select("id, name, address").limit(1000);
+  // Without the list, only shows at another venue we know get through.
+  if (error) console.warn(`[pipeline] venue names failed for ${venue.name}: ${error.message}`);
+  const known = {
+    isHere: placeCheck(venue, (data ?? []) as KnownVenue[]),
+    scheduleOf: (eventName: string) => scheduleOf(venue.id, eventName),
+  };
+  return (raw, text) => cleanEvents(raw, today, trustedText(venue.id, text), known);
+}
+
 /**
  * Second look at a known music venue that seems to have no shows. Many calendars load
  * their shows with JavaScript but still have enough menu text to pass for a full page, so
@@ -230,12 +245,13 @@ export async function rereadWithBrowser(
   subUrls: string[],
   readByFetch: Set<string>,
   today: string,
+  clean: Clean = (raw, text) => cleanEvents(raw, today, text),
 ): Promise<{ events: ExtractedEvent[]; source: string; text: string } | null> {
   const source = subUrls[0] ?? venue.website_url;
   if (!process.env.FIRECRAWL_API_KEY || !isMusicVenue(venue.name) || !readByFetch.has(source)) return null;
   try {
     const text = await renderPage(supabase, source);
-    return { events: cleanEvents(await analyzeCalendar(openai, venue.name, text, today), today, text), source, text };
+    return { events: clean(await analyzeCalendar(openai, venue.name, text, today), text), source, text };
   } catch (err) {
     if (err instanceof FirecrawlBudgetError || err instanceof RobotsBlockedError) throw err;
     console.warn(`[pipeline] second look failed for ${source}: ${(err as Error).message}`);
@@ -436,13 +452,22 @@ export async function processVenue(
   today: string,
 ): Promise<VenueResult> {
   const startedAt = new Date().toISOString();
+  if (isOutdated(venue.id)) {
+    const removed = await removeUnconfirmed(supabase, venue.id, today, startedAt);
+    await supabase
+      .from("venues")
+      .update({ scrape_status: "no_events", extracted_at: startedAt, scrape_error: null, scrape_fail_count: 0 })
+      .eq("id", venue.id);
+    return { venueId: venue.id, name: venue.name, status: "no_events", events: 0, removed };
+  }
   // Music venues, and any venue whose last scrape found shows, get first call on Firecrawl.
   const likely = isMusicVenue(venue.name) || venue.scrape_status === "extracted";
   const home = await getPageText(supabase, venue.website_url, likely);
   const homeResult = await analyzeHomepage(openai, home.text, today);
   const { notes, prices } = await savedShows(supabase, venue.id, today);
+  const check = await cleanerFor(supabase, venue, today);
   const clean = (raw: unknown[], text: string) =>
-    cleanEvents(raw, today, text).map((e) => withSavedPrice(e, prices.get(showKey(e)), new Date(startedAt)));
+    check(raw, text).map((e) => withSavedPrice(e, prices.get(showKey(e)), new Date(startedAt)));
   const homeEvents = clean(homeResult.events, home.text);
   const pagesRead: PageRead[] = [{ url: venue.website_url, text: home.text }];
   await upsertEvents(supabase, venue, homeEvents, venue.website_url, new Date().toISOString(), notes);
@@ -479,7 +504,7 @@ export async function processVenue(
   }
 
   if (homeEvents.length + calendarEvents.length === 0 && !calendarSkipped) {
-    const second = await rereadWithBrowser(supabase, openai, venue, subUrls, readByFetch, today);
+    const second = await rereadWithBrowser(supabase, openai, venue, subUrls, readByFetch, today, check);
     if (second) {
       calendarEvents = second.events.map((e) => withSavedPrice(e, prices.get(showKey(e)), new Date(startedAt)));
       calendarSource = second.source;
@@ -506,9 +531,9 @@ export async function processVenue(
   // An unread calendar says nothing about the venue's shows, so don't mark it empty.
   if (total === 0 && calendarSkipped) throw calendarSkipped;
   // Only prune when this scrape found shows, or when a venue came up empty twice in a row,
-  // so one bad read never wipes a venue's listings.
+  // so one bad read never wipes a venue's listings. A few venues are often empty for good reason.
   const removed =
-    !calendarSkipped && (total > 0 || venue.scrape_status === "no_events") ? await removeUnconfirmed(supabase, venue.id, today, startedAt) : 0;
+    !calendarSkipped && (total > 0 || venue.scrape_status === "no_events" || canBeEmpty(venue.id)) ? await removeUnconfirmed(supabase, venue.id, today, startedAt) : 0;
 
   const status = total > 0 ? "extracted" : "no_events";
   await supabase
@@ -543,13 +568,15 @@ export async function previewVenue(venueId?: string) {
   if (!venue) throw new Error("No venue found");
 
   const began = Date.now();
+  if (isOutdated(venue.id)) return { venue, today, outdated: true };
+  const check = await cleanerFor(supabase, venue, today);
   const home = await getPageText(supabase, venue.website_url);
   const homeResult = await analyzeHomepage(openai, home.text, today);
   const subUrls = resolveSubUrls(homeResult.urls, venue.website_url);
   let rawEvents = homeResult.events;
   let calendar: ExtractedEvent[] = [];
   let droppedAsUngrounded = 0;
-  const homepageEvents = cleanEvents(homeResult.events, today, home.text);
+  const homepageEvents = check(homeResult.events, home.text);
   const pagesRead: PageRead[] = [{ url: venue.website_url, text: home.text }];
   const readByFetch = new Set(home.provider === "fetch" ? [venue.website_url] : []);
   if (subUrls.length > 0) {
@@ -565,13 +592,13 @@ export async function previewVenue(venueId?: string) {
     if (text) {
       const raw = await analyzeCalendar(openai, venue.name, text, today);
       rawEvents = [...rawEvents, ...raw];
-      calendar = cleanEvents(raw, today, text);
+      calendar = check(raw, text);
       droppedAsUngrounded = cleanEvents(raw, today).length - calendar.length;
     }
   }
   const second =
     homepageEvents.length + calendar.length === 0
-      ? await rereadWithBrowser(supabase, openai, venue, subUrls, readByFetch, today)
+      ? await rereadWithBrowser(supabase, openai, venue, subUrls, readByFetch, today, check)
       : null;
   if (second) pagesRead.push({ url: second.source, text: second.text });
   const shows = mergeShows([...homepageEvents, ...calendar, ...(second?.events ?? [])]);
@@ -592,8 +619,8 @@ export async function previewVenue(venueId?: string) {
       .map(({ event_name, date, price_type, price_amount, price_confidence }) => ({ event_name, date, price_type, price_amount, price_confidence })),
     // What the model copied from the page, to compare with the prices and genres kept above.
     quotes: rawEvents.map((e) => {
-      const { event_name, price_text, genre_text } = e as Record<string, unknown>;
-      return { event_name, price_text, genre_text };
+      const { event_name, price_text, genre_text, place_text, when_text } = e as Record<string, unknown>;
+      return { event_name, price_text, genre_text, place_text, when_text };
     }),
     droppedAsUngrounded:
       droppedAsUngrounded + cleanEvents(homeResult.events, today).length - homepageEvents.length,

@@ -7,7 +7,9 @@ import {
   belongsToShow,
   eventTypeFrom,
   genresIn,
+  isNotAShow,
   isPlainKaraoke,
+  isWrongNight,
   isSettled,
   priceFromQuote,
   quotable,
@@ -160,24 +162,45 @@ function offerPrices(offers: JsonValue): string {
   return low === high ? `price: ${low}` : `price: ${low} to price: ${high}`;
 }
 
+const UTC_STAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|\+00:?00)$/;
+
+/** "2026-12-27 19:00" in New York, from a UTC stamp such as "2026-12-28T00:00:00Z". */
+function newYorkTime(stamp: string): string {
+  return new Date(stamp).toLocaleString("sv-SE", { timeZone: NYC_TZ }).slice(0, 16);
+}
+
+/**
+ * True when a page's stamps are really UTC. Some sites put a Z behind New York times, or behind a
+ * bare date at midnight, and those must stay as they are. Many starts before 6 AM give UTC away,
+ * as long as some start or end isn't exactly midnight.
+ */
+function areUtc(starts: string[], ends: string[]): boolean {
+  const small = (s: string) => UTC_STAMP.test(s) && s.slice(11, 13) < "06";
+  return (
+    starts.length > 0 &&
+    starts.filter(small).length >= starts.length / 4 &&
+    [...starts, ...ends].some((s) => small(s) && s.slice(11, 16) !== "00:00")
+  );
+}
+
 /** Pulls schema.org Event objects out of JSON-LD blocks, one compact line each. */
 export function extractJsonLdEvents(html: string): string[] {
-  const lines: string[] = [];
+  const found: { start: string; end: string; before: string; after: string[] }[] = [];
   const blocks = html.matchAll(/<script[^>]*type\s*=\s*["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi);
   const visit = (node: JsonValue | undefined) => {
     if (!node || typeof node !== "object") return;
     if (Array.isArray(node)) return node.forEach(visit);
     const type = textOf(node["@type"]);
     if (/event/i.test(type) && node.name && node.startDate) {
-      const parts = [
-        `name: ${textOf(node.name)}`,
-        `start: ${textOf(node.startDate)}`,
-        node.endDate ? `end: ${textOf(node.endDate)}` : "",
+      const after = [
+        node.location ? `place: ${textOf(node.location)}` : "",
         node.performer ? `performer: ${textOf(node.performer)}` : "",
         node.offers ? offerPrices(node.offers) : "",
         node.url ? `url: ${textOf(node.url)}` : "",
-      ].filter(Boolean);
-      if (lines.length < 200) lines.push(parts.join(" | "));
+      ].filter((part) => part && part !== "place: ");
+      if (found.length < 200) {
+        found.push({ before: `name: ${textOf(node.name)}`, start: textOf(node.startDate), end: textOf(node.endDate), after });
+      }
     }
     for (const value of Object.values(node)) if (value && typeof value === "object") visit(value);
   };
@@ -188,13 +211,72 @@ export function extractJsonLdEvents(html: string): string[] {
       // Ignore malformed JSON-LD.
     }
   }
-  return lines;
+  const utc = areUtc(found.map((e) => e.start), found.map((e) => e.end));
+  const local = (s: string) => (utc && UTC_STAMP.test(s) ? newYorkTime(s) : s);
+  return found.map((e) =>
+    [e.before, `start: ${local(e.start)}`, e.end ? `end: ${local(e.end)}` : "", ...e.after].filter(Boolean).join(" | "),
+  );
+}
+
+type DiceEvent = { name: string; start: string; end: string; place: string; artists: string };
+
+/** Events in the data that DICE's calendar leaves in a Next.js page (SILO has one). Their times are UTC. */
+export function extractDiceEvents(html: string): DiceEvent[] {
+  const data = html.match(/<script[^>]*id="__NEXT_DATA__"[^>]*>([\s\S]*?)<\/script>/)?.[1];
+  if (!data?.includes("dice.fm")) return [];
+  const events = new Map<string, DiceEvent>();
+  const visit = (node: JsonValue) => {
+    if (!node || typeof node !== "object") return;
+    if (Array.isArray(node)) return node.forEach(visit);
+    const start = textOf(node.date);
+    if (node.name && node.perm_name && node.timezone === NYC_TZ && UTC_STAMP.test(start)) {
+      const name = textOf(node.name);
+      const event = { name, start, end: textOf(node.date_end), place: textOf(node.venue).trim(), artists: textOf(node.artists) };
+      events.set(`${name}|${start}`, event);
+      return;
+    }
+    Object.values(node).forEach(visit);
+  };
+  try {
+    visit(JSON.parse(data) as JsonValue);
+  } catch {
+    // Ignore malformed page data.
+  }
+  return [...events.values()].slice(0, 200);
+}
+
+/**
+ * Removes dates such as "Fri, Jan 1" that a page printed in UTC for a show on December 31. The
+ * server writes them, and the visitor's browser corrects them, but the scraper only sees the first.
+ */
+function withoutUtcDays(text: string, events: DiceEvent[]): string {
+  const day = (stamp: string, timeZone: string) =>
+    new Date(stamp).toLocaleDateString("en-US", { timeZone, weekday: "short", month: "short", day: "numeric" });
+  const wrong = new Set(events.filter((e) => day(e.start, "UTC") !== day(e.start, NYC_TZ)).map((e) => day(e.start, "UTC")));
+  return text
+    .split("\n")
+    .filter((line) => !wrong.has(line))
+    .join("\n");
 }
 
 /** Text the model reads: structured event data first, then the visible page. */
 export function pageToText(html: string, baseUrl: string): string {
-  const structured = extractJsonLdEvents(html);
-  const text = htmlToText(html, baseUrl);
+  const dice = extractDiceEvents(html);
+  const structured = [
+    ...extractJsonLdEvents(html),
+    ...dice.map((e) =>
+      [
+        `name: ${e.name}`,
+        `start: ${newYorkTime(e.start)}`,
+        UTC_STAMP.test(e.end) ? `end: ${newYorkTime(e.end)}` : "",
+        e.place ? `place: ${e.place}` : "",
+        e.artists ? `performer: ${e.artists}` : "",
+      ]
+        .filter(Boolean)
+        .join(" | "),
+    ),
+  ];
+  const text = withoutUtcDays(htmlToText(html, baseUrl), dice);
   return structured.length > 0
     ? `Structured event data found on this page:\n${structured.join("\n")}\n\n---\n\n${text}`
     : text;
@@ -304,7 +386,9 @@ export function resolveSubUrls(rawUrls: string[], sourceUrl: string, max = 3): s
 // ── Prompts and tools ──────────────────────────────────────────────────────────
 
 const yearRule = `
-When a date has no year, use the current year if that month and day is on or after today; otherwise use next year. Always return dates as YYYY-MM-DD.`;
+When a date has no year, use the current year if that month and day is on or after today; otherwise use next year. Always return dates as YYYY-MM-DD.
+When the page gives only a weekday, such as "Mondays at 7 PM", use the next date on that weekday, never today's date by default. For "1st and 3rd Mondays", use the next dates that fit.
+- when_text: copy the exact words from the page that say on which day this show is, such as "Fri, Jan 8", "Mondays" or "1st & 3rd Mondays of the month". Use null when the page doesn't say.`;
 
 const classificationRules = `
 Event type rules:
@@ -319,6 +403,10 @@ Price and genre rules:
 - genre_text: copy the exact words from the page that say what kind of music this show is, such as "jazz trio" or "house and techno". Use null when the page doesn't say. Never use what you know about the artist.
 - If a show has several sets on one day, return one event for each start time, with the same name.`;
 
+const placeRule = `
+Place rule:
+- place_text: copy the exact words from the page that say where this show is, such as the name of a venue, church or room next to it. Use null when the page doesn't say.`;
+
 const groundingRule = `
 CRITICAL: Only extract events that are explicitly listed in the text, with the name as written there. Never invent, guess or fill in example events. If the text lists no specific dated events, return an empty events array.`;
 
@@ -326,13 +414,13 @@ const musicOnlyRule = `
 CRITICAL: Only extract MUSIC events. Exclude comedy, stand-up, theater, musicals and Broadway shows, spoken word, poetry, trivia, karaoke without live music, film screenings, classes, family days, private events and parties with no named music. When unsure, exclude the event.`;
 
 export function homepageSystemPrompt(today: string): string {
-  return `Today is ${today} in New York City. Extract upcoming music events from this venue page AND identify links to its calendar, events or shows pages. Return empty arrays if none are found. Only include events on or after ${today}.${groundingRule}${yearRule}${musicOnlyRule}${classificationRules}${quoteRules}`;
+  return `Today is ${today} in New York City. Extract upcoming music events from this venue page AND identify links to its calendar, events or shows pages. Return empty arrays if none are found. Only include events on or after ${today}.${groundingRule}${yearRule}${musicOnlyRule}${classificationRules}${quoteRules}${placeRule}`;
 }
 
 export function subUrlsSystemPrompt(today: string, venueName: string): string {
   const oneVenue = `
 CRITICAL: These pages are for the venue "${venueName}". Some calendars are shared by several venues and name the venue next to each show. On a shared calendar, only extract shows listed at "${venueName}" and leave out shows at any other venue. If the page names other venues and you can't tell which venue a show is at, leave it out.`;
-  return `Today is ${today} in New York City. Extract all upcoming music events at "${venueName}" from these venue calendar pages. Return an empty array if none are found. Only include events on or after ${today}.${oneVenue}${groundingRule}${yearRule}${musicOnlyRule}${classificationRules}${quoteRules}`;
+  return `Today is ${today} in New York City. Extract all upcoming music events at "${venueName}" from these venue calendar pages. Return an empty array if none are found. Only include events on or after ${today}.${oneVenue}${groundingRule}${yearRule}${musicOnlyRule}${classificationRules}${quoteRules}${placeRule}`;
 }
 
 export const extractEventsTool = {
@@ -348,7 +436,7 @@ export const extractEventsTool = {
           type: "array",
           items: {
             type: "object",
-            required: ["event_name", "date", "event_type", "price_text", "genre_text", "is_music_event"],
+            required: ["event_name", "date", "event_type", "price_text", "genre_text", "place_text", "when_text", "is_music_event"],
             properties: {
               event_name: { type: "string" },
               artist_name: { type: ["string", "null"] },
@@ -360,6 +448,8 @@ export const extractEventsTool = {
               price_amount: { type: ["number", "null"] },
               description: { type: ["string", "null"] },
               genre_text: { type: ["string", "null"], description: "Exact words on the page that name the kind of music, or null" },
+              place_text: { type: ["string", "null"], description: "Exact words on the page that say where the show is, or null" },
+              when_text: { type: ["string", "null"], description: "Exact words on the page that say on which day the show is, or null" },
               event_type: { type: "string", enum: ["live_band", "dj", "open_mic", "jam_session"] },
               is_music_event: {
                 type: "boolean",
@@ -414,6 +504,8 @@ const ModelEventSchema = z.object({
   price_type: z.string().nullish().catch(null),
   price_amount: z.number().nullish().catch(null),
   genre_text: z.string().nullish().catch(null),
+  place_text: z.string().nullish().catch(null),
+  when_text: z.string().nullish().catch(null),
   description: z.string().max(1000).nullish(),
   event_type: z.enum(["live_band", "dj", "open_mic", "jam_session"]),
   is_music_event: z.boolean(),
@@ -422,7 +514,7 @@ const ModelEventSchema = z.object({
 type ModelEvent = z.infer<typeof ModelEventSchema>;
 
 /** A show ready to save: its price, genres and type are backed by words on the page. */
-export type ExtractedEvent = Omit<ModelEvent, "price_text" | "price_type" | "price_amount" | "genre_text"> & Price & {
+export type ExtractedEvent = Omit<ModelEvent, "price_text" | "price_type" | "price_amount" | "genre_text" | "place_text" | "when_text"> & Price & {
   genres: Genre[];
   /** Later sets of the same show that day, as HH:MM. */
   later_times: string[];
@@ -502,12 +594,81 @@ export function isOldPhoto(name: string, page: string, today: string): boolean {
   );
 }
 
+const WEEKDAY = /\b(sun|mon|tues?|wed(?:nes)?|thu(?:rs?)?|fri|sat(?:ur)?)(?:day)?s?\b/g;
+const WEEKDAYS = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
+const ORDINAL = "1st|2nd|3rd|4th|first|second|third|fourth|last";
+const MONTHLY = new RegExp(`\\b((?:${ORDINAL})(?:(?:\\s*(?:,|&|and|\\/)\\s*)+(?:${ORDINAL}))*)\\s+(?:sun|mon|tue|wed|thu|fri|sat)`);
+const MONTH = /\b(?:jan|feb|mar|apr|may|june?|july?|aug|sept?|oct|nov|dec)[a-z]*\b/;
+/** How far ahead to list a night that repeats every month. */
+const MONTHLY_DAYS_AHEAD = 35;
+
+const weekdayOf = (date: string) => new Date(`${date}T12:00:00Z`).getUTCDay();
+
+/**
+ * The dates from today on that fit a repeating schedule: the next one for "Mondays", and those of
+ * the next five weeks for "1st & 3rd Mondays". Returns null for anything else, such as "Mon, Jan 4".
+ */
+export function repeatingDates(when: string, today: string): string[] | null {
+  const text = when.toLowerCase();
+  const days = [...text.matchAll(WEEKDAY)].map((m) => WEEKDAYS.indexOf(m[1].slice(0, 3)));
+  if (days.length !== 1 || MONTH.test(text)) return null;
+  const next = Array.from({ length: MONTHLY_DAYS_AHEAD }, (_, i) => addDays(today, i)).filter((d) => weekdayOf(d) === days[0]);
+
+  const monthly = text.match(MONTHLY)?.[1];
+  if (monthly) {
+    const which = (monthly.match(new RegExp(ORDINAL, "g")) ?? []).map((o) =>
+      o === "last" ? "last" : ["1st", "2nd", "3rd", "4th"].indexOf(o) + 1 || ["first", "second", "third", "fourth"].indexOf(o) + 1,
+    );
+    return next.filter(
+      (d) => which.includes(Math.ceil(Number(d.slice(8)) / 7)) || (which.includes("last") && addDays(d, 7).slice(5, 7) !== d.slice(5, 7)),
+    );
+  }
+  // Other numbers than a time may be a date, such as "Mon 1/4".
+  const noTimes = text.replace(/\b\d{1,2}(?::\d\d)?\s*(?:[ap]\.?m\b\.?)|\b\d{1,2}:\d\d\b/g, "");
+  return /\d/.test(noTimes) ? null : next.slice(0, 1);
+}
+
+/** True when the page writes this date out, in words or numbers. `text` comes from normalizeName(). */
+function isWrittenOut(date: string, text: string): boolean {
+  const [year, month, day] = date.split("-").map(Number);
+  const name = MONTHS[month - 1].toLowerCase();
+  return new RegExp(
+    `\\b(?:${name}[a-z]* 0?${day}(?:st|nd|rd|th)?|0?${day}(?:st|nd|rd|th)? (?:of )?${name}[a-z]*|0?${month} 0?${day}|${year} 0?${month} 0?${day})\\b`,
+  ).test(text);
+}
+
+/**
+ * The dates to list a show on. The model sometimes makes one up for a weekly night: a bar that
+ * wrote "Monday: Old-Thyme Jam" got it on the Saturday we read the page. When the page never
+ * writes the model's date, the weekday that it does write decides.
+ */
+function datesFor(e: Pick<ExtractedEvent, "date" | "time_start">, when: string | null, today: string, source: string | null): string[] {
+  const dates = when && source !== null && !isWrittenOut(e.date, source) ? repeatingDates(when, today) : null;
+  if (!dates || dates.length === 0) return [e.date];
+  // A set after midnight can carry the next day's date.
+  const night = e.time_start && e.time_start < "05:00" ? addDays(e.date, -1) : e.date;
+  return dates.length === 1 && weekdayOf(night) === weekdayOf(dates[0]) && !MONTHLY.test(when!.toLowerCase()) ? [e.date] : dates;
+}
+
+/** What we know about a venue that its page doesn't make clear. */
+export type VenueCheck = {
+  /** False for a show that the venue's calendar lists at another place. */
+  isHere?: (e: { event_name: string; place: string | null }) => boolean;
+  /** The days of a repeating night, such as "1st & 3rd Mondays", when we know them. */
+  scheduleOf?: (eventName: string) => string | null;
+};
+
 /**
  * Keeps valid music events dated from today to MAX_DAYS_AHEAD days out, one per date and
  * normalized name, with later sets kept as extra times. When the source text is given, events
  * not found in it are dropped. Prices and genres need a quote from it, so without it both stay empty.
  */
-export function cleanEvents(raw: unknown[], today: string, sourceText?: string): ExtractedEvent[] {
+export function cleanEvents(
+  raw: unknown[],
+  today: string,
+  sourceText?: string,
+  { isHere, scheduleOf }: VenueCheck = {},
+): ExtractedEvent[] {
   const last = addDays(today, MAX_DAYS_AHEAD);
   const normalizedSource = sourceText === undefined ? null : normalizeName(sourceText);
   const page = quotable(sourceText ?? "");
@@ -516,23 +677,31 @@ export function cleanEvents(raw: unknown[], today: string, sourceText?: string):
   for (const item of raw) {
     const parsed = ModelEventSchema.safeParse(item);
     if (!parsed.success) continue;
-    const { price_text, price_type, price_amount, genre_text, ...e } = parsed.data;
-    if (!e.is_music_event || isPlainKaraoke(e.event_name)) continue;
-    if (e.date < today || e.date > last) continue;
+    const { price_text, price_type, price_amount, genre_text, place_text, when_text, ...e } = parsed.data;
+    if (!e.is_music_event || isPlainKaraoke(e.event_name) || isNotAShow(e.event_name)) continue;
+    // A radio station's round-the-clock program, not something to go to.
+    if (e.time_start === "00:00" && e.time_end === "00:00") continue;
+    const schedule = scheduleOf?.(e.event_name);
+    const dates = (schedule ? repeatingDates(schedule, today) : null) ?? datesFor(e, quoteOnPage(when_text, page), today, normalizedSource);
     if (normalizedSource !== null && !isGrounded(e, normalizedSource)) continue;
     if (isOldPhoto(e.event_name, page, today)) continue;
+    if (isHere && !isHere({ event_name: e.event_name, place: quoteOnPage(place_text, page) })) continue;
     const quote = quoteOnPage(price_text, page);
-    const price = priceFromQuote(quote, { type: price_type, amount: price_amount });
-    if (quote && isSettled(price)) {
-      price.price_confidence = sureness(price, e.date, belongsToShow(quote, e.event_name, names, page));
+    for (const date of dates) {
+      if (date < today || date > last || isWrongNight(e.event_name, date)) continue;
+      const price = priceFromQuote(quote, { type: price_type, amount: price_amount });
+      if (quote && isSettled(price)) {
+        price.price_confidence = sureness(price, date, belongsToShow(quote, e.event_name, names, page));
+      }
+      out.push({
+        ...e,
+        date,
+        event_type: eventTypeFrom(e.event_type, e.event_name, e.description),
+        ...price,
+        genres: genresIn(e.event_name, e.artist_name, quoteOnPage(genre_text, page)),
+        later_times: [],
+      });
     }
-    out.push({
-      ...e,
-      event_type: eventTypeFrom(e.event_type, e.event_name, e.description),
-      ...price,
-      genres: genresIn(e.event_name, e.artist_name, quoteOnPage(genre_text, page)),
-      later_times: [],
-    });
   }
   return mergeShows(out);
 }
