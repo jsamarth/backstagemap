@@ -48,7 +48,17 @@ import {
 } from "./showPrices.js";
 import { serviceClient } from "./supabase.js";
 import { jamNames, saveJams } from "./jams.js";
-import { canBeEmpty, isOutdated, placeCheck, scheduleOf, trustedText, type KnownVenue } from "./venueRules.js";
+import {
+  REREAD,
+  RULES_SINCE,
+  canBeEmpty,
+  isOutdated,
+  placeCheck,
+  readsOnePage,
+  scheduleOf,
+  trustedText,
+  type KnownVenue,
+} from "./venueRules.js";
 
 const MODEL = "gpt-4o-mini";
 export const USER_AGENT = "Mozilla/5.0 (compatible; BackstageMapBot/1.0; +https://www.backstagemap.com)";
@@ -465,7 +475,7 @@ export async function processVenue(
     return { venueId: venue.id, name: venue.name, status: "no_events", events: 0, removed };
   }
   // Music venues, and any venue whose last scrape found shows, get first call on Firecrawl.
-  const likely = isMusicVenue(venue.name) || venue.scrape_status === "extracted";
+  const likely = isMusicVenue(venue.name) || venue.scrape_status === "extracted" || REREAD.includes(venue.id);
   const home = await getPageText(supabase, venue.website_url, likely);
   const homeResult = await analyzeHomepage(openai, home.text, today);
   const { notes, prices } = await savedShows(supabase, venue.id, today);
@@ -477,7 +487,7 @@ export async function processVenue(
   await upsertEvents(supabase, venue, homeEvents, venue.website_url, new Date().toISOString(), notes);
 
   // Follow up to 3 calendar pages the model pointed to.
-  const subUrls = resolveSubUrls(homeResult.urls, venue.website_url);
+  const subUrls = readsOnePage(venue.id) ? [] : resolveSubUrls(homeResult.urls, venue.website_url);
   let calendarEvents: ExtractedEvent[] = [];
   let calendarSource = venue.website_url;
   // Why a calendar page went unread, if one did.
@@ -576,7 +586,7 @@ export async function previewVenue(venueId?: string) {
   const check = await cleanerFor(supabase, venue, today);
   const home = await getPageText(supabase, venue.website_url);
   const homeResult = await analyzeHomepage(openai, home.text, today);
-  const subUrls = resolveSubUrls(homeResult.urls, venue.website_url);
+  const subUrls = readsOnePage(venue.id) ? [] : resolveSubUrls(homeResult.urls, venue.website_url);
   let rawEvents = homeResult.events;
   let calendar: ExtractedEvent[] = [];
   let droppedAsUngrounded = 0;
@@ -695,10 +705,14 @@ export async function runScrapeBatch({ limit, concurrency, budgetMs, venueId }: 
     .not("website_url", "ilike", "%instagram.com%")
     .order("last_scraped_at", { ascending: true, nullsFirst: true });
   // A named venue is scraped now, whether or not its turn has come.
-  query = venueId ? query.eq("id", venueId) : query.or(dueVenuesFilter(now));
+  query = venueId ? query.eq("id", venueId) : query.or(
+        `${dueVenuesFilter(now)},and(id.in.(${REREAD.join(",")}),last_scraped_at.lt."${RULES_SINCE}")`,
+      );
   const due = await query;
   if (due.error) throw new Error(`Venue query failed: ${due.error.message}`);
-  const venues = prioritizeVenues((due.data ?? []) as DueVenue[]).slice(0, limit);
+  const rereads = (v: DueVenue) => REREAD.includes(v.id) && v.last_scraped_at !== null && v.last_scraped_at < RULES_SINCE;
+  const byTurn = prioritizeVenues((due.data ?? []) as DueVenue[]);
+  const venues = [...byTurn.filter(rereads), ...byTurn.filter((v) => !rereads(v))].slice(0, limit);
 
   // Claim the batch first so an overlapping run picks different venues.
   if (venues.length > 0) {

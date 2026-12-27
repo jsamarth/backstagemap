@@ -10,6 +10,8 @@ type VenueRule = {
   publicRoom?: string;
   /** The calendar covers many places, and only shows at this one belong on the pin. */
   onlyAt?: RegExp;
+  /** Read only the main page: the pages it links to are about other places. */
+  onePage?: true;
   /** Shows the venue puts on somewhere we don't list. */
   elsewhere?: RegExp;
   /** Nights whose days are only written out on a page the scraper may not open. */
@@ -24,7 +26,7 @@ const RULES: Record<string, VenueRule> = {
   // Hi-Note Radio (hnt.fm): "Radio" and "The Booth" are broadcasts. Only "The Room" has an audience.
   "a76dcff0-b6f3-4e60-a2f0-73caeb768bc4": { publicRoom: "The Room" },
   // Candlelight Concerts: about eight churches and halls. Our pin is at 157 Montague St.
-  "1153c123-200f-4c50-a699-3b6d5f780a95": { onlyAt: /\bst\.? ann\b|\b157 montague\b/i },
+  "1153c123-200f-4c50-a699-3b6d5f780a95": { onlyAt: /\bst\.? ann\b|\b157 montague\b/i, onePage: true },
   // The Sultan Room sells tickets for parties at Xanadu, a roller rink nearby.
   "3389e3d9-94a8-4d43-a487-0d3f52c83c08": { elsewhere: /\bxanadu\b/i },
   // Idaho: its homepage says "Monday", the jam's own page says which Mondays. Checked 2026-12-26.
@@ -32,6 +34,26 @@ const RULES: Record<string, VenueRule> = {
 };
 
 export const isOutdated = (venueId: string): boolean => RULES[venueId]?.outdated === true;
+
+export const readsOnePage = (venueId: string): boolean => RULES[venueId]?.onePage === true;
+
+/** Before this moment the scraper didn't know these rules, so what it saved then can be wrong. */
+export const RULES_SINCE = "2026-12-27T01:12:00.000Z";
+
+/**
+ * Venues to read once more after RULES_SINCE, ahead of their turn.
+ * One that needs Firecrawl is tried again in each run until today's allowance has room.
+ */
+export const REREAD = [
+  "094caec6-4774-4325-88cb-5b985df6a8b0", // SILO
+  "4a26d7a4-fef3-432c-be95-2812ef8af096", // Birds
+  "29eb71eb-8411-48fe-8da1-e8fa2a1c3dc7", // Mezzrow
+  "b9926b6e-e91a-42ba-b04c-82e4f7788718", // Idaho
+  "a76dcff0-b6f3-4e60-a2f0-73caeb768bc4", // Hi-Note Radio
+  "75af5a5d-c786-46a3-943b-7e8c22bc9473", // Unveiled New York
+  "ca06d06b-c170-44c0-98ee-64325a64a48d", // Desert 5 Spot
+  "1153c123-200f-4c50-a699-3b6d5f780a95", // Candlelight Concerts (Firecrawl)
+];
 
 /** True when finding no shows is a normal answer for this venue, so old ones can go at once. */
 export const canBeEmpty = (venueId: string): boolean => RULES[venueId]?.publicRoom !== undefined;

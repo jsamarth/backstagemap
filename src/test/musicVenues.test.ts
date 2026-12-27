@@ -26,6 +26,14 @@ describe("prioritizeVenues", () => {
     expect(order).toEqual(["Elsewhere", "Readable Bar", "Never Read Bar"]);
   });
 
+  it("puts bars that have shows ahead of bars that had none, even when they waited less", () => {
+    const order = prioritizeVenues([
+      { ...venue("Empty Bar", "2026-12-20T00:00:00Z", "2026-06-01T00:00:00Z"), scrape_status: "no_events" },
+      { ...venue("Birds", "2026-12-25T00:00:00Z", "2026-12-25T00:00:00Z"), scrape_status: "extracted" },
+    ]).map((v) => v.name);
+    expect(order).toEqual(["Birds", "Empty Bar"]);
+  });
+
   it("takes the longest-waiting venue first within a group, never-scraped ones before all", () => {
     const order = prioritizeVenues([
       venue("Baby's All Right", "2026-11-09T00:00:00Z"),
