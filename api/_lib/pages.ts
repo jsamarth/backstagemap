@@ -2,7 +2,7 @@
 // map on the homepage. Search engines and AI assistants read exactly what visitors see.
 // Class names are Tailwind's; tailwind.config.ts scans this folder.
 
-import { isKaraoke } from "./listingFacts.js";
+import { labelFromName } from "./listingFacts.js";
 import {
   HOME_TITLE,
   SITE_NAME,
@@ -111,7 +111,7 @@ function showRow(e: SeoEvent, withVenue: boolean, withDate = false): string {
     `<li class="border-t py-3.5 md:grid md:grid-cols-[210px_minmax(0,1fr)] md:gap-x-5 md:py-4">` +
     `<p class="flex flex-wrap items-baseline gap-x-2 md:block">` +
     `<span class="text-xl font-extrabold leading-tight stretch-tight md:block md:text-2xl md:leading-none">${withDate ? `${escapeHtml(shortDate(e.date))}, ` : ""}${escapeHtml(time)}</span> ` +
-    `<span class="text-sm text-muted-foreground">${isKaraoke(e.event_name) ? "Karaoke" : escapeHtml(TYPE_LABEL[e.event_type] ?? "Live music")}</span>` +
+    `<span class="text-sm text-muted-foreground">${escapeHtml(labelFromName(e.event_name) ?? TYPE_LABEL[e.event_type] ?? "Live music")}</span>` +
     (price ? ` <span class="ml-auto font-bold md:ml-2">${escapeHtml(price)}</span>` : "") +
     `</p>` +
     `<div class="min-w-0 [overflow-wrap:anywhere]">` +
