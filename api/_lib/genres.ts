@@ -305,19 +305,26 @@ export function genreFor(show: Pick<Listing, "event_name" | "artist_name">, answ
 
 // ── What was judged before ─────────────────────────────────────────────────────
 
+/**
+ * Who judged a venue's shows. A scrape has read the venue's pages. The catch-up knows only what is saved,
+ * so its genres stand in until a scrape has looked.
+ */
+const BY_SCRAPE = "genres-scrape";
+const BY_CATCH_UP = "genres";
+
 /** Notes that this venue's shows were all judged, as of the time its scrape was saved. */
-export async function recordGenres(supabase: SupabaseClient, venueId: string, at: string) {
-  const { error } = await supabase.from("scrape_logs").insert({ venue_id: venueId, workflow: "genres", status: "success", created_at: at });
+export async function recordGenres(supabase: SupabaseClient, venueId: string, at: string, by = BY_SCRAPE) {
+  const { error } = await supabase.from("scrape_logs").insert({ venue_id: venueId, workflow: by, status: "success", created_at: at });
   if (error) console.warn(`[genres] log failed for ${venueId}: ${error.message}`);
 }
 
-/** Whether genres saved for this venue come from this step, and not from the older rules. */
+/** Whether a scrape settled the genres saved for this venue, and not the catch-up or the older rules. */
 export async function wasJudged(supabase: SupabaseClient, venueId: string): Promise<boolean> {
   const { data, error } = await supabase
     .from("scrape_logs")
     .select("created_at")
     .eq("venue_id", venueId)
-    .eq("workflow", "genres")
+    .eq("workflow", BY_SCRAPE)
     .gte("created_at", GENRES_SINCE)
     .limit(1);
   return !error && (data ?? []).length > 0;
@@ -369,7 +376,7 @@ export async function genreBacklog(
       supabase
         .from("scrape_logs")
         .select("venue_id, created_at")
-        .eq("workflow", "genres")
+        .in("workflow", [BY_SCRAPE, BY_CATCH_UP])
         .gte("created_at", GENRES_SINCE)
         .order("created_at")
         .order("id")
@@ -426,7 +433,7 @@ export async function genreBacklog(
               if (error) throw new Error(error.message);
             }
           }
-          await recordGenres(supabase, id, new Date(began).toISOString());
+          await recordGenres(supabase, id, new Date(began).toISOString(), BY_CATCH_UP);
         }
         summary.judged++;
       } catch (err) {

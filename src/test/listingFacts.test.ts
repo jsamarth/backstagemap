@@ -68,6 +68,7 @@ describe("genres", () => {
     expect(genresIn("Apache Brown - Blues / Funk")).toEqual(["blues", "rnb_soul"]);
     expect(genresIn("Holiday pop-up", null)).toEqual([]);
     expect(genresIn("Brooklyn black metal and hardcore")).toEqual(["metal"]);
+    expect(genresIn("New York String Orchestra")).toEqual(["classical"]);
     expect(genresIn("indie pop")).toEqual(["pop"]);
     expect(genresIn("indie, post-punk")).toEqual(["rock"]);
     expect(genresIn("hardcore techno")).toEqual(["electronic"]);
