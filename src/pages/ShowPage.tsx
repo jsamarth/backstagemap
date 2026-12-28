@@ -196,7 +196,7 @@ export default function ShowPage() {
             <dd>{placeOf(show)}</dd>
             <dt className={term}>Price</dt>
             <PriceDetails show={show} />
-            <dt className={term}>Style</dt>
+            <dt className={term}>Genre</dt>
             <dd>{styleLabel(show)}</dd>
             <Listen showId={show.id} />
           </dl>

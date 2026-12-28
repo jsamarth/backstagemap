@@ -42,7 +42,7 @@ insert into public.event_performers (event_id, performer_id) values
 -- Tonight's shows have a genre, a second set or no stated price, as the scraper would save them.
 update public.events set genres = '{jazz}', later_times = '{22:30}' where id = '00000000-0000-4000-8000-0000000000e1';
 update public.events set genres = '{electronic}' where id = '00000000-0000-4000-8000-0000000000e2';
-update public.events set genres = '{rock,indie}' where id = '00000000-0000-4000-8000-0000000000e3';
+update public.events set genres = '{rock}' where id = '00000000-0000-4000-8000-0000000000e3';
 update public.events set price_type = null where id = '00000000-0000-4000-8000-0000000000e6';
 update public.events set price_confidence = 'high' where id in ('00000000-0000-4000-8000-0000000000e1', '00000000-0000-4000-8000-0000000000e3');
 update public.events set price_confidence = 'medium' where id = '00000000-0000-4000-8000-0000000000e2';

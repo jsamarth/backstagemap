@@ -67,6 +67,10 @@ describe("genres", () => {
     expect(genresIn("Edsel Gomez Latin Jazz Trio")).toEqual(["jazz", "latin"]);
     expect(genresIn("Apache Brown - Blues / Funk")).toEqual(["blues", "rnb_soul"]);
     expect(genresIn("Holiday pop-up", null)).toEqual([]);
+    expect(genresIn("Brooklyn black metal and hardcore")).toEqual(["metal"]);
+    expect(genresIn("indie pop")).toEqual(["pop"]);
+    expect(genresIn("indie, post-punk")).toEqual(["rock"]);
+    expect(genresIn("hardcore techno")).toEqual(["electronic"]);
     expect(genresIn("Mercury Lounge House Band")).toEqual([]);
   });
   it("gives up when a listing names everything", () => {

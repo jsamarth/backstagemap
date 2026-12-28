@@ -7,7 +7,7 @@ import type { EventWithVenue } from "@/types";
 
 const toggle = <T,>(list: T[], value: T) => (list.includes(value) ? list.filter((v) => v !== value) : [...list, value]);
 
-/** Opens the full list of filters, and says how many are on. */
+/** Opens the full list of filters, and says how many are on. Stays in view when its strip is too long for the window. */
 export function FiltersButton({ className }: { className?: string }) {
   const { filters, openSheet } = useSite();
   const on = filterCount(filters);
@@ -15,7 +15,7 @@ export function FiltersButton({ className }: { className?: string }) {
     <button
       type="button"
       onClick={() => openSheet({ name: "filters" })}
-      className={cn("min-h-11 flex-none whitespace-nowrap border border-current px-3.5 font-bold", className)}
+      className={cn("min-h-11 flex-none whitespace-nowrap border border-current bg-bar px-3.5 font-bold sticky right-0", className)}
     >
       Filters{on > 0 && ` (${on})`}
     </button>
@@ -50,7 +50,7 @@ export function FilterStrip({ shows, children }: FilterStripProps) {
         >
           Free
         </button>
-        {STYLES.filter(({ key }) => key !== "live" && (has.has(key) || filters.styles.includes(key))).map(({ key, label }) => (
+        {STYLES.filter(({ key, oneTap }) => (oneTap && has.has(key)) || filters.styles.includes(key)).map(({ key, label }) => (
           <button
             key={key}
             type="button"

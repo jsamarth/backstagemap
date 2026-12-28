@@ -4,7 +4,7 @@ import { ShowName } from "@/components/ShowName";
 import { useSite } from "@/hooks/useSite";
 import { dayLabel, timesLabel } from "@/lib/eventFormat";
 import { countHumanAction } from "@/lib/humanVisits";
-import { placeOf } from "@/lib/shows";
+import { genreLabel, placeOf } from "@/lib/shows";
 import { cn, showPath } from "@/lib/utils";
 import type { EventWithVenue } from "@/types";
 
@@ -21,6 +21,7 @@ interface ShowRowProps {
 export function ShowRow({ show, dated, narrow, hideVenue }: ShowRowProps) {
   const { isSaved, toggleSaved, tonight } = useSite();
   const saved = isSaved(show.id);
+  const genre = genreLabel(show);
   const time = timesLabel(show) ?? "Time not listed";
   const when = dated ? `${show.date === tonight ? "Tonight" : dayLabel(show.date)}, ${time}` : time;
 
@@ -39,9 +40,11 @@ export function ShowRow({ show, dated, narrow, hideVenue }: ShowRowProps) {
           <ShowName show={show} className={cn("text-xl", !narrow && "md:text-[21px]")} />
           {!hideVenue && (
             <span className="mt-0.5 block">
+              {genre && <b>{genre} · </b>}
               {show.venues.name}, {placeOf(show)}
             </span>
           )}
+          {hideVenue && genre && <b className="mt-0.5 block">{genre}</b>}
         </span>
         <Price show={show} className="font-bold" />
       </Link>

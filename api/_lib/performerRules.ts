@@ -154,6 +154,9 @@ function claimItemIds(e: WdEntity, prop: string): string[] {
     .filter((v): v is string => !!v);
 }
 
+/** Ids of the genres the item is filed under (P136). */
+export const genreIdsOf = (e: WdEntity): string[] => claimItemIds(e, "P136").filter((id) => /^Q\d+$/.test(id));
+
 /** The item's name, plus its aliases of two or more words. Short aliases ("DOS", "SOAD") match too much. */
 export function wikidataNames(e: WdEntity): string[] {
   const aliases = (e.aliases?.en ?? []).map((a) => a.value).filter((a) => nameKey(a).includes(" "));

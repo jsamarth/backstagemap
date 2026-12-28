@@ -60,6 +60,12 @@ The site shows "Free" or an amount with confidence bars, or "Check venue for pri
 
 DJ nights and karaoke count as music. Before a scrape saves its shows, `api/_lib/vetting.ts` asks a model, in a call of its own, what kind of event each one is. What isn't music is saved with a `hidden_reason` that starts with "Vetting: ", so it stays off the site and a wrong call can be found and undone. Reasons from the performer check stay. The `vet-listings` task runs twice an hour for venues whose last scrape wasn't vetted. After changing the prompt or rules, move `RULES_SINCE` in that file up, and every venue is vetted again. `isNotAShow` in `api/_lib/listingFacts.ts` holds names that settle it alone, such as "$1 Wing Mondays", and the app uses it too.
 
+### One genre per show
+
+`api/_lib/genres.ts` gives each show its one most likely genre, judged per show and never copied from the venue's other nights. After prices, a scrape opens the pages of shows whose listing names no genre, and a model reads the listing, that page, what Wikidata and MusicBrainz say the acts play (`noteGenres` in `api/_lib/performers.ts`), and how the venue describes itself. It must copy the words that show the genre, and `holds` checks that they are there. Without evidence `genres` stays empty and the site says "Live music". Spotify is not a source: its API lists no genres and its terms forbid it. The `find-genres` task does the shows that no scrape has judged. After changing the prompt or rules, move `GENRES_SINCE` up. To try a change on a preview, open `/api/cron/performers?dryRun=1&genres=Union+Pool`, which saves nothing.
+
+The one-tap filters are the genres marked `oneTap` in `STYLES` (`src/lib/shows.ts`). The rest are under Filters.
+
 ### Jams checked by hand
 
 `api/_lib/jams.ts` lists jam sessions that repeat and that the scraper can't read, each confirmed on the venue's or host's own page, and the venues we list only for their jams. Every scraper run saves their dates for the next 6 weeks (`saveJams`). A jam on the venue's own calendar replaces ours. A jam not checked again within 90 days (`checked`) stops being listed. Other jam directories are only leads.
