@@ -9,6 +9,7 @@ import {
   genresIn,
   isNotAShow,
   isWrongNight,
+  weeklyDay,
   isSettled,
   priceFromQuote,
   quotable,
@@ -652,7 +653,10 @@ function isWrittenOut(date: string, text: string): boolean {
  * wrote "Monday: Old-Thyme Jam" got it on the Saturday we read the page. When the page never
  * writes the model's date, the weekday that it does write decides.
  */
-function datesFor(e: Pick<ExtractedEvent, "date" | "time_start">, when: string | null, today: string, source: string | null): string[] {
+function datesFor(e: Pick<ExtractedEvent, "event_name" | "date" | "time_start">, when: string | null, today: string, source: string | null): string[] {
+  // "Latin Wednesdays" is never on a Monday, whatever else the page says.
+  const named = weeklyDay(e.event_name);
+  if (named && isWrongNight(e.event_name, e.date)) return repeatingDates(named, today) ?? [e.date];
   const dates = when && source !== null && !isWrittenOut(e.date, source) ? repeatingDates(when, today) : null;
   if (!dates || dates.length === 0) return [e.date];
   // A set after midnight can carry the next day's date.
