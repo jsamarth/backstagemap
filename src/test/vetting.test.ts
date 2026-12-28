@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import { isNotAShow } from "../../api/_lib/listingFacts";
 import { processVenue } from "../../api/_lib/pipeline";
 import { cleanEvents } from "../../api/_lib/scrapeRules";
-import { mergeReason, nearby, vetBacklog, vetReason, vetShows } from "../../api/_lib/vetting";
+import { booksMusic, mergeReason, nearby, vetBacklog, vetReason, vetShows } from "../../api/_lib/vetting";
 
 const bar = "Foolproof Whiskey Bar";
 const show = (event_name: string, more = {}) => ({ event_name, event_type: "live_band", ...more });
@@ -63,20 +63,32 @@ describe("names that settle it", () => {
 
 describe("vetting", () => {
   it("decides from the kind of event", () => {
-    expect(vetReason(show("Wednesday Specials"), "food_or_drink", "half off", bar)).toBe('Vetting: food or drink ("half off")');
-    expect(vetReason(show("Tired Horses"), "act", null, bar)).toBeNull();
-    expect(vetReason(show("Karaoke with Sam"), "karaoke", null, bar)).toBeNull();
+    expect(vetReason(show("Wednesday Specials"), "food_or_drink", "half off", false)).toBe('Vetting: food or drink ("half off")');
+    expect(vetReason(show("Tired Horses"), "act", null, false)).toBeNull();
+    expect(vetReason(show("Karaoke with Sam"), "karaoke", null, false)).toBeNull();
   });
 
   it("shows an unclear one only with a sign of music", () => {
-    expect(vetReason(show("New Year's Eve"), "unclear", null, bar)).toBe("Vetting: no sign of music");
-    expect(vetReason(show("New Year's Eve", { genres: ["jazz"] }), "unclear", null, bar)).toBeNull();
-    expect(vetReason(show("New Year's Eve"), "unclear", null, "Cafe Wha?")).toBeNull();
+    expect(vetReason(show("New Year's Eve"), "unclear", null, false)).toBe("Vetting: no sign of music");
+    expect(vetReason(show("New Year's Eve", { genres: ["jazz"] }), "unclear", null, false)).toBeNull();
+    expect(vetReason(show("New Year's Eve"), "unclear", null, true)).toBeNull();
   });
 
   it("doesn't let the model hide sure music", () => {
-    expect(vetReason(show("NYE Dinner with the Sam Wilson Trio"), "food_or_drink", null, bar)).toBeNull();
-    expect(vetReason(show("Dana Lyn", { notes: ["American fiddler"] }), "comedy", null, bar)).toBeNull();
+    expect(vetReason(show("NYE Dinner with the Sam Wilson Trio"), "food_or_drink", null, false)).toBeNull();
+    expect(vetReason(show("Dana Lyn", { notes: ["American fiddler"] }), "comedy", null, false)).toBeNull();
+  });
+
+  it("trusts a holiday at a place that mostly has music", () => {
+    const nye = show("New Year's Eve");
+    expect(vetReason(nye, "holiday_or_party_without_music", null, true)).toBeNull();
+    expect(vetReason(nye, "holiday_or_party_without_music", null, false)).toBe("Vetting: holiday or party without music");
+    expect(vetReason(show("[happy hour] Gem Tunes", { event_type: "dj" }), "food_or_drink", null, true)).toBeNull();
+    expect(vetReason(show("Arnez J."), "comedy", null, true)).toBe("Vetting: comedy");
+    expect(booksMusic("Union Pool", [])).toBe(true);
+    expect(booksMusic(bar, ["act", "act", "unclear"])).toBe(false);
+    expect(booksMusic(bar, ["act", "dj_or_dance_party", "act", "holiday_or_party_without_music"])).toBe(true);
+    expect(booksMusic(bar, ["act", "food_or_drink", "unclear", "sports"])).toBe(false);
   });
 
   it("asks once per name, with the words around it, and again about skipped ones", async () => {
@@ -105,6 +117,16 @@ describe("vetting", () => {
     expect(mergeReason("Vetting: comedy", null)).toBeNull();
     expect(mergeReason("Vetting: comedy", undefined)).toBe("Vetting: comedy");
     expect(mergeReason(null, "Vetting: comedy")).toBe("Vetting: comedy");
+  });
+
+  it("lets a musician who shares a name with an actress back in", async () => {
+    const hidden_reason = "Not a music show. Evidence: Hannah Marks (Wikidata: American actress)";
+    const asked: string[] = [];
+    const got = await vetShows(model({ "Hannah Marks": "act" }, asked), "The Jazz Gallery", [show("Hannah Marks", { hidden_reason })]);
+    expect(asked[0]).toContain("maybe another person: Hannah Marks (Wikidata: American actress)");
+    expect(mergeReason(hidden_reason, got.get("Hannah Marks"))).toBeNull();
+    expect(vetReason(show("Hannah Marks", { hidden_reason }), "unclear", null, true)).toBe("Vetting: no sign of music");
+    expect(mergeReason("Not a music show: comedy. Evidence: Luenell", null)).toContain("Luenell");
   });
 
   it("finds the words around a name", () => {

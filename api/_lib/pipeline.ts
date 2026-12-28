@@ -396,7 +396,7 @@ async function vet(openai: OpenAI, venue: Pick<DueVenue, "name">, events: Extrac
   if (!hidden) return false;
   if (events.length === 0) return true;
   try {
-    const reasons = await vetShows(openai, venue.name, events.map((e) => ({ ...e, notes: notes.get(showKey(e)) }) as Candidate), page);
+    const reasons = await vetShows(openai, venue.name, events.map((e) => ({ ...e, notes: notes.get(showKey(e)), hidden_reason: hidden.get(showKey(e)) }) as Candidate), page);
     for (const e of events) hidden.set(showKey(e), mergeReason(hidden.get(showKey(e)) ?? null, reasons.get(e.event_name)));
     return true;
   } catch (err) {
