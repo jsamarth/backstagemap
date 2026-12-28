@@ -2,10 +2,9 @@ import { useState } from "react";
 import { Sheet, SheetButtons } from "@/components/sheets/Sheet";
 import { useSite } from "@/hooks/useSite";
 import { dayLabel, formatTime, knownPrice, timesLabel } from "@/lib/eventFormat";
-import { shareOrCopy, type ShareResult } from "@/lib/share";
+import { shareOrCopy, shareUrl, type ShareResult } from "@/lib/share";
 import { countHumanAction } from "@/lib/humanVisits";
 import { button } from "@/lib/ui";
-import { showPath } from "@/lib/utils";
 import type { EventWithVenue } from "@/types";
 
 export function ShareSheet({ show }: { show: EventWithVenue }) {
@@ -18,7 +17,7 @@ export function ShareSheet({ show }: { show: EventWithVenue }) {
     const outcome = await shareOrCopy({
       title: `${show.event_name} at ${show.venues.name}`,
       text: `${show.event_name} at ${show.venues.name}, ${dayLabel(show.date)}${time ? ` at ${time}` : ""}. Found on BackstageMap.`,
-      url: `${window.location.origin}${showPath(show)}`,
+      url: shareUrl(show),
     });
     if (outcome === "shared" || outcome === "copied") countHumanAction("share_show");
     setResult(outcome);

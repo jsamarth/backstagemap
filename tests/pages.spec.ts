@@ -37,6 +37,31 @@ test.describe("without JavaScript, as many crawlers read it", () => {
   });
 });
 
+test("Share gives a short link that opens the show and says it was shared", async ({ page, request }) => {
+  const { url, serviceRoleKey } = localSupabase();
+  const admin = createClient(url, serviceRoleKey, { auth: { persistSession: false } });
+  // The sample shows with fixed ids all start alike, so take one with a real id.
+  const { data: show } = await admin.from("events").select("id").eq("event_name", "Nightly Residency").order("date").limit(1).single();
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, "share", { value: undefined });
+    Object.defineProperty(navigator, "clipboard", { value: { writeText: async (text: string) => void Object.assign(window, { copied: text }) } });
+  });
+  await page.goto(`/event/${show!.id}/nightly-residency`);
+  await page.getByRole("button", { name: "Share", exact: true }).click();
+  await page.getByRole("button", { name: "Copy link" }).click();
+  await expect(page.getByRole("button", { name: "Copied" })).toBeVisible();
+  const link = await page.evaluate(() => (window as unknown as { copied: string }).copied);
+  expect(link).toMatch(/\/s\/[0-9a-z]{8}$/);
+
+  await page.goto(link);
+  await expect(page).toHaveURL(`/event/${show!.id}/nightly-residency?utm_source=share&utm_medium=link`);
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Nightly Residency");
+  // Search engines are told the full address, without the tags.
+  expect(await (await request.get(link)).text()).toContain(`<link rel="canonical" href="https://www.backstagemap.com/event/${show!.id}/nightly-residency" />`);
+
+  for (const path of ["/s/zzzzzzzz", "/s/00000001", "/s/abc"]) expect((await request.get(path)).status(), path).toBe(404);
+});
+
 test("a short topic address opens the whole city", async ({ page }) => {
   await page.goto("/open-mics");
   await expect(page).toHaveURL("/open-mics/nyc");

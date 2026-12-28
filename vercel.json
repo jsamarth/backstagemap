@@ -77,6 +77,10 @@
       "destination": "/api/seo?type=event&id=:id"
     },
     {
+      "source": "/s/:id",
+      "destination": "/api/seo?type=share&id=:id"
+    },
+    {
       "source": "/venue/:id/:slug",
       "destination": "/api/seo?type=venue&id=:id"
     },

@@ -42,6 +42,10 @@ Two levels: without an account, visitors see all of tonight; signing in with Goo
 
 `/`, `/tonight` and `/week` read `styles`, `prices`, `areas` and `night` from the address when the site loads (`src/lib/siteLinks.ts`), as in `/week?styles=jam`. Our ads use these links, so don't rename them. A linked night with nothing that fits moves to the next one that has something (`useLinkedView`). Filters set by a link are not counted as something the visitor did.
 
+### Short links people share
+
+The Share button gives `backstagemap.com/s/<code>`. The code is the start of the show's id (`api/_lib/shareLinks.ts`), so no table holds it. `api/seo.ts` sends it on to the show's full address with `utm_source=share`, which is how Google Analytics tells these visits apart. In `bun run dev` and previews with made-up shows, Share gives the full address.
+
 ### Counting what visitors do
 
 `src/lib/humanVisits.ts` lists every action the site counts. `countHumanAction` sends it to Google Analytics and, for some, adds to our own `daily_usage` totals; `countSight` reports places people get stuck, such as a page with no shows. Add new buttons to that list, and keep `src/pages/Privacy.tsx` accurate when what is sent changes.
