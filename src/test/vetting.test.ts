@@ -100,6 +100,13 @@ describe("vetting", () => {
     expect(vetReason(show("Geoffrey Asmus"), "act", null, true)).toBe("Vetting: not a musician");
   });
 
+  it("doesn't take back that someone is a comedian, unless the listing names music", () => {
+    const hidden_reason = 'Vetting: comedy ("Arnez J.")';
+    expect(vetReason(show("Arnez J.", { hidden_reason }), "act", null, true)).toBe(hidden_reason);
+    expect(vetReason(show("Arnez J. Trio", { hidden_reason }), "act", null, true)).toBeNull();
+    expect(vetReason(show("NYE", { hidden_reason: "Vetting: no sign of music" }), "act", null, false)).toBeNull();
+  });
+
   it("asks once per name, with the words around it, and again about skipped ones", async () => {
     const asked: string[] = [];
     const got = await vetShows(
