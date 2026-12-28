@@ -49,6 +49,7 @@ import {
 } from "./showPrices.js";
 import { serviceClient } from "./supabase.js";
 import { jamNames, saveJams } from "./jams.js";
+import { mergeReason, recordVetting, vetShows, type Candidate } from "./vetting.js";
 import {
   REREAD,
   RULES_SINCE,
@@ -70,7 +71,7 @@ const VENUE_TIMEOUT_MS = 150_000;
 const PRICES_START_BY_MS = 90_000;
 const PRICES_STOP_BY_MS = 100_000;
 
-function openaiClient(): OpenAI {
+export function openaiClient(): OpenAI {
   const apiKey = process.env.OPENAI_API_KEY;
   if (!apiKey) throw new Error("OPENAI_API_KEY is not set");
   return new OpenAI({ apiKey });
@@ -383,14 +384,33 @@ type Saved = {
   /** What is known about who plays, such as "American jazz cellist", by show. */
   notes: Map<string, string[]>;
   prices: Map<string, Price>;
+  /** Why a show is hidden, or null when it is on the site. Not set when that couldn't be read. */
+  hidden: Map<string, string | null> | null;
 };
+
+/**
+ * The vetting step: decides for each show, before it is saved, whether it is music. The answers go
+ * into `hidden`. Returns false when some weren't checked, and then vet-listings tries again.
+ */
+async function vet(openai: OpenAI, venue: Pick<DueVenue, "name">, events: ExtractedEvent[], page: string, { hidden, notes }: Saved) {
+  if (!hidden) return false;
+  if (events.length === 0) return true;
+  try {
+    const reasons = await vetShows(openai, venue.name, events.map((e) => ({ ...e, notes: notes.get(showKey(e)) }) as Candidate), page);
+    for (const e of events) hidden.set(showKey(e), mergeReason(hidden.get(showKey(e)) ?? null, reasons.get(e.event_name)));
+    return true;
+  } catch (err) {
+    console.warn(`[pipeline] vetting failed for ${venue.name}: ${(err as Error).message}`);
+    return false;
+  }
+}
 
 /** What earlier runs learned about this venue's shows from other pages and sources. */
 async function savedShows(supabase: SupabaseClient, venueId: string, today: string): Promise<Saved> {
   const { data, error } = await supabase
     .from("events")
     .select(
-      "date, event_name, price_type, price_amount, price_confidence, price_checked_at, event_performers(performers(kind, description))",
+      "date, event_name, hidden_reason, price_type, price_amount, price_confidence, price_checked_at, event_performers(performers(kind, description))",
     )
     .eq("venue_id", venueId)
     .gte("date", today);
@@ -399,6 +419,7 @@ async function savedShows(supabase: SupabaseClient, venueId: string, today: stri
   type Row = Price & {
     date: string;
     event_name: string;
+    hidden_reason: string | null;
     event_performers: { performers: { kind: string; description: string | null } | null }[];
   };
   const rows = (data ?? []) as unknown as Row[];
@@ -410,6 +431,7 @@ async function savedShows(supabase: SupabaseClient, venueId: string, today: stri
       ]),
     ),
     prices: new Map(rows.map((row) => [showKey(row), row])),
+    hidden: error ? null : new Map(rows.map((row) => [showKey(row), row.hidden_reason])),
   };
 }
 
@@ -419,7 +441,7 @@ async function upsertEvents(
   events: ExtractedEvent[],
   sourceUrl: string,
   parsedAt: string,
-  notes: Map<string, string[]>,
+  { notes, hidden }: Saved,
 ) {
   if (events.length === 0) return;
   const rows = events.map((e) => ({
@@ -439,6 +461,7 @@ async function upsertEvents(
     event_type: e.event_type,
     source_url: sourceUrl,
     parsed_at: parsedAt,
+    ...(hidden && { hidden_reason: hidden.get(showKey(e)) ?? null }),
   }));
   const { error } = await supabase.from("events").upsert(rows, { onConflict: "venue_id,date,event_name" });
   if (error) throw new Error(`Event upsert failed: ${error.message}`);
@@ -494,13 +517,14 @@ export async function processVenue(
   const likely = isMusicVenue(venue.name) || venue.scrape_status === "extracted" || REREAD.includes(venue.id);
   const home = await getPageText(supabase, venue.website_url, likely);
   const homeResult = await analyzeHomepage(openai, home.text, today);
-  const { notes, prices } = await savedShows(supabase, venue.id, today);
+  const saved = await savedShows(supabase, venue.id, today);
   const check = await cleanerFor(supabase, venue, today);
   const clean = (raw: unknown[], text: string) =>
-    check(raw, text).map((e) => withSavedPrice(e, prices.get(showKey(e)), new Date(startedAt)));
+    check(raw, text).map((e) => withSavedPrice(e, saved.prices.get(showKey(e)), new Date(startedAt)));
   const homeEvents = clean(homeResult.events, home.text);
   const pagesRead: PageRead[] = [{ url: venue.website_url, text: home.text }];
-  await upsertEvents(supabase, venue, homeEvents, venue.website_url, new Date().toISOString(), notes);
+  let allVetted = await vet(openai, venue, homeEvents, home.text, saved);
+  await upsertEvents(supabase, venue, homeEvents, venue.website_url, new Date().toISOString(), saved);
 
   // Follow up to 3 calendar pages the model pointed to.
   const subUrls = readsOnePage(venue.id) ? [] : resolveSubUrls(homeResult.urls, venue.website_url);
@@ -527,19 +551,21 @@ export async function processVenue(
       const raw = await analyzeCalendar(openai, venue.name, calendarText, today);
       // The calendar often knows more than the homepage, such as a second set or a price, so a
       // show on both is merged and saved again. mergeShows returns the others as the same objects.
-      const saved = new Set(homeEvents);
-      calendarEvents = mergeShows([...homeEvents, ...clean(raw, calendarText)]).filter((e) => !saved.has(e));
-      await upsertEvents(supabase, venue, calendarEvents, calendarSource, new Date().toISOString(), notes);
+      const unchanged = new Set(homeEvents);
+      calendarEvents = mergeShows([...homeEvents, ...clean(raw, calendarText)]).filter((e) => !unchanged.has(e));
+      allVetted = (await vet(openai, venue, calendarEvents, calendarText, saved)) && allVetted;
+      await upsertEvents(supabase, venue, calendarEvents, calendarSource, new Date().toISOString(), saved);
     }
   }
 
   if (homeEvents.length + calendarEvents.length === 0 && !calendarSkipped) {
     const second = await rereadWithBrowser(supabase, openai, venue, subUrls, readByFetch, today, check);
     if (second) {
-      calendarEvents = second.events.map((e) => withSavedPrice(e, prices.get(showKey(e)), new Date(startedAt)));
+      calendarEvents = second.events.map((e) => withSavedPrice(e, saved.prices.get(showKey(e)), new Date(startedAt)));
       calendarSource = second.source;
       pagesRead.push({ url: second.source, text: second.text });
-      await upsertEvents(supabase, venue, calendarEvents, second.source, new Date().toISOString(), notes);
+      allVetted = (await vet(openai, venue, calendarEvents, second.text, saved)) && allVetted;
+      await upsertEvents(supabase, venue, calendarEvents, second.source, new Date().toISOString(), saved);
     }
   }
 
@@ -552,8 +578,8 @@ export async function processVenue(
       const homeOnly = homeEvents.filter((e) => !onCalendar.has(showKey(e)));
       const priced = await findPrices(openai, [...homeOnly, ...calendarEvents], pagesRead, began + PRICES_STOP_BY_MS);
       const parsedAt = new Date().toISOString();
-      await upsertEvents(supabase, venue, priced.filter((e) => !onCalendar.has(showKey(e))), venue.website_url, parsedAt, notes);
-      await upsertEvents(supabase, venue, priced.filter((e) => onCalendar.has(showKey(e))), calendarSource, parsedAt, notes);
+      await upsertEvents(supabase, venue, priced.filter((e) => !onCalendar.has(showKey(e))), venue.website_url, parsedAt, saved);
+      await upsertEvents(supabase, venue, priced.filter((e) => onCalendar.has(showKey(e))), calendarSource, parsedAt, saved);
     } catch (err) {
       console.warn(`[pipeline] prices failed for ${venue.name}: ${(err as Error).message}`);
     }
@@ -568,11 +594,12 @@ export async function processVenue(
   await dropOldAmounts(supabase, venue.id, today);
 
   const status = total > 0 ? "extracted" : "no_events";
+  const finishedAt = new Date().toISOString();
   await supabase
     .from("venues")
     .update({
       scrape_status: status,
-      extracted_at: new Date().toISOString(),
+      extracted_at: finishedAt,
       scraped_url: venue.website_url,
       scrape_provider: home.provider,
       scrape_error: null,
@@ -580,6 +607,7 @@ export async function processVenue(
       sub_urls: subUrls,
     })
     .eq("id", venue.id);
+  if (allVetted && total > 0) await recordVetting(supabase, venue.id, finishedAt);
 
   return { venueId: venue.id, name: venue.name, status, events: total, removed, provider: home.provider };
 }
@@ -634,6 +662,7 @@ export async function previewVenue(venueId?: string) {
       : null;
   if (second) pagesRead.push({ url: second.source, text: second.text });
   const shows = mergeShows([...homepageEvents, ...calendar, ...(second?.events ?? [])]);
+  const reasons = await vetShows(openai, venue.name, shows as Candidate[], pagesRead.map((p) => p.text).join("\n"));
   const priced = await findPrices(openai, shows, pagesRead, Date.now() + 40_000);
   return {
     venue,
@@ -645,6 +674,8 @@ export async function previewVenue(venueId?: string) {
     homepageEvents,
     calendarEvents: calendar,
     secondLook: second?.events ?? null,
+    // What the vetting step would hide, and why.
+    hidden: [...reasons].flatMap(([event_name, reason]) => (reason ? [{ event_name, reason }] : [])),
     // Prices found beyond the calendar: on a show's own page or as the venue's usual price.
     pricesFromOtherPages: priced
       .filter(isSettled)

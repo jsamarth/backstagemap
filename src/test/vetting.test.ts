@@ -1,0 +1,199 @@
+import type OpenAI from "openai";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { describe, expect, it, vi } from "vitest";
+import { isNotAShow } from "../../api/_lib/listingFacts";
+import { processVenue } from "../../api/_lib/pipeline";
+import { cleanEvents } from "../../api/_lib/scrapeRules";
+import { mergeReason, nearby, vetBacklog, vetReason, vetShows } from "../../api/_lib/vetting";
+
+const bar = "Foolproof Whiskey Bar";
+const show = (event_name: string, more = {}) => ({ event_name, event_type: "live_band", ...more });
+
+/** A model that answers each listing by name, and skips those it has no answer for. */
+function model(kinds: Record<string, string>, asked: string[] = []) {
+  const create = async ({ messages }: { messages: { content: string }[] }) => {
+    asked.push(messages[1].content);
+    const listings = [...messages[1].content.matchAll(/^(\d+)\. (.*)$/gm)].flatMap(([, number, name]) =>
+      kinds[name] ? [{ number: Number(number), words: name, kind: kinds[name] }] : [],
+    );
+    return { choices: [{ message: { tool_calls: [{ type: "function", function: { arguments: JSON.stringify({ listings }) } }] } }] };
+  };
+  return { chat: { completions: { create } } } as unknown as OpenAI;
+}
+
+describe("names that settle it", () => {
+  it("spots what isn't music", () => {
+    for (const name of [
+      "$1 Wing Mondays",
+      "Taco Tuesdays",
+      "PLANT BINGO BRUNCH",
+      "Duglust x Groove: Knicks Watch Parties",
+      "Smash Bros. Ultimate Tournament: Holiday Party",
+      "Callus Lab Spelling Bee",
+      "Story Collider",
+      "National Pizza Day",
+      "St. Patrick's Day",
+      "Valentine’s Day",
+      "Swingers party",
+    ])
+      expect([name, isNotAShow(name)]).toEqual([name, true]);
+  });
+
+  it("leaves music alone", () => {
+    for (const name of [
+      "Karaoke Night",
+      "Trivia & Karaoke",
+      "Industry Mondays with DJ Ray",
+      "Wing Mondays with Live Music",
+      "BOOTS! VALENTINE'S À GO-GO!",
+      "CenterStage Live Karaoke (St. Patrick’s Day Special)",
+      "Shake , Rattle & Roll Dueling Pianos",
+      "The Beers",
+      "Tequila Sunrise",
+      "2'step 2'sday featuring Nolan Lunsford",
+    ])
+      expect([name, isNotAShow(name)]).toEqual([name, false]);
+  });
+
+  it("keeps karaoke when scraping", () => {
+    const raw = [{ event_name: "Karaoke Night", date: "2026-12-30", event_type: "live_band", is_music_event: true }];
+    expect(cleanEvents(raw, "2026-12-28", "Karaoke Night, Wed Dec 30")).toHaveLength(1);
+  });
+});
+
+describe("vetting", () => {
+  it("decides from the kind of event", () => {
+    expect(vetReason(show("Wednesday Specials"), "food_or_drink", "half off", bar)).toBe('Vetting: food or drink ("half off")');
+    expect(vetReason(show("Tired Horses"), "act", null, bar)).toBeNull();
+    expect(vetReason(show("Karaoke with Sam"), "karaoke", null, bar)).toBeNull();
+  });
+
+  it("shows an unclear one only with a sign of music", () => {
+    expect(vetReason(show("New Year's Eve"), "unclear", null, bar)).toBe("Vetting: no sign of music");
+    expect(vetReason(show("New Year's Eve", { genres: ["jazz"] }), "unclear", null, bar)).toBeNull();
+    expect(vetReason(show("New Year's Eve"), "unclear", null, "Cafe Wha?")).toBeNull();
+  });
+
+  it("doesn't let the model hide sure music", () => {
+    expect(vetReason(show("NYE Dinner with the Sam Wilson Trio"), "food_or_drink", null, bar)).toBeNull();
+    expect(vetReason(show("Dana Lyn", { notes: ["American fiddler"] }), "comedy", null, bar)).toBeNull();
+  });
+
+  it("asks once per name, with the words around it, and again about skipped ones", async () => {
+    const asked: string[] = [];
+    const got = await vetShows(
+      model({ "Quiet Night": "act", "Oyster Hour": "food_or_drink" }, asked),
+      bar,
+      [show("Quiet Night"), show("Quiet Night"), show("Oyster Hour"), show("Left Out")],
+      "Events\nOyster Hour   $2 oysters until 7",
+    );
+    expect(got.get("Quiet Night")).toBeNull();
+    expect(got.get("Oyster Hour")).toContain("food or drink");
+    expect(got.has("Left Out")).toBe(false);
+    expect(asked).toHaveLength(2);
+    expect(asked[0]).toContain("on the page: Events Oyster Hour $2 oysters until 7");
+    expect(asked[1]).not.toContain("Oyster Hour");
+  });
+
+  it("fails when the model gives no answer", async () => {
+    await expect(vetShows(model({}), bar, [show("Quiet Night")])).rejects.toThrow("no answer");
+    expect((await vetShows(model({}), bar, [])).size).toBe(0);
+  });
+
+  it("keeps the performer check's reasons, and its own when there is no new answer", () => {
+    expect(mergeReason("Not a music show: comedian", null)).toBe("Not a music show: comedian");
+    expect(mergeReason("Vetting: comedy", null)).toBeNull();
+    expect(mergeReason("Vetting: comedy", undefined)).toBe("Vetting: comedy");
+    expect(mergeReason(null, "Vetting: comedy")).toBe("Vetting: comedy");
+  });
+
+  it("finds the words around a name", () => {
+    expect(nearby("Trio", "no such act")).toBe("");
+    expect(nearby("TRIO", "Fri  \n the trio   plays")).toBe("Fri the trio plays");
+  });
+});
+
+describe("the catch-up run", () => {
+  const event = (id: string, venue_id: string, event_name: string, hidden_reason: string | null = null) => ({
+    ...show(event_name),
+    id,
+    venue_id,
+    hidden_reason,
+    event_performers: [],
+  });
+  const tables: Record<string, unknown[]> = {
+    events: [
+      event("1", "v1", "$1 Wing Mondays"),
+      event("2", "v1", "Quiet Night"),
+      event("3", "v1", "Chess Club", "Not a music show"),
+      event("4", "v2", "Already Vetted"),
+    ],
+    venues: [
+      { id: "v1", name: bar, extracted_at: "2026-12-28T10:00:00Z" },
+      { id: "v2", name: "Vetted Bar", extracted_at: "2027-01-02T10:00:00+00:00" },
+    ],
+    scrape_logs: [
+      { venue_id: "v1", created_at: "2026-12-26T10:00:00Z" },
+      { venue_id: "v2", created_at: "2027-01-02T10:00:00Z" },
+    ],
+  };
+
+  it("hides what isn't music at venues that weren't vetted since their last scrape", async () => {
+    const updates: unknown[] = [];
+    const logged: { venue_id: string }[] = [];
+    const db = {
+      from: (table: string) => {
+        const read: Record<string, unknown> = { range: () => Object.assign(Promise.resolve({ data: tables[table], error: null }), { returns: () => Promise.resolve({ data: tables[table], error: null }) }) };
+        for (const m of ["gte", "eq", "order"]) read[m] = () => read;
+        return {
+          select: () => read,
+          update: (values: object) => ({ in: async (_: string, ids: string[]) => (updates.push({ ...values, ids }), { error: null }) }),
+          insert: async (row: { venue_id: string }) => (logged.push(row), { error: null }),
+        };
+      },
+    } as unknown as SupabaseClient;
+    const kinds = { "$1 Wing Mondays": "food_or_drink", "Quiet Night": "act", "Chess Club": "trivia_or_games" };
+    const summary = await vetBacklog(db, model(kinds), "2026-12-28");
+    expect(summary).toMatchObject({ due: 1, vetted: 1, failed: 0 });
+    expect(updates).toEqual([{ hidden_reason: 'Vetting: not a show ("$1 Wing Mondays")', ids: ["1"] }]);
+    expect(logged.map((l) => l.venue_id)).toEqual(["v1"]);
+  });
+});
+
+describe("a scrape", () => {
+  it("vets shows before it saves them, and keeps the performer check's reasons", async () => {
+    const page = `<html><body>${Array.from({ length: 80 }, (_, i) => `<p>Drink number ${i} on the menu</p>`).join("")}<p>Dec 30 Quiet Night</p><p>Dec 30 Oyster Hour</p><p>Dec 30 Joe Smith</p></body></html>`;
+    vi.stubGlobal("fetch", async (url: string) =>
+      String(url).endsWith("robots.txt") ? new Response("", { status: 404 }) : new Response(page, { headers: { "content-type": "text/html" } }),
+    );
+    const found = ["Quiet Night", "Oyster Hour", "Joe Smith"].map((event_name) => ({ ...show(event_name), date: "2026-12-30", is_music_event: true }));
+    const vetter = model({ "Quiet Night": "act", "Oyster Hour": "food_or_drink", "Joe Smith": "act" });
+    const create = async (request: { messages: { content: string }[]; tools: { function: { name: string } }[] }) => {
+      const tool = request.tools[0].function.name;
+      if (tool === "report_kinds") return vetter.chat.completions.create(request as never);
+      const args = tool === "extract_events" ? { events: found } : {};
+      return { choices: [{ message: { tool_calls: [{ type: "function", function: { name: tool, arguments: JSON.stringify(args) } }] } }] };
+    };
+    const saved: { event_name: string; hidden_reason: string | null }[] = [];
+    const logged: unknown[] = [];
+    const db = {
+      from: (table: string) => {
+        const data = table === "events" ? [{ date: "2026-12-30", event_name: "Joe Smith", hidden_reason: "Not a music show", event_performers: [] }] : [];
+        const chain: Record<string, unknown> = { then: (done: (r: unknown) => unknown) => Promise.resolve({ data, error: null }).then(done) };
+        for (const m of ["select", "update", "delete", "eq", "gte", "lt", "or", "not", "is", "in", "limit", "order"]) chain[m] = () => chain;
+        chain.upsert = async (rows: typeof saved) => (saved.push(...rows), { error: null });
+        chain.insert = async (row: unknown) => (logged.push(row), { error: null });
+        return chain;
+      },
+    } as unknown as SupabaseClient;
+    const venue = { id: "v1", name: bar, website_url: "https://bar.example/", scrape_status: "extracted", scrape_fail_count: 0, last_scraped_at: null, extracted_at: null };
+    await processVenue(db, { chat: { completions: { create } } } as unknown as OpenAI, venue, "2026-12-28");
+    vi.unstubAllGlobals();
+    expect(Object.fromEntries(saved.map((r) => [r.event_name, r.hidden_reason]))).toEqual({
+      "Quiet Night": null,
+      "Oyster Hour": 'Vetting: food or drink ("Oyster Hour")',
+      "Joe Smith": "Not a music show",
+    });
+    expect(logged).toMatchObject([{ venue_id: "v1", workflow: "vetting" }]);
+  });
+});

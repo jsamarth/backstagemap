@@ -1,6 +1,7 @@
 // Pure helpers that turn venue and event rows into crawlable HTML.
 // Files under api/_lib are not deployed as functions (leading underscore).
 
+import { isKaraoke } from "./listingFacts.js";
 import { addDays } from "./scrapeRules.js";
 import { neighborhoodLabel } from "./topics.js";
 
@@ -189,7 +190,7 @@ export function buildEventMeta(e: SeoEvent): PageMeta {
   const v = e.venues;
   const when = formatDate(e.date);
   const time = formatTime(e.time_start);
-  const type = EVENT_TYPE_LABEL[e.event_type] ?? "Live music";
+  const type = isKaraoke(e.event_name) ? "Karaoke" : (EVENT_TYPE_LABEL[e.event_type] ?? "Live music");
   const where = v ? ` at ${v.name}` : "";
   const hood = v?.neighborhood ? `, ${neighborhoodLabel(v.neighborhood)}` : "";
 
