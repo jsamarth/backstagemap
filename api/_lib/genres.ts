@@ -30,6 +30,8 @@ export type Listing = {
   onCalendar?: string;
   /** The start of the show's own page, from aboutShow(). */
   onOwnPage?: string;
+  /** What the act's own website says about its music, from aboutAct(). */
+  onActsSite?: string;
   /** The acts on it that Wikidata or MusicBrainz know, each with what they say. */
   acts?: Act[];
 };
@@ -74,17 +76,27 @@ export function aboutShow(name: string, page: string): string {
   return tidy(page.slice(Math.max(0, second >= 0 && second < 4000 ? second : first))).slice(0, OWN_PAGE_CHARS);
 }
 
+/** What an act's own website says about its music. Empty when the page isn't about this act or names no genre. */
+export function aboutAct(name: string, page: string, about: string): string {
+  const lower = `${about}\n${page}`.toLowerCase();
+  const words = name.toLowerCase().match(/[\p{L}\d]{3,}/gu) ?? [];
+  if (words.length === 0 || !words.every((w) => lower.includes(w))) return "";
+  const lines = [about, ...page.split(/\n|(?<=[.!?]) /)].map((s) => tidy(s)).filter((s) => s.length < 400 && genresIn(s).length > 0);
+  return [...new Set(lines)].slice(0, 4).join(" | ").slice(0, 700);
+}
+
 const DESCRIBES_PLACE = /\b(?:club|venue|bar|lounge|room|stage|space|home (?:of|to|for)|dedicated to)\b/i;
 
 /** How a venue describes its music, such as "Brooklyn's home for heavy metal". */
-export function venueWords(page: string): string {
-  return page
+export function venueWords(page: string, about = ""): string {
+  const lines = page
     .split(/\n|(?<=[.!?]) /)
     .map((s) => s.trim())
     .filter((s) => s.length > 20 && s.length < 250 && !/\d{1,2}:\d{2}|\d ?[ap]m\b|https?:/i.test(s))
     .filter((s) => DESCRIBES_PLACE.test(s) && genresIn(s).length > 0)
-    .slice(0, 3)
-    .join(" ");
+    .slice(0, 3);
+  // A page's description of itself is about the place, however it is put.
+  return [...(genresIn(about).length > 0 ? [about] : []), ...lines].join(" ");
 }
 
 type SavedPerformer = { name?: string; kind: string; description: string | null; evidence?: string | null };
@@ -115,7 +127,7 @@ Genres:
 - unclear: nothing shows the genre.
 
 clue: what the genre rests on, the strongest one that applies:
-- "listing": words in the listing, or on its page, that describe the music. Copy up to 10 of them into words, exactly.
+- "listing": words in the listing, on its page, or on the act's own website, that describe the music. Copy up to 10 of them into words, exactly.
 - "known_act": what you are told about an act under "known acts", or what you know for certain about an act that is listed there. Put the act's name in words. An act that isn't under "known acts" is never a clue, even when you think you know it.
 - "venue": only how the venue describes its own music, when the listing itself gives no sign of another genre. Copy those words.
 - "none": use it with "unclear".
@@ -163,7 +175,7 @@ const genreTool = {
 
 /** The listing's own words, which a "listing" clue has to be copied from. */
 const ownWords = (l: Listing) =>
-  [l.event_name, l.artist_name, l.genre_words, l.description?.slice(0, 500), l.onCalendar, l.onOwnPage].filter(Boolean).join(" | ");
+  [l.event_name, l.artist_name, l.genre_words, l.description?.slice(0, 500), l.onCalendar, l.onOwnPage, l.onActsSite].filter(Boolean).join(" | ");
 
 /** Acts in the order the event's name bills them. */
 const billed = (l: Listing): Act[] => {
@@ -180,6 +192,7 @@ function describe(l: Listing, i: number): string {
     l.description ? `description: ${tidy(l.description).slice(0, 500)}` : "",
     l.onCalendar ? `on the calendar: ${l.onCalendar}` : "",
     l.onOwnPage ? `on its own page: ${l.onOwnPage}` : "",
+    l.onActsSite ? `on the act's own website: ${l.onActsSite}` : "",
     l.acts?.length ? `known acts: ${billed(l).slice(0, 5).map((a) => `${a.name} (${a.note})`).join("; ")}` : "",
   ]
     .filter(Boolean)

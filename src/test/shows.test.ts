@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import shapes from "@/data/areas.json";
 import { areaName } from "@/lib/areas";
 import { makeSample } from "@/lib/sampleData";
-import { areaCounts, byVenue, genreLabel, hourColumns, isAt, matches, NO_FILTERS, searchShows, styleLabel, stylesOf } from "@/lib/shows";
+import { areaCounts, byVenue, genreLabel, hourColumns, isAt, matches, NO_FILTERS, searchShows, styleLabel, stylesOf, typeLabel } from "@/lib/shows";
 import type { EventWithVenue } from "@/types";
 import { getNeighborhoodFromCoords } from "@/trigger/lib/geo";
 
@@ -63,6 +63,14 @@ describe("filters", () => {
     expect(genreLabel(show())).toBeNull();
     expect(styleLabel(show({ genres: ["electronic"], event_type: "dj" }))).toBe("DJ, Electronic");
     expect(styleLabel(show())).toBe("Live music");
+  });
+
+  it("keeps the kind of night apart from its genre", () => {
+    const openMic = show({ event_type: "open_mic" });
+    expect([typeLabel(openMic), genreLabel(openMic)]).toEqual(["Open mic", null]);
+    const records = show({ event_name: "Listening session: Anita O'Day", genres: ["jazz"] });
+    expect([typeLabel(records), genreLabel(records)]).toEqual(["Listening session", "Jazz"]);
+    expect(typeLabel(show({ genres: ["rock"] }))).toBeNull();
   });
 
   it("finds shows by style and by neighborhood", () => {

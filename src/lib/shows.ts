@@ -105,27 +105,26 @@ export function stylesOf(e: EventWithVenue): StyleKey[] {
   return styles.size ? [...styles] : ["live"];
 }
 
-/** "Metal", or null when the genre isn't known. */
+/** "Metal", or null when the genre isn't known. Nothing else may stand in for a genre. */
 export function genreLabel(e: EventWithVenue): string | null {
   const genre = mainGenre(e);
-  return genre && !labelFromName(e.event_name) ? GENRE_LABELS[genre] : null;
+  return genre && GENRE_LABELS[genre];
 }
 
 const TYPE_LABELS: Record<string, string> = {
   open_mic: "Open mic",
   jam_session: "Jam session",
   dj: "DJ",
-  live_band: "Live music",
 };
 
-/** "Jam session, jazz", or "Live music" when no genre is known. */
+/** "Open mic", "DJ" or "Karaoke", or null for a show like any other. */
+export function typeLabel(e: EventWithVenue): string | null {
+  return labelFromName(e.event_name) ?? (e.event_type === "live_band" ? null : (TYPE_LABELS[e.event_type] ?? null));
+}
+
+/** For sentences and search: "Jam session, Jazz", or "Live music" when nothing more is known. It isn't a genre. */
 export function styleLabel(e: EventWithVenue): string {
-  const named = labelFromName(e.event_name);
-  if (named) return named;
-  const genre = genreLabel(e);
-  const type = TYPE_LABELS[e.event_type] ?? "Live music";
-  if (!genre) return type;
-  return e.event_type === "live_band" ? genre : `${type}, ${genre}`;
+  return [typeLabel(e), genreLabel(e)].filter(Boolean).join(", ") || "Live music";
 }
 
 // ── Filters ──────────────────────────────────────────────────────────────────

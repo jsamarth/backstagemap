@@ -3,6 +3,7 @@ import { signIn } from "./signIn";
 
 // Sample venues and shows come from supabase/seed.sql.
 const QUARTET = "00000000-0000-4000-8000-0000000000e1";
+const OPEN_MIC = "00000000-0000-4000-8000-0000000000e4";
 const HIDDEN = "00000000-0000-4000-8000-0000000000e5";
 const CELLAR = "00000000-0000-4000-8000-0000000000a1";
 
@@ -224,6 +225,16 @@ test("a shared link opens its show", async ({ page }) => {
   await main(page).getByRole("link", { name: "Test Cellar", exact: true }).click();
   await expect(page).toHaveURL(new RegExp(`/venue/${CELLAR}/test-cellar`));
   await expect(page.getByText("2 upcoming shows")).toBeVisible();
+});
+
+test("a show's page names a real genre, or none", async ({ page }) => {
+  for (const [id, genre] of [[QUARTET, "Jazz"], [OPEN_MIC, null]] as const) {
+    await page.goto(`/event/${id}`);
+    await expect(page.getByRole("term").filter({ hasText: "Price" })).toBeVisible();
+    await expect(page.getByRole("term").filter({ hasText: "Genre" })).toHaveCount(genre ? 1 : 0);
+    if (genre) await expect(page.getByRole("definition").filter({ hasText: new RegExp(`^${genre}$`) })).toBeVisible();
+    else await expect(page.getByRole("definition").filter({ hasText: /^Open mic$/ })).toBeVisible();
+  }
 });
 
 test("asks to correct or remove a show's listing", async ({ page }) => {

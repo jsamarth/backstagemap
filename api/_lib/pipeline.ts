@@ -7,7 +7,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import OpenAI from "openai";
 import { FirecrawlBudgetError, reserveFirecrawlCall } from "./firecrawlBudget.js";
-import { aboutShow, actsFrom, around, genreFor, judgeGenres, recordGenres, venueWords, wasJudged, type Act, type Judgment, type Listing } from "./genres.js";
+import { aboutAct, aboutShow, actsFrom, around, genreFor, judgeGenres, recordGenres, venueWords, wasJudged, type Act, type Judgment, type Listing } from "./genres.js";
 import { fallbackGenres, isMusicVenue, prioritizeVenues } from "./musicVenues.js";
 import { ROBOT_NAME, RobotsBlockedError, forgetRobots, robotsAllow } from "./robots.js";
 import {
@@ -19,9 +19,11 @@ import {
   dueVenuesFilter,
   extractEventsTool,
   homepageSystemPrompt,
+  htmlToText,
   identifyCalendarUrlsTool,
   mergeShows,
   nycToday,
+  pageAbout,
   pageToText,
   resolveSubUrls,
   showKey,
@@ -29,9 +31,11 @@ import {
   viewcyTimesToNewYork,
   type ExtractedEvent,
 } from "./scrapeRules.js";
-import { isSettled, type Price } from "./listingFacts.js";
+import { genresIn, isSettled, type Price } from "./listingFacts.js";
 import {
   PRICES_SINCE,
+  actSites,
+  canBeActsSite,
   housePrice,
   houseRules,
   infoPages,
@@ -75,6 +79,7 @@ const PRICES_STOP_BY_MS = 100_000;
 const GENRES_START_BY_MS = 105_000;
 const GENRES_READ_UNTIL_MS = 115_000;
 const MAX_GENRE_PAGES = 12;
+const MAX_ACT_SITES = 9;
 
 export function openaiClient(): OpenAI {
   const apiKey = process.env.OPENAI_API_KEY;
@@ -108,7 +113,7 @@ function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise
   });
 }
 
-type PageText = { text: string; provider: "fetch" | "firecrawl"; warning?: string };
+type PageText = { text: string; /** From pageAbout(). */ about?: string; provider: "fetch" | "firecrawl"; warning?: string };
 
 async function checkRobots(url: string): Promise<void> {
   if (!(await robotsAllow(url, USER_AGENT))) {
@@ -149,6 +154,7 @@ export async function getPageText(supabase: SupabaseClient, url: string, likely 
   await checkRobots(url);
   let fetchProblem = "";
   let thinText = "";
+  let about = "";
   try {
     const res = await fetchWithTimeout(
       url,
@@ -159,8 +165,10 @@ export async function getPageText(supabase: SupabaseClient, url: string, likely 
     if (res.url && new URL(res.url).origin !== new URL(url).origin) await checkRobots(res.url);
     const type = res.headers.get("content-type") ?? "";
     if (res.ok && type.includes("html")) {
-      const text = pageToText(await res.text(), res.url || url);
-      if (text.length >= MIN_PAGE_CHARS) return { text, provider: "fetch" };
+      const html = await res.text();
+      const text = pageToText(html, res.url || url);
+      about = pageAbout(html);
+      if (text.length >= MIN_PAGE_CHARS) return { text, about, provider: "fetch" };
       thinText = text;
       fetchProblem = `thin page (${text.length} chars)`;
     } else {
@@ -173,7 +181,7 @@ export async function getPageText(supabase: SupabaseClient, url: string, likely 
 
   if (process.env.FIRECRAWL_API_KEY) {
     try {
-      return { text: await renderPage(supabase, url, likely), provider: "firecrawl" };
+      return { text: await renderPage(supabase, url, likely), about, provider: "firecrawl" };
     } catch (err) {
       if (err instanceof FirecrawlBudgetError || err instanceof RobotsBlockedError) throw err;
       fetchProblem += `; ${(err as Error).message}`;
@@ -182,7 +190,7 @@ export async function getPageText(supabase: SupabaseClient, url: string, likely 
 
   if (thinText.length >= 300) {
     console.warn(`[pipeline] using thin page for ${url}: ${fetchProblem}`);
-    return { text: thinText, provider: "fetch", warning: fetchProblem };
+    return { text: thinText, about, provider: "fetch", warning: fetchProblem };
   }
   throw new Error(`Could not read ${url}: ${fetchProblem}`);
 }
@@ -295,6 +303,25 @@ async function readOwnPage(url: string, pages: PageRead[]): Promise<string | nul
   }
 }
 
+/** What an act's own website says about its music, by plain fetch only. Empty when it can't be read or says nothing. */
+async function readActsSite(name: string, url: string, pages: PageRead[]): Promise<string> {
+  try {
+    await checkRobots(url);
+    const res = await fetchWithTimeout(
+      url,
+      { headers: { "user-agent": USER_AGENT, accept: "text/html,application/xhtml+xml" }, redirect: "follow" },
+      10_000,
+    );
+    if (res.url && !canBeActsSite(res.url, pages)) return "";
+    if (res.url && new URL(res.url).origin !== new URL(url).origin) await checkRobots(res.url);
+    if (!res.ok || !(res.headers.get("content-type") ?? "").includes("html")) return "";
+    const html = await res.text();
+    return aboutAct(name, htmlToText(html, res.url || url), pageAbout(html));
+  } catch {
+    return "";
+  }
+}
+
 /** Pages of single shows read in this scrape, by address. */
 type PagesOfShows = Map<string, Promise<string | null>>;
 
@@ -370,7 +397,8 @@ export async function findPrices(
 
 /**
  * The most likely genre of each show, from the listing, the show's own page, what is known about who
- * plays and how the venue describes itself. Opens the pages of shows whose listing names no genre.
+ * plays and how the venue describes itself. Opens the pages of shows whose listing names no genre,
+ * and the act's own website when the listing links to it.
  */
 export async function findGenres(
   openai: OpenAI,
@@ -401,6 +429,17 @@ export async function findGenres(
   };
   await Promise.all(Array.from({ length: 3 }, reader));
 
+  const sites = actSites(events, pages);
+  const onSites = new Map<string, string>();
+  const toVisit = events.filter((e) => e.genres.length !== 1 && sites.has(showKey(e))).slice(0, MAX_ACT_SITES);
+  const siteReader = async () => {
+    while (toVisit.length > 0 && Date.now() < stopAt) {
+      const e = toVisit.shift()!;
+      onSites.set(showKey(e), await readActsSite(e.event_name, sites.get(showKey(e))!, pages));
+    }
+  };
+  await Promise.all(Array.from({ length: 3 }, siteReader));
+
   const names = [...new Set(events.map((e) => e.event_name))];
   const listings = await Promise.all(
     events.map(async (e) => {
@@ -409,11 +448,13 @@ export async function findGenres(
         ...e,
         onCalendar: pages.map((p) => around(e.event_name, p.text, names)).sort((a, b) => b.length - a.length)[0],
         onOwnPage: own ? aboutShow(e.event_name, own) : undefined,
+        onActsSite: onSites.get(showKey(e)),
         acts: acts.get(showKey(e)),
       };
     }),
   );
-  return judgeGenres(openai, venueName, listings as Listing[], venueWords(pages[0]?.text ?? ""));
+  const about = pages.map((p) => p.about ?? "").find((a) => genresIn(a).length > 0);
+  return judgeGenres(openai, venueName, listings as Listing[], venueWords(pages[0]?.text ?? "", about));
 }
 
 export type DueVenue = {
@@ -605,7 +646,7 @@ export async function processVenue(
   const clean = (raw: unknown[], text: string) =>
     check(raw, text).map((e) => withSavedPrice(e, saved.prices.get(showKey(e)), new Date(startedAt)));
   const homeEvents = clean(homeResult.events, home.text);
-  const pagesRead: PageRead[] = [{ url: venue.website_url, text: home.text }];
+  const pagesRead: PageRead[] = [{ url: venue.website_url, text: home.text, about: home.about }];
   let allVetted = await vet(openai, venue, homeEvents, home.text, saved);
   await upsertEvents(supabase, venue, homeEvents, venue.website_url, new Date().toISOString(), saved);
 
@@ -623,7 +664,7 @@ export async function processVenue(
       if (p.status === "fulfilled") {
         if (parts.length === 0) calendarSource = subUrls[i];
         parts.push(`## Source: ${subUrls[i]}\n\n${p.value.text}`);
-        pagesRead.push({ url: subUrls[i], text: p.value.text });
+        pagesRead.push({ url: subUrls[i], text: p.value.text, about: p.value.about });
         if (p.value.provider === "fetch") readByFetch.add(subUrls[i]);
       } else if (p.reason instanceof FirecrawlBudgetError || p.reason instanceof RobotsBlockedError) {
         calendarSkipped = p.reason;
@@ -736,12 +777,12 @@ export async function previewVenue(venueId?: string) {
   let calendar: ExtractedEvent[] = [];
   let droppedAsUngrounded = 0;
   const homepageEvents = check(homeResult.events, home.text);
-  const pagesRead: PageRead[] = [{ url: venue.website_url, text: home.text }];
+  const pagesRead: PageRead[] = [{ url: venue.website_url, text: home.text, about: home.about }];
   const readByFetch = new Set(home.provider === "fetch" ? [venue.website_url] : []);
   if (subUrls.length > 0) {
     const pages = await Promise.allSettled(subUrls.map((u) => getPageText(supabase, u)));
     pages.forEach((p, i) => {
-      if (p.status === "fulfilled") pagesRead.push({ url: subUrls[i], text: p.value.text });
+      if (p.status === "fulfilled") pagesRead.push({ url: subUrls[i], text: p.value.text, about: p.value.about });
       if (p.status === "fulfilled" && p.value.provider === "fetch") readByFetch.add(subUrls[i]);
     });
     const text = pages

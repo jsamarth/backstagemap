@@ -139,6 +139,13 @@ export function htmlToText(html: string, baseUrl: string): string {
   return lines.join("\n");
 }
 
+/** The sentence a page gives search engines about itself. Visitors don't see it, so htmlToText leaves it out. */
+export function pageAbout(html: string): string {
+  const tag = html.match(/<meta\b[^>]*\b(?:name|property)\s*=\s*["'](?:og:)?description["'][^>]*>/i)?.[0];
+  const content = tag?.match(/\bcontent\s*=\s*(?:"([^"]*)"|'([^']*)')/i);
+  return decodeEntities(content?.[1] ?? content?.[2] ?? "").replace(/\s+/g, " ").trim().slice(0, 400);
+}
+
 type JsonValue = string | number | boolean | null | JsonValue[] | { [key: string]: JsonValue };
 
 function textOf(v: JsonValue | undefined): string {

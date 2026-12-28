@@ -1,7 +1,9 @@
 import type OpenAI from "openai";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { aboutShow, actsFrom, around, genreBacklog, genreFor, holds, judgeGenres, venueWords, type Listing } from "../../api/_lib/genres";
+import { pageAbout, showKey, type ExtractedEvent } from "../../api/_lib/scrapeRules";
+import { actSites } from "../../api/_lib/showPrices";
+import { aboutAct, aboutShow, actsFrom, around, genreBacklog, genreFor, holds, judgeGenres, venueWords, type Listing } from "../../api/_lib/genres";
 import { processVenue } from "../../api/_lib/pipeline";
 import { genresOfLabels, genresOfPerformers } from "../../api/_lib/performers";
 
@@ -183,6 +185,35 @@ describe("genres of known musicians", () => {
     const p = (id: string, wikidata_id: string | null, musicbrainz_id: string | null) => ({ id, evidence: "", wikidata_id, musicbrainz_id });
     const got = await genresOfPerformers([p("a", "Q1", "mb-1"), p("b", null, "mb-2"), p("c", null, "mb-down")], Date.now() + 10_000);
     expect(Object.fromEntries(got)).toEqual({ a: ["electronic"], b: ["metal"] });
+  });
+});
+
+describe("evidence beyond the calendar", () => {
+  const pages = [{
+    url: "https://bar.example/calendar",
+    text: "Jack Adams (http://www.jackadams.example/)\n9:30pm\nMatt Pinto (https://www.instagram.com/mattpinto/)\nGrave Tenants\n10pm\nwebsite (https://gravetenants.example)\nQuiet One\nMap (https://maps.example/bar)",
+  }];
+  const event = (event_name: string) => ({ event_name, date: "2026-12-28" }) as ExtractedEvent;
+
+  it("finds the act's own website, and no social network or other link", () => {
+    const events = ["Jack Adams", "Matt Pinto", "Grave Tenants", "Quiet One"].map(event);
+    const found = actSites(events, pages);
+    expect(events.map((e) => found.get(showKey(e)))).toEqual(["http://www.jackadams.example/", undefined, "https://gravetenants.example", undefined]);
+  });
+
+  it("takes only the lines that name a genre, from a page about that act", () => {
+    const page = "Jack Francis Adams\nTour dates\nA songwriter raised on country and bluegrass.\nShop";
+    expect(aboutAct("Jack Adams", page, "")).toBe("A songwriter raised on country and bluegrass.");
+    expect(aboutAct("Mina Vale", page, "")).toBe("");
+    expect(aboutAct("Jack Adams", "Jack Adams\nTour dates", "")).toBe("");
+  });
+
+  it("reads how a page describes itself", () => {
+    const html = `<head><meta content="Offering nightly Jazz performances &amp; dinner" name="description"></head><body>Menu</body>`;
+    expect(pageAbout(html)).toBe("Offering nightly Jazz performances & dinner");
+    expect(pageAbout("<head><title>Bar</title></head>")).toBe("");
+    expect(venueWords("Menu", pageAbout(html))).toContain("nightly Jazz");
+    expect(venueWords("Menu", "A cozy bar")).toBe("");
   });
 });
 
