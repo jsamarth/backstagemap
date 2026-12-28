@@ -4,7 +4,8 @@ import path from "node:path";
 import { comingShows } from "./_lib/listings.js";
 import { tonightNyc } from "./_lib/nights.js";
 import { buildHomePage, buildTopicPage, buildVenuePage } from "./_lib/pages.js";
-import { SEO_EVENT_FIELDS, SITE_URL, buildEventMeta, renderHtml, type PageMeta, type SeoEvent } from "./_lib/seo.js";
+import { SEO_EVENT_FIELDS, SITE_URL, buildEventMeta, eventUrl, renderHtml, type PageMeta, type SeoEvent } from "./_lib/seo.js";
+import { SHARE_TAGS, idsForCode } from "./_lib/shareLinks.js";
 import { VENUE_FIELDS } from "./_lib/showFields.js";
 import { findTopic } from "./_lib/topics.js";
 import { listingsClient } from "./_lib/supabase.js";
@@ -44,6 +45,22 @@ async function eventPage(id: string): Promise<PageMeta | null> {
     .maybeSingle();
   if (error) throw error;
   return data && !data.hidden_reason ? buildEventMeta(data as unknown as SeoEvent) : null;
+}
+
+/** The full address behind a short link (see shareLinks.ts), or null when its show is gone. */
+async function sharedShow(code: string): Promise<string | null> {
+  const ids = idsForCode(code);
+  if (!ids) return null;
+  const { data, error } = await supabase
+    .from("events")
+    .select("id, event_name")
+    .gte("id", ids.from)
+    .lte("id", ids.to)
+    .is("hidden_reason", null)
+    .limit(2);
+  if (error) throw error;
+  // Two shows with one code is next to impossible. Better to say it's gone than to open the wrong one.
+  return data.length === 1 ? `${eventUrl(data[0]).replace(SITE_URL, "")}?${SHARE_TAGS}` : null;
 }
 
 async function venuePage(id: string, tonight: string, now: Date): Promise<PageMeta | null> {
@@ -86,7 +103,14 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
   let meta: PageMeta | null = null;
   try {
-    if (type === "home") {
+    if (type === "share") {
+      const show = await sharedShow(id);
+      if (show) {
+        res.setHeader("Cache-Control", "public, s-maxage=3600");
+        res.setHeader("Location", show);
+        return res.status(302).send("");
+      }
+    } else if (type === "home") {
       meta = buildHomePage(await comingShows(supabase, tonight), tonight, now);
     } else if (type === "topic") {
       const topic = findTopic(String(req.query.kind ?? ""), String(req.query.place ?? ""));
