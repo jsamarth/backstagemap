@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { eventTypeFrom, genresIn, isPlainKaraoke, priceFromQuote, quotable, quoteOnPage } from "../../api/_lib/listingFacts";
+import { eventTypeFrom, genresIn, priceFromQuote, quotable, quoteOnPage } from "../../api/_lib/listingFacts";
 import { fallbackGenres } from "../../api/_lib/musicVenues";
 import { extractJsonLdEvents } from "../../api/_lib/scrapeRules";
 
@@ -91,9 +91,5 @@ describe("open mics and jams", () => {
     expect(eventTypeFrom("jam_session", "A Tribute to Pearl Jam")).toBe("live_band");
     expect(eventTypeFrom("jam_session", "Live Music w/ Ivan", "Bring your horn, open jam all night")).toBe("jam_session");
     expect(eventTypeFrom("live_band", "SonAhead: The Birthday Jam")).toBe("live_band");
-  });
-  it("drops karaoke without live music", () => {
-    expect(isPlainKaraoke("Karaoke Night")).toBe(true);
-    expect(isPlainKaraoke("Piano Karaoke with Joe McGinty")).toBe(false);
   });
 });

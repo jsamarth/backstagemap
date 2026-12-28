@@ -8,7 +8,6 @@ import {
   eventTypeFrom,
   genresIn,
   isNotAShow,
-  isPlainKaraoke,
   isWrongNight,
   isSettled,
   priceFromQuote,
@@ -395,7 +394,8 @@ Event type rules:
 - If the name or description mentions "jam", "open jam" or "live jam", use "jam_session", never "live_band".
 - Use "live_band" only when a specific band or artist plays a set.
 - Use "open_mic" only when performers sign up to play short sets. Comedy or stand-up open mics are not music events: exclude them.
-- Use "dj" only when a DJ is spinning or mixing.`;
+- Use "dj" only when a DJ is spinning or mixing.
+- Use "live_band" for karaoke.`;
 
 const quoteRules = `
 Price and genre rules:
@@ -411,7 +411,7 @@ const groundingRule = `
 CRITICAL: Only extract events that are explicitly listed in the text, with the name as written there. Never invent, guess or fill in example events. If the text lists no specific dated events, return an empty events array.`;
 
 const musicOnlyRule = `
-CRITICAL: Only extract MUSIC events. Exclude comedy, stand-up, theater, musicals and Broadway shows, spoken word, poetry, trivia, karaoke without live music, film screenings, classes, family days, private events and parties with no named music. When unsure, exclude the event.`;
+CRITICAL: Only extract MUSIC events. Exclude food and drink specials, happy hours without music, comedy, stand-up, theater, musicals and Broadway shows, spoken word, poetry, trivia, bingo, sports, film screenings, classes, family days, private events, and holidays and parties with no named music. Karaoke and DJ nights count as music. When unsure, exclude the event.`;
 
 export function homepageSystemPrompt(today: string): string {
   return `Today is ${today} in New York City. Extract upcoming music events from this venue page AND identify links to its calendar, events or shows pages. Return empty arrays if none are found. Only include events on or after ${today}.${groundingRule}${yearRule}${musicOnlyRule}${classificationRules}${quoteRules}${placeRule}`;
@@ -454,7 +454,7 @@ export const extractEventsTool = {
               is_music_event: {
                 type: "boolean",
                 description:
-                  "True ONLY for a genuine music event (live band, DJ, music open mic, jam session). False for comedy, theater, musicals, trivia, karaoke without live music, film, spoken word or anything else.",
+                  "True ONLY for a genuine music event (live band, DJ, music open mic, jam session, karaoke). False for food and drink specials, comedy, theater, musicals, trivia, film, spoken word or anything else.",
               },
             },
           },
@@ -678,7 +678,7 @@ export function cleanEvents(
     const parsed = ModelEventSchema.safeParse(item);
     if (!parsed.success) continue;
     const { price_text, price_type, price_amount, genre_text, place_text, when_text, ...e } = parsed.data;
-    if (!e.is_music_event || isPlainKaraoke(e.event_name) || isNotAShow(e.event_name)) continue;
+    if (!e.is_music_event || isNotAShow(e.event_name)) continue;
     // A radio station's round-the-clock program, not something to go to.
     if (e.time_start === "00:00" && e.time_end === "00:00") continue;
     const schedule = scheduleOf?.(e.event_name);

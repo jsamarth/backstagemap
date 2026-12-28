@@ -1,4 +1,4 @@
-import { GENRES } from "@api/_lib/listingFacts";
+import { GENRES, isKaraoke } from "@api/_lib/listingFacts";
 import { isMusicVenue } from "@api/_lib/musicVenues";
 import { startTimes } from "@api/_lib/nights";
 import { areaName, boroughOf } from "@/lib/areas";
@@ -110,6 +110,7 @@ const TYPE_LABELS: Record<string, string> = {
 /** "Jam session, jazz", or "Live music" when no genre is known. */
 export function styleLabel(e: EventWithVenue): string {
   const genres = (e.genres ?? []).map((g) => GENRE_LABELS[g]).filter(Boolean);
+  if (isKaraoke(e.event_name)) return "Karaoke";
   const type = TYPE_LABELS[e.event_type] ?? "Live music";
   if (!genres.length) return type;
   return e.event_type === "live_band" ? genres.join(", ") : [type, ...genres].join(", ");

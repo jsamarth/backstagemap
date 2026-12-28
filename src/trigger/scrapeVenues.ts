@@ -1,8 +1,10 @@
 import { queue, schedules, schemaTask } from "@trigger.dev/sdk";
 import { z } from "zod";
 import { coverageReport, robotsReport } from "../../api/_lib/coverage";
-import { previewVenue, runScrapeBatch } from "../../api/_lib/pipeline";
+import { openaiClient, previewVenue, runScrapeBatch } from "../../api/_lib/pipeline";
+import { nycToday } from "../../api/_lib/scrapeRules";
 import { serviceClient } from "../../api/_lib/supabase";
+import { vetBacklog } from "../../api/_lib/vetting";
 
 // The scraper runs here and not on Vercel, whose acceptable use policy doesn't allow scraping.
 
@@ -31,6 +33,23 @@ export const scrapeVenues = schedules.task({
   maxDuration: MAX_SECONDS,
   retry: { maxAttempts: 1 },
   run: () => scrape({ limit: 6 }),
+});
+
+/**
+ * Every scrape vets its own shows. This catches the ones it couldn't: shows saved before the vetting
+ * step existed, and scrapes where the model gave no answer. Usually there is nothing to do.
+ */
+export const vetListings = schedules.task({
+  id: "vet-listings",
+  cron: { pattern: "15,45 * * * *", timezone: "America/New_York", environments: ["PRODUCTION"] },
+  queue: scraper,
+  maxDuration: MAX_SECONDS,
+  retry: { maxAttempts: 1 },
+  run: async () => {
+    const summary = await vetBacklog(serviceClient(), openaiClient(), nycToday());
+    console.log("[vet-listings]", summary);
+    return summary;
+  },
 });
 
 /** Run by hand from the dashboard's Test page: scrapes one venue now, or only shows what it would find. */

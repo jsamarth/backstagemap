@@ -154,15 +154,29 @@ export function eventTypeFrom(said: EventType, name: string, description?: strin
   return OPEN_MIC.test(text) || MAYBE_JAM.test(text) ? said : "live_band";
 }
 
-/** Karaoke without a band or a pianist isn't live music. */
-export function isPlainKaraoke(name: string): boolean {
-  return /\bkaraoke\b/i.test(name) && !/\b(?:live|band|piano)\b/i.test(name);
-}
+/** Karaoke counts as music on the site. The database has no type for it, so its name decides the label. */
+export const isKaraoke = (name: string): boolean => /\bkaraoke\b/i.test(name);
 
 const WEEKDAYS = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
 
-/** Headings and notices that the model takes for shows, such as "This Week's Lineup". */
+const SAYS_MUSIC = /\b(?:music|bands?|djs?|jazz|blues|concert|karaoke|jam|trio|quartet|quintet|orchestra|dance party)\b/i;
+const FOOD = "(?:wings?|beers?|shots?|tacos?|oysters?|burgers?|margaritas?|margs|cocktails?|drafts?|pizza|slices?|wine|steak|lobster)";
+const NOT_MUSIC = new RegExp(
+  [
+    `\\$\\d+(?:\\.\\d\\d)? ${FOOD}\\b`,
+    `\\b${FOOD} (?:mon|tues|wednes|thurs|fri|satur|sun)days?\\b`,
+    "\\b(?:trivia|bingo|spelling bee|watch part(?:y|ies)|puppet show|movie night|film screening|story ?(?:slam|collider)|poetry slam|speed dating|swingers party|stand-?up comedy|comedy (?:night|show|hour|open mic)|(?:chess|video game|smash bros\\.?|ping pong|pool|poker)[^|]{0,20} tournament)\\b",
+    "^\\s*(?:happy )?(?:valentine['’]?s day|st\\.? patrick['’]?s day|(?:inter)?national [\\w'’ ]+ day|cinco de mayo|(?:mother|father)['’]?s day)\\s*$",
+  ].join("|"),
+  "i",
+);
+
+/**
+ * Listings whose name alone shows that they aren't music, such as "$1 Wing Mondays", and headings
+ * that the model takes for shows, such as "This Week's Lineup". The vetting step (vetting.ts) decides the rest.
+ */
 export function isNotAShow(name: string): boolean {
+  if (NOT_MUSIC.test(name) && !SAYS_MUSIC.test(name)) return true;
   return /^\s*(?:this week['’]?s? line-?up|open for (?:cocktails|drinks|dinner|brunch|lunch)|closed\b.*|.*\bwatch party)\s*$/i.test(name);
 }
 
