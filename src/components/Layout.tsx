@@ -23,7 +23,7 @@ const NAV = [
   { to: "/", label: "Map" },
   { to: "/tonight", label: "Tonight" },
   { to: "/week", label: "This week" },
-  { to: JAMS.path, label: "Open mics and jams" },
+  { to: JAMS.path, label: "Open mics", more: " and jams" },
   { to: "/picks", label: "Picks for you" },
 ];
 
@@ -52,13 +52,13 @@ function Header() {
   const other = resolvedTheme === "dark" ? "light" : "dark";
 
   return (
-    <header className="sticky top-0 z-30 flex h-[--top] items-center gap-2 border-b bg-background px-4 md:gap-4 md:px-7 xl:gap-7">
-      <Link to="/" className="flex min-h-11 items-center gap-2.5 whitespace-nowrap text-lg font-bold max-[359px]:gap-1.5 max-[359px]:text-base">
+    <header className="sticky top-0 z-30 flex h-[--top] items-center gap-2 border-b bg-background px-4 md:gap-4 lg:px-7 xl:gap-7">
+      <Link to="/" className="flex min-h-11 flex-none items-center gap-2.5 whitespace-nowrap text-lg font-bold max-[359px]:gap-1.5 max-[359px]:text-base">
         <img src="/logo-no-bg.png" alt="" className="size-8 object-contain" />
-        <span className="max-lg:md:sr-only">Backstage Map</span>
+        <span className="max-[1099px]:md:sr-only max-[419px]:w-min max-[419px]:whitespace-normal max-[419px]:leading-[1.1]">Backstage Map</span>
       </Link>
-      <nav aria-label="Main" className="hidden flex-1 gap-1 md:flex">
-        {NAV.map(({ to, label }) => (
+      <nav aria-label="Main" className="hidden flex-1 md:flex lg:gap-1">
+        {NAV.map(({ to, label, more }) => (
           <NavLink
             key={to}
             to={to}
@@ -73,6 +73,7 @@ function Header() {
             }
           >
             {label}
+            {more && <span className="whitespace-pre max-lg:hidden">{more}</span>}
           </NavLink>
         ))}
       </nav>
@@ -83,7 +84,7 @@ function Header() {
         </Link>
         <Link to="/saved" className={cn(TOOL, "max-md:hidden")}>
           <Bookmark className="size-5" aria-hidden />
-          Saved {saved.length}
+          <span className="max-lg:sr-only">Saved</span> {saved.length}
         </Link>
         <button type="button" onClick={() => setTheme(other)} aria-label={`Switch to ${other} theme`} className={TOOL}>
           <Contrast className="size-5" aria-hidden />

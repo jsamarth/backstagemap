@@ -309,6 +309,21 @@ async function watchCounter(page: Page, human = true): Promise<Counted[]> {
   return sent;
 }
 
+test("the header fits at every width", async ({ page }) => {
+  await page.goto("/tonight");
+  const header = page.getByRole("banner");
+  for (const width of [320, 375, 420, 768, 820, 1023, 1024, 1100, 1280]) {
+    await page.setViewportSize({ width, height: 700 });
+    const boxes = await header.locator("img, nav a, button, a[href='/search'], a[href='/saved']").evaluateAll((all) =>
+      all.map((el) => el.getBoundingClientRect()).filter((box) => box.width > 0).map(({ left, right }) => ({ left, right })),
+    );
+    expect(boxes[0].right - boxes[0].left, `logo at ${width}`).toBe(32);
+    for (const [i, box] of boxes.entries()) {
+      expect(box.right, `item ${i} at ${width}`).toBeLessThanOrEqual(boxes[i + 1]?.left ?? width - 16);
+    }
+  }
+});
+
 test("counts a visit once, and only after a real action", async ({ page }) => {
   await signIn(page);
   const sent = await watchCounter(page);
