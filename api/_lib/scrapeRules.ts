@@ -395,14 +395,15 @@ export function resolveSubUrls(rawUrls: string[], sourceUrl: string, max = 3): s
 const yearRule = `
 When a date has no year, use the current year if that month and day is on or after today; otherwise use next year. Always return dates as YYYY-MM-DD.
 When the page gives only a weekday, such as "Mondays at 7 PM", use the next date on that weekday, never today's date by default. For "1st and 3rd Mondays", use the next dates that fit.
-- when_text: copy the exact words from the page that say on which day this show is, such as "Fri, Jan 8", "Mondays" or "1st & 3rd Mondays of the month". Use null when the page doesn't say.`;
+- when_text: copy the exact words from the page that say on which day this show is, such as "Fri, Jan 8", "Mondays" or "1st & 3rd Mondays of the month". Use null when the page doesn't say.
+- When the page lists one show with a range of days, such as "Jan 12 - Jan 17", return one event dated the first of those days that is on or after today, and copy the whole range into when_text. Never leave such a show out, and never guess the days in between.`;
 
 const classificationRules = `
 Event type rules:
 - If the name or description mentions "jam", "open jam" or "live jam", use "jam_session", never "live_band".
 - Use "live_band" only when a specific band or artist plays a set.
 - Use "open_mic" only when performers sign up to play short sets. Comedy or stand-up open mics are not music events: exclude them.
-- Use "dj" only when a DJ is spinning or mixing.
+- Use "dj" only when a DJ is spinning or mixing. A calendar entry marked "club" at a music venue is a DJ night, so include it.
 - Use "live_band" for karaoke.`;
 
 const quoteRules = `
@@ -639,6 +640,46 @@ export function repeatingDates(when: string, today: string): string[] | null {
   return /\d/.test(noTimes) ? null : next.slice(0, 1);
 }
 
+/** The most nights in a row that count as one run. Longer ranges usually skip days without saying which. */
+const MAX_RUN_NIGHTS = 7;
+const MONTH_DAY = "(jan|feb|mar|apr|may|june?|july?|aug|sept?|oct|nov|dec)[a-z]*\\.? (\\d{1,2})(?:st|nd|rd|th)?";
+const RUN = new RegExp(`^${MONTH_DAY} ?(?:-|to|through|thru) ?(?:${MONTH_DAY}|(\\d{1,2})(?:st|nd|rd|th)?)$`);
+
+/**
+ * Every night of a run such as "December 29 - January 3", when `date` is one of them. Of a longer
+ * range, such as "Dec 28 - Feb 7", only the two days that it names. Returns null for anything else.
+ */
+export function runDates(when: string, date: string): string[] | null {
+  const text = when
+    .toLowerCase()
+    .replace(/[\u2013\u2014]/g, "-")
+    // Times first, so that "Jan 5 - 8 PM" is not a run.
+    .replace(/\b\d{1,2}(?::\d\d)?\s*[ap]\.?m\b\.?|\b\d{1,2}:\d\d\b/g, " | ")
+    .replace(WEEKDAY, " ")
+    .replace(/\b20\d\d\b/g, " ")
+    .replace(/,/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .replace(/ ?\|(?: (?:&|and|\/)? ?\|)*$/, "")
+    .trim();
+  const m = text.match(RUN);
+  if (!m) return null;
+  const monthOf = (name: string) => MONTHS.findIndex((month) => month.toLowerCase().startsWith(name.slice(0, 3))) + 1;
+  const first = [monthOf(m[1]), Number(m[2])];
+  const final = m[3] ? [monthOf(m[3]), Number(m[4])] : [first[0], Number(m[5])];
+  const iso = (year: number, [month, day]: number[]) => `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+  const overNewYear = final[0] < first[0] ? 1 : 0;
+  const year = Number(date.slice(0, 4));
+  for (const y of [year, year - 1]) {
+    const from = iso(y, first);
+    const to = iso(y + overNewYear, final);
+    if (addDays(from, 0) !== from || addDays(to, 0) !== to || date < from || date > to) continue;
+    const nights = Array.from({ length: MAX_RUN_NIGHTS }, (_, i) => addDays(from, i)).filter((d) => d <= to);
+    return nights[nights.length - 1] === to ? nights : [from, to];
+  }
+  return null;
+}
+
 /** True when the page writes this date out, in words or numbers. `text` comes from normalizeName(). */
 function isWrittenOut(date: string, text: string): boolean {
   const [year, month, day] = date.split("-").map(Number);
@@ -657,6 +698,8 @@ function datesFor(e: Pick<ExtractedEvent, "event_name" | "date" | "time_start">,
   // "Latin Wednesdays" is never on a Monday, whatever else the page says.
   const named = weeklyDay(e.event_name);
   if (named && isWrongNight(e.event_name, e.date)) return repeatingDates(named, today) ?? [e.date];
+  const run = when ? runDates(when, e.date) : null;
+  if (run) return run;
   const dates = when && source !== null && !isWrittenOut(e.date, source) ? repeatingDates(when, today) : null;
   if (!dates || dates.length === 0) return [e.date];
   // A set after midnight can carry the next day's date.

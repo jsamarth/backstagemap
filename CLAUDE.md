@@ -54,7 +54,7 @@ The site shows "Free" or an amount with confidence bars, or "Check venue for pri
 
 ### Dates and places the scraper corrects
 
-`api/_lib/scrapeRules.ts` turns UTC times in page data into New York times, and works out the dates of nights that a page only calls "Mondays" or "1st & 3rd Mondays" (`repeatingDates`). A show that a calendar lists at another venue we know is dropped (`placeCheck`). What we know about single venues, such as a calendar that is years old, is in `api/_lib/venueRules.ts`.
+`api/_lib/scrapeRules.ts` turns UTC times in page data into New York times, and works out the dates of nights that a page only calls "Mondays" or "1st & 3rd Mondays" (`repeatingDates`). A run such as "Jan 12 - Jan 17" is listed on each night, up to a week; of a longer range only the two days it names (`runDates`). A show that a calendar lists at another venue we know is dropped (`placeCheck`). What we know about single venues, such as a calendar that is years old, is in `api/_lib/venueRules.ts`.
 
 ### Only music is listed
 
