@@ -8,7 +8,7 @@
 import { isSettled, priceFromQuote, quotable, quoteOnPage, sureness, type Price } from "./listingFacts.js";
 import { isGrounded, normalizeName, priceRank, showKey, type ExtractedEvent } from "./scrapeRules.js";
 
-export type PageRead = { url: string; text: string };
+export type PageRead = { url: string; text: string; /** From pageAbout(). */ about?: string };
 
 /** Show pages opened per venue in one scrape. The rest get their turn in the next ones. */
 const MAX_SHOW_PAGES = 12;
@@ -98,6 +98,47 @@ export function showPages(events: ExtractedEvent[], pages: PageRead[]): Map<stri
     if (url) owners.set(url, (owners.get(url) ?? new Set()).add(normalizeName(e.event_name)));
   }
   for (const [key, url] of found) if (owners.get(url)!.size > 1) found.delete(key);
+  return found;
+}
+
+const NOT_AN_ACTS_SITE =
+  /(^|\.)(instagram|facebook|fb|twitter|x|threads|tiktok|youtube|youtu|spotify|soundcloud|bandcamp|apple|linktr|google|goo|bit|wikipedia|patreon|venmo)\.[a-z.]+$/;
+const SITE_LABEL = /^(?:artist |band |official )?(?:web ?site|site)$/;
+
+/** Whether an address can be an act's own website: not the venue's, a ticket seller's or a social network's. */
+export function canBeActsSite(url: string, pages: PageRead[]): boolean {
+  try {
+    const host = new URL(url).hostname.toLowerCase();
+    return /\.[a-z]{2,}$/.test(host) && !onOwnSite(url, pages) && !TICKET_SELLER.test(host) && !NOT_AN_ACTS_SITE.test(host);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The act's own website for each show whose listing links to one, by showKey. The link must be on
+ * the show's name, or say "website" below that name and above the next show's.
+ */
+export function actSites(events: ExtractedEvent[], pages: PageRead[]): Map<string, string> {
+  const found = new Map<string, string>();
+  const names = [...new Set(events.map((e) => e.event_name.toLowerCase()))].filter((n) => n.length >= 3);
+  for (const page of pages) {
+    const links = linksIn(page.text).filter(({ url }) => canBeActsSite(url, pages));
+    const lower = page.text.toLowerCase();
+    for (const e of events) {
+      const name = e.event_name.toLowerCase();
+      if (found.has(showKey(e)) || name.length < 3) continue;
+      const at = lower.indexOf(name);
+      const link =
+        links.find((l) => l.label === normalizeName(name)) ??
+        links.find(
+          (l) =>
+            at >= 0 && l.at > at && l.at - at < 800 && SITE_LABEL.test(l.label) &&
+            !names.some((n) => !name.includes(n) && lower.slice(at + name.length, l.at).includes(n)),
+        );
+      if (link) found.set(showKey(e), link.url);
+    }
+  }
   return found;
 }
 

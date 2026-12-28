@@ -14,7 +14,7 @@ import { useSite } from "@/hooks/useSite";
 import { useToast } from "@/hooks/use-toast";
 import { dayLabel, formatTime, knownPrice, longDay, priceConfidence, priceLabel, timesLabel, type Confidence } from "@/lib/eventFormat";
 import { countHumanAction } from "@/lib/humanVisits";
-import { areaOf, placeOf, styleLabel } from "@/lib/shows";
+import { areaOf, genreLabel, placeOf, typeLabel } from "@/lib/shows";
 import { button, H1, H2, LINK } from "@/lib/ui";
 import { directionsUrl, venuePath } from "@/lib/utils";
 import type { EventWithVenue } from "@/types";
@@ -157,6 +157,8 @@ export default function ShowPage() {
   const time = timesLabel(show);
   const until = formatTime(show.time_end);
   const saved = isSaved(show.id);
+  const genre = genreLabel(show);
+  const type = typeLabel(show);
   const listing = show.source_url ?? show.venues.website_url;
   const term = "text-muted-foreground";
 
@@ -196,8 +198,18 @@ export default function ShowPage() {
             <dd>{placeOf(show)}</dd>
             <dt className={term}>Price</dt>
             <PriceDetails show={show} />
-            <dt className={term}>Genre</dt>
-            <dd>{styleLabel(show)}</dd>
+            {genre && (
+              <>
+                <dt className={term}>Genre</dt>
+                <dd>{genre}</dd>
+              </>
+            )}
+            {type && (
+              <>
+                <dt className={term}>Type</dt>
+                <dd>{type}</dd>
+              </>
+            )}
             <Listen showId={show.id} />
           </dl>
           <div className="flex flex-wrap gap-2">
