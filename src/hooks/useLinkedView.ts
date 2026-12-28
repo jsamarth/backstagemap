@@ -18,7 +18,7 @@ export function useLinkedView() {
   const fits = (e: Parameters<typeof matches>[0]) => !!link && matches(e, link.filters);
 
   const first = useShows(asked, asked, !!link);
-  const isEmpty = !!link && !first.isLoading && !first.loadFailed && !first.shows.some(fits);
+  const isEmpty = !!link && !first.isLoading && !first.loadFailed && !first.isLocked && !first.shows.some(fits);
   const later = useShows(addDaysISO(asked, 1), addDaysISO(asked, DAYS_AHEAD), isEmpty);
   const isLooking = isEmpty && later.isLoading;
   const next = isEmpty ? later.shows.find(fits)?.date : undefined;
@@ -31,7 +31,9 @@ export function useLinkedView() {
     note: next
       ? `None ${asked === tonight ? "tonight" : "that night"}. This is the next night.`
       : nothingFits
-        ? "None listed soon, so here's everything."
+        ? later.isLimited
+          ? "None tonight, so here's everything on."
+          : "None listed soon, so here's everything."
         : null,
     leave: () => setLink(null),
   };

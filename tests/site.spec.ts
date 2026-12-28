@@ -1,4 +1,5 @@
 import { expect, test as base, type Page } from "@playwright/test";
+import { signIn } from "./signIn";
 
 // Sample venues and shows come from supabase/seed.sql.
 const QUARTET = "00000000-0000-4000-8000-0000000000e1";
@@ -88,6 +89,7 @@ test("a neighborhood opens to its venues, then a venue to its shows", async ({ p
 });
 
 test("a neighborhood also shows venues with nothing on that night", async ({ page }) => {
+  await signIn(page);
   await page.goto("/");
   await night(page, 1).click();
   await expect(list(page).getByText("Tomorrow Session")).toBeVisible();
@@ -155,6 +157,7 @@ test("a link opens the map with its filters on, says so, and keeps the ad's tags
 });
 
 test("a link opens the lists with its filters on", async ({ page }) => {
+  await signIn(page);
   await page.goto("/tonight?styles=jam&prices=free");
   await expect(main(page).getByText("Showing: Open mics and jams, Free.")).toBeVisible();
   await expect(main(page).getByRole("listitem")).toHaveCount(1);
@@ -165,6 +168,7 @@ test("a link opens the lists with its filters on", async ({ page }) => {
 
 for (const path of ["/", "/tonight"]) {
   test(`a link to ${path} never opens on an empty night`, async ({ page }) => {
+    await signIn(page);
     // By 9 PM the only open mic of the night is over.
     const now = await page.evaluate(() => Date.now());
     await page.clock.setFixedTime(new Date(now + 9 * 3_600_000));
@@ -186,6 +190,7 @@ for (const path of ["/", "/tonight"]) {
 }
 
 test("this week, search and the open mics page list the right shows", async ({ page }) => {
+  await signIn(page);
   await page.goto("/week");
   await expect(main(page).getByText("Tomorrow Session")).toBeVisible();
 
@@ -305,6 +310,7 @@ async function watchCounter(page: Page, human = true): Promise<Counted[]> {
 }
 
 test("counts a visit once, and only after a real action", async ({ page }) => {
+  await signIn(page);
   const sent = await watchCounter(page);
   // Clicks "Tomorrow" from a script, as a simple bot would. Not page.evaluate: that acts as a real gesture.
   await page.addInitScript(() => {
@@ -357,6 +363,7 @@ const choose = (page: Page, analytics: boolean, recordings: boolean) =>
   );
 
 test("tells Google Analytics where visitors go and get stuck", async ({ page }) => {
+  await signIn(page);
   await watchCounter(page);
   await choose(page, true, false);
   const events = async () => (await toldGoogle(page)).filter(([kind]) => kind === "event");
@@ -426,6 +433,7 @@ function watchTags(page: Page) {
 }
 
 test("asks on arrival, and loads nothing unless accepted", async ({ page }) => {
+  await signIn(page);
   const tags = watchTags(page);
   await watchCounter(page);
   await page.goto("/");

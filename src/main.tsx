@@ -1,5 +1,6 @@
 import { createRoot } from "react-dom/client";
 import App from "@/App.tsx";
+import { finishSignIn } from "@/lib/account";
 import { startAdVisit } from "@/lib/humanVisits";
 import "@/index.css";
 
@@ -12,5 +13,7 @@ async function start() {
   createRoot(document.getElementById("root")!).render(<App />);
 }
 
+// First, so the code Google adds to the address is gone before anything reads the address.
+void finishSignIn();
 startAdVisit();
 void start();

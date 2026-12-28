@@ -105,6 +105,18 @@ for (const [who, connect] of Object.entries(visitors)) {
   });
 }
 
+test("the public key alone reads no show after tonight, and an account reads them all", async () => {
+  const tomorrow = "00000000-0000-4000-8000-0000000000e8";
+  const [stranger, member] = await Promise.all([visitors["a stranger"](), visitors["a signed-in visitor"]()]);
+  const ids = async (client: SupabaseClient) => (await client.from("events").select("id")).data!.map((e) => e.id);
+  expect(await ids(stranger)).toContain(QUARTET);
+  expect(await ids(stranger)).not.toContain(tomorrow);
+  expect((await stranger.from("venues").select("events(id)").eq("id", "00000000-0000-4000-8000-0000000000a4")).data).toEqual([
+    { events: expect.not.arrayContaining([{ id: tomorrow }]) },
+  ]);
+  expect(await ids(member)).toEqual(expect.arrayContaining([QUARTET, tomorrow]));
+});
+
 test("a stranger can add to the daily visit totals but not read or change them", async () => {
   const client = createClient(url, anonKey, options);
   const today = new Date().toLocaleDateString("en-CA", { timeZone: "America/New_York" });

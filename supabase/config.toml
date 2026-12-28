@@ -1,1 +1,6 @@
 project_id = "dumcacklzbikjwsguqmb"
+
+[auth]
+# The tests' server keeps its clock at 5 PM, which can be hours ahead, so sessions last a day here.
+# Only for the local test copy: the live project's settings are in Supabase's dashboard.
+jwt_expiry = 86400

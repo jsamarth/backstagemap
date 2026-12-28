@@ -1,5 +1,4 @@
 import type { VercelRequest, VercelResponse } from "@vercel/node";
-import { createClient } from "@supabase/supabase-js";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { comingShows } from "./_lib/listings.js";
@@ -8,12 +7,9 @@ import { buildHomePage, buildTopicPage, buildVenuePage } from "./_lib/pages.js";
 import { SEO_EVENT_FIELDS, SITE_URL, buildEventMeta, renderHtml, type PageMeta, type SeoEvent } from "./_lib/seo.js";
 import { VENUE_FIELDS } from "./_lib/showFields.js";
 import { findTopic } from "./_lib/topics.js";
+import { listingsClient } from "./_lib/supabase.js";
 
-// Public, read-only client. Row-level security applies, same as the browser app.
-const supabase = createClient(
-  process.env.VITE_SUPABASE_URL ?? process.env.NEXT_PUBLIC_SUPABASE_URL!,
-  process.env.VITE_SUPABASE_PUBLISHABLE_KEY ?? process.env.VITE_SUPABASE_ANON_KEY!,
-);
+const supabase = listingsClient();
 
 // Previews show made-up listings, which only the app knows about (see vite.config.ts).
 const IS_SAMPLE = process.env.VERCEL_ENV === "preview" && process.env.LIVE_PREVIEW !== "1";

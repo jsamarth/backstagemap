@@ -1,14 +1,11 @@
 import type { VercelRequest, VercelResponse } from "@vercel/node";
-import { createClient } from "@supabase/supabase-js";
 import { comingShows, fetchAll } from "./_lib/listings.js";
 import { tonightNyc } from "./_lib/nights.js";
 import { SITE_URL, buildSitemap, eventUrl, venueUrl } from "./_lib/seo.js";
 import { liveTopics } from "./_lib/topics.js";
+import { listingsClient } from "./_lib/supabase.js";
 
-const supabase = createClient(
-  process.env.VITE_SUPABASE_URL ?? process.env.NEXT_PUBLIC_SUPABASE_URL!,
-  process.env.VITE_SUPABASE_PUBLISHABLE_KEY ?? process.env.VITE_SUPABASE_ANON_KEY!,
-);
+const supabase = listingsClient();
 
 export default async function handler(_req: VercelRequest, res: VercelResponse) {
   try {

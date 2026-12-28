@@ -37,7 +37,7 @@ export default function Privacy() {
         <div className="max-w-[700px] space-y-8 text-lg leading-[1.55]">
           <p>
             BackstageMap is a free map of live music in New York City. This page explains what the site
-            collects when you use it, and why. You don't need an account, and we don't sell your data.
+            collects when you use it, and why. You don't need an account to see tonight's shows, and we don't sell your data.
           </p>
 
           <Section title="What you send us">
@@ -45,6 +45,28 @@ export default function Privacy() {
               The feedback and listing request forms ask for your name, your email address and a message.
               We store them in our database, hosted by <External href="https://supabase.com/privacy">Supabase</External>,
               and use them only to read your message, act on it and reply. We don't publish them.
+            </p>
+          </Section>
+
+          <Section title="Your account">
+            <p>
+              Seeing later nights needs a free account, which you make by signing in
+              with <External href="https://policies.google.com/privacy">Google</External>. Google sends us your email
+              address and a number that stands for your Google account. We don't ask for your name, your picture or
+              anything else, and we never see your password.
+            </p>
+            <p>
+              We store those two, when you signed up and last signed in, and the shows you save while signed in
+              with when you saved them, in our database at Supabase. Shows already saved in your browser move to
+              your account when you sign in. Only you can see your saved shows on the site. Supabase
+              also keeps sign-in records with IP addresses, for security. We use all of this only to sign you in, to
+              show your saved shows on every device and to know how many people have accounts. We don't publish it,
+              and we would ask you before emailing you anything.
+            </p>
+            <p>
+              Your browser keeps you signed in until you sign out. To delete your account, open it from the top of
+              any page and choose Delete account. That deletes it and its saved shows right away. Supabase's
+              log of past sign-ins can keep your email address for longer.
             </p>
           </Section>
 
@@ -96,8 +118,8 @@ export default function Privacy() {
               <External href="https://policies.google.com/technologies/partner-sites">Google Analytics 4</External> tells
               us which pages are visited, roughly where visitors are, how long visits last, which ad they came from and
               which devices people use. We also send it what people do here, such as opening a show, changing a filter,
-              saving or sharing, the words typed into search, and when a page has nothing to show. We never send it
-              what you write in our forms. It sets cookies to tell visitors and visits apart.
+              saving, sharing or starting to sign in, the words typed into search, and when a page has nothing to show or needs an account. We never
+              send it your email address or what you write in our forms. It sets cookies to tell visitors and visits apart.
             </p>
             <p>
               <External href="https://clarity.microsoft.com">Microsoft Clarity</External> records how you use the site:
@@ -126,7 +148,7 @@ export default function Privacy() {
 
           <Section title="Services that load the site">
             <p>
-              Your browser gets the site and lists of shows from Vercel, a show's details from Supabase, map images
+              Your browser gets the site and lists of shows from Vercel, your sign-in from Google and Supabase, map images
               from <External href="https://openfreemap.org">OpenFreeMap</External> and fonts from Google. As with any
               website, each of them receives your IP address and basic browser details when it answers.
             </p>
@@ -142,13 +164,14 @@ export default function Privacy() {
           <Section title="What stays in your browser">
             <p>We keep these in your browser's local storage:</p>
             <ul className="space-y-1 list-disc list-inside">
-              <li>The shows you've saved</li>
+              <li>The shows you've saved without signing in</li>
               <li>The last 20 shows you opened, used only to suggest others on your Picks page</li>
               <li>Whether you chose the light or dark theme</li>
               <li>Which shows you've opened or voted on, so we don't count you twice</li>
               <li>The first and last day we counted you, and which actions we counted on the last one</li>
               <li>What you chose about cookies and recordings</li>
               <li>That you asked not to be counted, if you did</li>
+              <li>Your sign-in, if you have an account</li>
             </ul>
             <p>Clearing your browser's data for this site removes them.</p>
           </Section>

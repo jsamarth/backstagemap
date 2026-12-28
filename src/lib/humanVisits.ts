@@ -25,12 +25,13 @@ const ACTIONS = {
   vote_wrong: null,
   report_listing: null,
   send_feedback: null,
+  start_sign_in: null,
 } satisfies Record<string, HumanAction | null>;
 
 export type VisitorAction = keyof typeof ACTIONS;
 
 /** Things the site showed the visitor that are places to get stuck. */
-export type Sight = "no_shows" | "no_matches" | "load_error";
+export type Sight = "no_shows" | "no_matches" | "load_error" | "sign_in_needed";
 
 interface Visit {
   /** The last New York day this browser was counted, and what was counted then. */
