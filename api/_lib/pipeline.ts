@@ -7,6 +7,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import OpenAI from "openai";
 import { FirecrawlBudgetError, reserveFirecrawlCall } from "./firecrawlBudget.js";
+import { aboutShow, actsFrom, around, genreFor, judgeGenres, recordGenres, venueWords, wasJudged, type Act, type Judgment, type Listing } from "./genres.js";
 import { fallbackGenres, isMusicVenue, prioritizeVenues } from "./musicVenues.js";
 import { ROBOT_NAME, RobotsBlockedError, forgetRobots, robotsAllow } from "./robots.js";
 import {
@@ -70,6 +71,10 @@ const VENUE_TIMEOUT_MS = 150_000;
 // Reading more pages for prices starts only this early into a venue, and stops in time for the rest.
 const PRICES_START_BY_MS = 90_000;
 const PRICES_STOP_BY_MS = 100_000;
+// The same for genres, which come last. Up to this many show pages are opened for them.
+const GENRES_START_BY_MS = 105_000;
+const GENRES_READ_UNTIL_MS = 115_000;
+const MAX_GENRE_PAGES = 12;
 
 export function openaiClient(): OpenAI {
   const apiKey = process.env.OPENAI_API_KEY;
@@ -290,6 +295,9 @@ async function readOwnPage(url: string, pages: PageRead[]): Promise<string | nul
   }
 }
 
+/** Pages of single shows read in this scrape, by address. */
+type PagesOfShows = Map<string, Promise<string | null>>;
+
 /**
  * Looks past the calendar for the shows that still have no sure price: on each show's own page,
  * then for the venue's usual price. Returns the shows whose price or last look changed.
@@ -300,6 +308,8 @@ export async function findPrices(
   pages: PageRead[],
   stopAt: number,
   now = new Date(),
+  // Several nights of one show can share a page, and findGenres reads the same pages.
+  texts: PagesOfShows = new Map(),
 ): Promise<ExtractedEvent[]> {
   const links = showPages(events, pages);
   const queue = showsToCheck(events, links);
@@ -311,8 +321,6 @@ export async function findPrices(
 
   const read: ShowPage[] = [];
   const looked: ExtractedEvent[] = [];
-  // Several nights of one show can share a page.
-  const texts = new Map<string, Promise<string | null>>();
   const reader = async () => {
     while (queue.length > 0 && Date.now() < stopAt) {
       const event = queue.shift()!;
@@ -360,6 +368,54 @@ export async function findPrices(
   });
 }
 
+/**
+ * The most likely genre of each show, from the listing, the show's own page, what is known about who
+ * plays and how the venue describes itself. Opens the pages of shows whose listing names no genre.
+ */
+export async function findGenres(
+  openai: OpenAI,
+  venueName: string,
+  events: ExtractedEvent[],
+  pages: PageRead[],
+  acts: Map<string, Act[]>,
+  texts: PagesOfShows,
+  stopAt: number,
+): Promise<Map<string, Judgment>> {
+  const links = showPages(events, pages);
+  const queue = [
+    ...new Set(
+      events
+        .filter((e) => e.genres.length !== 1)
+        .sort((a, b) => a.date.localeCompare(b.date))
+        .flatMap((e) => links.get(showKey(e)) ?? []),
+    ),
+  ]
+    .filter((url) => !texts.has(url))
+    .slice(0, MAX_GENRE_PAGES);
+  const reader = async () => {
+    while (queue.length > 0 && Date.now() < stopAt) {
+      const url = queue.shift()!;
+      texts.set(url, readOwnPage(url, pages));
+      await texts.get(url);
+    }
+  };
+  await Promise.all(Array.from({ length: 3 }, reader));
+
+  const names = [...new Set(events.map((e) => e.event_name))];
+  const listings = await Promise.all(
+    events.map(async (e) => {
+      const own = await texts.get(links.get(showKey(e)) ?? "");
+      return {
+        ...e,
+        onCalendar: pages.map((p) => around(e.event_name, p.text, names)).sort((a, b) => b.length - a.length)[0],
+        onOwnPage: own ? aboutShow(e.event_name, own) : undefined,
+        acts: acts.get(showKey(e)),
+      };
+    }),
+  );
+  return judgeGenres(openai, venueName, listings as Listing[], venueWords(pages[0]?.text ?? ""));
+}
+
 export type DueVenue = {
   id: string;
   name: string;
@@ -383,6 +439,9 @@ export type VenueResult = {
 type Saved = {
   /** What is known about who plays, such as "American jazz cellist", by show. */
   notes: Map<string, string[]>;
+  acts: Map<string, Act[]>;
+  /** Genres that an earlier run settled on. Empty when none did, or when it used older rules. */
+  genres: Map<string, string[]>;
   prices: Map<string, Price>;
   /** Why a show is hidden, or null when it is on the site. Not set when that couldn't be read. */
   hidden: Map<string, string | null> | null;
@@ -407,10 +466,11 @@ async function vet(openai: OpenAI, venue: Pick<DueVenue, "name">, events: Extrac
 
 /** What earlier runs learned about this venue's shows from other pages and sources. */
 async function savedShows(supabase: SupabaseClient, venueId: string, today: string): Promise<Saved> {
+  const judged = await wasJudged(supabase, venueId);
   const { data, error } = await supabase
     .from("events")
     .select(
-      "date, event_name, hidden_reason, price_type, price_amount, price_confidence, price_checked_at, event_performers(performers(kind, description))",
+      "date, event_name, hidden_reason, genres, price_type, price_amount, price_confidence, price_checked_at, event_performers(performers(name, kind, description, evidence))",
     )
     .eq("venue_id", venueId)
     .gte("date", today);
@@ -420,7 +480,8 @@ async function savedShows(supabase: SupabaseClient, venueId: string, today: stri
     date: string;
     event_name: string;
     hidden_reason: string | null;
-    event_performers: { performers: { kind: string; description: string | null } | null }[];
+    genres: string[] | null;
+    event_performers: { performers: { name: string; kind: string; description: string | null; evidence: string | null } | null }[];
   };
   const rows = (data ?? []) as unknown as Row[];
   return {
@@ -430,6 +491,8 @@ async function savedShows(supabase: SupabaseClient, venueId: string, today: stri
         row.event_performers.flatMap(({ performers: p }) => (p?.kind === "musician" && p.description ? [p.description] : [])),
       ]),
     ),
+    acts: new Map(rows.map((row) => [showKey(row), actsFrom(row.event_performers.map((p) => p.performers))])),
+    genres: new Map(judged ? rows.flatMap((row) => (row.genres?.length ? [[showKey(row), row.genres] as const] : [])) : []),
     prices: new Map(rows.map((row) => [showKey(row), row])),
     hidden: error ? null : new Map(rows.map((row) => [showKey(row), row.hidden_reason])),
   };
@@ -441,7 +504,7 @@ async function upsertEvents(
   events: ExtractedEvent[],
   sourceUrl: string,
   parsedAt: string,
-  { notes, hidden }: Saved,
+  { notes, genres, hidden }: Saved,
 ) {
   if (events.length === 0) return;
   const rows = events.map((e) => ({
@@ -456,7 +519,8 @@ async function upsertEvents(
     price_amount: e.price_amount,
     price_confidence: e.price_confidence,
     price_checked_at: e.price_checked_at,
-    genres: e.genres.length > 0 ? e.genres : fallbackGenres(venue.name, notes.get(showKey(e))),
+    // Words in the listing stand in until the genre step has judged the show.
+    genres: genres.get(showKey(e)) ?? (e.genres.length > 0 ? e.genres : fallbackGenres(venue.name, notes.get(showKey(e)))),
     description: e.description ?? null,
     event_type: e.event_type,
     source_url: sourceUrl,
@@ -465,6 +529,25 @@ async function upsertEvents(
   }));
   const { error } = await supabase.from("events").upsert(rows, { onConflict: "venue_id,date,event_name" });
   if (error) throw new Error(`Event upsert failed: ${error.message}`);
+}
+
+/** Saves what the genre step decided, with one update per genre. */
+async function saveGenres(supabase: SupabaseClient, venueId: string, today: string, shows: ExtractedEvent[], judgments: Map<string, Judgment>) {
+  const { data, error } = await supabase.from("events").select("id, date, event_name").eq("venue_id", venueId).gte("date", today);
+  if (error) throw new Error(error.message);
+  const ids = new Map(((data ?? []) as { id: string; date: string; event_name: string }[]).map((row) => [showKey(row), row.id]));
+  const byGenre = new Map<string, string[]>();
+  for (const e of shows) {
+    const genre = genreFor(e as Listing, judgments)?.join();
+    const id = ids.get(showKey(e));
+    if (genre !== undefined && id) byGenre.set(genre, [...(byGenre.get(genre) ?? []), id]);
+  }
+  for (const [genre, rows] of byGenre) {
+    for (let i = 0; i < rows.length; i += 100) {
+      const { error } = await supabase.from("events").update({ genres: genre ? [genre] : [] }).in("id", rows.slice(i, i + 100));
+      if (error) throw new Error(error.message);
+    }
+  }
 }
 
 /** Deletes this venue's future events that the latest scrape did not confirm. */
@@ -570,18 +653,32 @@ export async function processVenue(
   }
 
   const total = mergeShows([...homeEvents, ...calendarEvents]).length;
-  // The shows are saved by now, so trouble here only leaves a price unknown until the next scrape.
+  // The shows are saved by now, so trouble here only leaves a price or a genre unknown until the next run.
   const began = Date.parse(startedAt);
+  const showTexts: PagesOfShows = new Map();
   if (total > 0 && Date.now() - began < PRICES_START_BY_MS) {
     try {
       const onCalendar = new Set(calendarEvents.map(showKey));
       const homeOnly = homeEvents.filter((e) => !onCalendar.has(showKey(e)));
-      const priced = await findPrices(openai, [...homeOnly, ...calendarEvents], pagesRead, began + PRICES_STOP_BY_MS);
+      const priced = await findPrices(openai, [...homeOnly, ...calendarEvents], pagesRead, began + PRICES_STOP_BY_MS, new Date(), showTexts);
       const parsedAt = new Date().toISOString();
       await upsertEvents(supabase, venue, priced.filter((e) => !onCalendar.has(showKey(e))), venue.website_url, parsedAt, saved);
       await upsertEvents(supabase, venue, priced.filter((e) => onCalendar.has(showKey(e))), calendarSource, parsedAt, saved);
     } catch (err) {
       console.warn(`[pipeline] prices failed for ${venue.name}: ${(err as Error).message}`);
+    }
+  }
+  let allJudged = false;
+  if (total > 0 && Date.now() - began < GENRES_START_BY_MS) {
+    try {
+      const shows = mergeShows([...homeEvents, ...calendarEvents]).filter(
+        (e) => !saved.hidden?.get(showKey(e)) && !saved.genres.has(showKey(e)) && !jamNames(venue.id).includes(e.event_name),
+      );
+      const judgments = await findGenres(openai, venue.name, shows, pagesRead, saved.acts, showTexts, began + GENRES_READ_UNTIL_MS);
+      await saveGenres(supabase, venue.id, today, shows, judgments);
+      allJudged = true;
+    } catch (err) {
+      console.warn(`[pipeline] genres failed for ${venue.name}: ${(err as Error).message}`);
     }
   }
   // An unread calendar says nothing about the venue's shows, so don't mark it empty.
@@ -608,6 +705,8 @@ export async function processVenue(
     })
     .eq("id", venue.id);
   if (allVetted && total > 0) await recordVetting(supabase, venue.id, finishedAt);
+  // Without this note the find-genres task judges the venue's shows.
+  if (allJudged) await recordGenres(supabase, venue.id, finishedAt);
 
   return { venueId: venue.id, name: venue.name, status, events: total, removed, provider: home.provider };
 }
@@ -663,7 +762,9 @@ export async function previewVenue(venueId?: string) {
   if (second) pagesRead.push({ url: second.source, text: second.text });
   const shows = mergeShows([...homepageEvents, ...calendar, ...(second?.events ?? [])]);
   const reasons = await vetShows(openai, venue.name, shows as Candidate[], pagesRead.map((p) => p.text).join("\n"));
-  const priced = await findPrices(openai, shows, pagesRead, Date.now() + 40_000);
+  const showTexts: PagesOfShows = new Map();
+  const priced = await findPrices(openai, shows, pagesRead, Date.now() + 40_000, new Date(), showTexts);
+  const genres = await findGenres(openai, venue.name, shows, pagesRead, new Map(), showTexts, Date.now() + 30_000);
   return {
     venue,
     today,
@@ -680,6 +781,8 @@ export async function previewVenue(venueId?: string) {
     pricesFromOtherPages: priced
       .filter(isSettled)
       .map(({ event_name, date, price_type, price_amount, price_confidence }) => ({ event_name, date, price_type, price_amount, price_confidence })),
+    // The genre step's answers, without what is known about who plays.
+    genres: Object.fromEntries(genres),
     // What the model copied from the page, to compare with the prices and genres kept above.
     quotes: rawEvents.map((e) => {
       const { event_name, price_text, genre_text, place_text, when_text } = e as Record<string, unknown>;

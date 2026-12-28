@@ -58,46 +58,57 @@ export function hourColumns(shows: EventWithVenue[]): { columns: HourColumn[]; u
 
 // ── Kinds of music ───────────────────────────────────────────────────────────
 
-export type StyleKey = "jam" | "jazz" | "roots" | "world" | "indie" | "hiphop" | "classical" | "dj" | "live";
+export type StyleKey = "jazz" | "indie" | "metal" | "pop" | "dj" | "jam" | "roots" | "hiphop" | "world" | "classical" | "live";
 
 const GENRE_STYLE: Record<(typeof GENRES)[number], StyleKey> = {
   jazz: "jazz",
+  rock: "indie",
+  metal: "metal",
+  pop: "pop",
+  electronic: "dj",
   blues: "roots",
   folk_country: "roots",
-  latin: "world",
-  global: "world",
-  rock: "indie",
-  punk_metal: "indie",
-  indie: "indie",
-  pop: "indie",
   hip_hop: "hiphop",
   rnb_soul: "hiphop",
+  latin: "world",
+  global: "world",
   classical: "classical",
-  electronic: "dj",
 };
 
-export const STYLES: { key: StyleKey; label: string }[] = [
-  { key: "jam", label: "Open mics and jams" },
-  { key: "jazz", label: "Jazz" },
-  { key: "roots", label: "Blues and roots" },
-  { key: "world", label: "Latin, Afro, Caribbean" },
-  { key: "indie", label: "Rock and indie" },
+/** The keys are in links people already have, so "indie" and "dj" keep theirs. */
+export const STYLES: { key: StyleKey; label: string; /** Also offered as a one-tap filter. */ oneTap?: true }[] = [
+  { key: "jazz", label: "Jazz", oneTap: true },
+  { key: "indie", label: "Rock", oneTap: true },
+  { key: "metal", label: "Metal", oneTap: true },
+  { key: "pop", label: "Pop", oneTap: true },
+  { key: "dj", label: "Electronic / dance", oneTap: true },
+  { key: "jam", label: "Open mics and jams", oneTap: true },
+  { key: "roots", label: "Blues, folk, country" },
   { key: "hiphop", label: "Hip-hop, soul, funk" },
+  { key: "world", label: "Latin, Afro, Caribbean" },
   { key: "classical", label: "Classical" },
-  { key: "dj", label: "DJs" },
   { key: "live", label: "Other live music" },
 ];
 
-/** Every style a show counts as. A show nothing is known about is "live". */
+/** The genre a show most likely is, or null when nothing shows it. */
+const mainGenre = (e: EventWithVenue) => GENRES.find((g) => g === e.genres?.[0]) ?? null;
+
+/**
+ * What a show counts as: its one most likely genre, plus open mic or jam. A DJ night is for dancing,
+ * so it is always "dj" too. A show nothing is known about is "live".
+ */
 export function stylesOf(e: EventWithVenue): StyleKey[] {
-  const styles = new Set<StyleKey>();
+  const genre = mainGenre(e);
+  const styles = new Set<StyleKey>(genre ? [GENRE_STYLE[genre]] : []);
   if (e.event_type === "open_mic" || e.event_type === "jam_session") styles.add("jam");
   if (e.event_type === "dj") styles.add("dj");
-  for (const g of e.genres ?? []) {
-    const style = GENRE_STYLE[g as keyof typeof GENRE_STYLE];
-    if (style) styles.add(style);
-  }
   return styles.size ? [...styles] : ["live"];
+}
+
+/** "Metal", or null when the genre isn't known. */
+export function genreLabel(e: EventWithVenue): string | null {
+  const genre = mainGenre(e);
+  return genre && !isKaraoke(e.event_name) ? GENRE_LABELS[genre] : null;
 }
 
 const TYPE_LABELS: Record<string, string> = {
@@ -109,11 +120,11 @@ const TYPE_LABELS: Record<string, string> = {
 
 /** "Jam session, jazz", or "Live music" when no genre is known. */
 export function styleLabel(e: EventWithVenue): string {
-  const genres = (e.genres ?? []).map((g) => GENRE_LABELS[g]).filter(Boolean);
+  const genre = genreLabel(e);
   if (isKaraoke(e.event_name)) return "Karaoke";
   const type = TYPE_LABELS[e.event_type] ?? "Live music";
-  if (!genres.length) return type;
-  return e.event_type === "live_band" ? genres.join(", ") : [type, ...genres].join(", ");
+  if (!genre) return type;
+  return e.event_type === "live_band" ? genre : `${type}, ${genre}`;
 }
 
 // ── Filters ──────────────────────────────────────────────────────────────────

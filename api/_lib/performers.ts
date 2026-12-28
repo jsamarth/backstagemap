@@ -6,11 +6,13 @@
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import OpenAI from "openai";
+import { genresIn, type Genre } from "./listingFacts.js";
 import { nycToday } from "./scrapeRules.js";
 import {
   combine,
   exactMusicBrainz,
   hideDecision,
+  genreIdsOf,
   isNameInText,
   isUsableName,
   linksFromMusicBrainz,
@@ -106,6 +108,77 @@ async function musicBrainzById(id: string): Promise<{ artist: MbArtist; relation
     `https://musicbrainz.org/ws/2/artist/${encodeURIComponent(id)}?inc=url-rels+tags&fmt=json`,
   );
   return { artist: data, relations: data.relations ?? [] };
+}
+
+// ---------- Genres ----------
+
+/** Up to two of our genres that a source's labels point to most. "house" alone counts as house music. */
+export function genresOfLabels(labels: string[]): Genre[] {
+  const votes = new Map<Genre, number>();
+  for (const label of labels) for (const g of genresIn(`${label} music`)) votes.set(g, (votes.get(g) ?? 0) + 1);
+  return [...votes].sort((a, b) => b[1] - a[1]).slice(0, 2).map(([g]) => g);
+}
+
+/** English names of Wikidata items, by id. */
+async function wikidataLabels(ids: string[]): Promise<Map<string, string>> {
+  const labels = new Map<string, string>();
+  for (let i = 0; i < ids.length; i += 50) {
+    const url = `https://www.wikidata.org/w/api.php?action=wbgetentities&format=json&languages=en&props=labels&ids=${ids.slice(i, i + 50).join("|")}`;
+    const data = await getJson<{ entities?: Record<string, WdEntity> }>(url);
+    for (const e of Object.values(data.entities ?? {})) if (e.labels?.en) labels.set(e.id, e.labels.en.value);
+  }
+  return labels;
+}
+
+type Known = { id: string; evidence: string | null; wikidata_id: string | null; musicbrainz_id: string | null };
+
+/**
+ * What the sources say each confirmed musician plays. Only our own broad genre is kept, for the genre
+ * step (genres.ts). A performer that a source didn't answer for is left out, to be asked about again.
+ */
+export async function genresOfPerformers(performers: Known[], deadline: number): Promise<Map<string, Genre[]>> {
+  const entities: WdEntity[] = [];
+  const wdIds = [...new Set(performers.flatMap((p) => p.wikidata_id ?? []))];
+  for (let i = 0; i < wdIds.length; i += 50) entities.push(...(await wikidataEntities(wdIds.slice(i, i + 50))));
+  const genreIds = new Map(entities.map((e) => [e.id, genreIdsOf(e)]));
+  const labels = await wikidataLabels([...new Set([...genreIds.values()].flat())]);
+
+  const found = new Map<string, Genre[]>();
+  for (const p of performers) {
+    if (Date.now() > deadline) break;
+    const fromWikidata = genresOfLabels((genreIds.get(p.wikidata_id ?? "") ?? []).flatMap((id) => labels.get(id) ?? []));
+    if (fromWikidata.length > 0 || !p.musicbrainz_id) {
+      found.set(p.id, fromWikidata);
+      continue;
+    }
+    try {
+      const { artist } = await musicBrainzById(p.musicbrainz_id);
+      const tags = (artist.tags ?? []).sort((a, b) => (b.count ?? 0) - (a.count ?? 0)).slice(0, 6);
+      found.set(p.id, genresOfLabels(tags.map((t) => t.name)));
+    } catch (err) {
+      console.warn(`[performers] genres failed for ${p.musicbrainz_id}: ${(err as Error).message}`);
+    }
+  }
+  return found;
+}
+
+/** Adds genres to performers that have none noted yet, newest first. A dry run only returns what it found. */
+export async function noteGenres(supabase: SupabaseClient, limit: number, deadline: number, dryRun = false) {
+  const { data, error } = await supabase
+    .from("performers")
+    .select("id, name, evidence, wikidata_id, musicbrainz_id")
+    .eq("kind", "musician")
+    .not("evidence", "ilike", "%; genres:%")
+    .order("created_at", { ascending: false })
+    .limit(limit);
+  if (error) throw new Error(error.message);
+  const rows = (data ?? []) as (Known & { name: string })[];
+  const found = await genresOfPerformers(rows, deadline);
+  for (const p of dryRun ? [] : rows) {
+    const genres = found.get(p.id);
+    if (genres) await supabase.from("performers").update({ evidence: `${p.evidence}; genres: ${genres.join(", ") || "none"}` }).eq("id", p.id);
+  }
+  return rows.flatMap((p) => (found.has(p.id) ? [`${p.name}: ${found.get(p.id)!.join(", ") || "none"}`] : []));
 }
 
 // ---------- One performer ----------
@@ -354,6 +427,8 @@ export interface PerformerBatchSummary {
   rechecked: number;
   /** Of those, how many turned out not to be a sure match. */
   unlinked: number;
+  /** Musicians whose genres were looked up. */
+  genres: number;
   errors: number;
   seconds: number;
 }
@@ -371,6 +446,7 @@ export async function runPerformerBatch(opts: { maxEvents: number; maxLookups: n
     hidden: [],
     rechecked: 0,
     unlinked: 0,
+    genres: 0,
     errors: 0,
     seconds: 0,
   };
@@ -491,6 +567,12 @@ export async function runPerformerBatch(opts: { maxEvents: number; maxLookups: n
   );
   summary.rechecked = old.rechecked + rest.rechecked;
   summary.unlinked = old.unlinked + rest.unlinked;
+  try {
+    // The function is stopped at 300 seconds, so this ends well before.
+    summary.genres = (await noteGenres(supabase, 50, Math.min(Date.now() + 45_000, started + opts.budgetMs + 40_000))).length;
+  } catch (err) {
+    console.warn(`[performers] genres failed: ${(err as Error).message}`);
+  }
   summary.seconds = Math.round((Date.now() - started) / 1000);
   return summary;
 }

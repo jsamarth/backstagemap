@@ -1,6 +1,7 @@
 import { queue, schedules, schemaTask } from "@trigger.dev/sdk";
 import { z } from "zod";
 import { coverageReport, robotsReport } from "../../api/_lib/coverage";
+import { genreBacklog } from "../../api/_lib/genres";
 import { openaiClient, previewVenue, runScrapeBatch } from "../../api/_lib/pipeline";
 import { nycToday } from "../../api/_lib/scrapeRules";
 import { serviceClient } from "../../api/_lib/supabase";
@@ -48,6 +49,23 @@ export const vetListings = schedules.task({
   run: async () => {
     const summary = await vetBacklog(serviceClient(), openaiClient(), nycToday());
     console.log("[vet-listings]", summary);
+    return summary;
+  },
+});
+
+/**
+ * Every scrape also decides its shows' genres. This does it for shows saved before that step existed,
+ * for scrapes where it failed, and again once more is known about who plays.
+ */
+export const findGenres = schedules.task({
+  id: "find-genres",
+  cron: { pattern: "5,35 * * * *", timezone: "America/New_York", environments: ["PRODUCTION"] },
+  queue: scraper,
+  maxDuration: MAX_SECONDS,
+  retry: { maxAttempts: 1 },
+  run: async () => {
+    const summary = await genreBacklog(serviceClient(), openaiClient(), nycToday());
+    console.log("[find-genres]", summary);
     return summary;
   },
 });

@@ -54,7 +54,7 @@ export function FiltersSheet() {
           ))}
         </Group>
       )}
-      <Group title="Style">
+      <Group title="Genre">
         {STYLES.filter(({ key }) => has.has(key) || filters.styles.includes(key)).map(({ key, label }) => (
           <Option
             key={key}

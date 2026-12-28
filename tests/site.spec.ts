@@ -143,8 +143,8 @@ for (const { option, shows } of filterCases) {
 }
 
 test("a link opens the map with its filters on, says so, and keeps the ad's tags", async ({ page }) => {
-  await page.goto("/?night=tonight&styles=jazz,roots,world,indie,hiphop,classical,live&utm_medium=cpc&utm_term=live%20music");
-  await expect(main(page).getByText("Hiding: Open mics and jams, DJs.")).toBeInViewport({ ratio: 1 });
+  await page.goto("/?night=tonight&styles=jazz,metal,pop,roots,world,indie,hiphop,classical,live&utm_medium=cpc&utm_term=live%20music");
+  await expect(main(page).getByText("Hiding: Electronic / dance, Open mics and jams.")).toBeInViewport({ ratio: 1 });
   await expect(list(page).getByRole("listitem")).toHaveCount(2);
   await expect(list(page).getByRole("listitem")).toContainText(["Sample Headliner", "Sample Quartet"]);
   expect(page.url()).toContain("utm_medium=cpc&utm_term=live%20music");

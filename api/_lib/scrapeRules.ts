@@ -516,6 +516,8 @@ type ModelEvent = z.infer<typeof ModelEventSchema>;
 /** A show ready to save: its price, genres and type are backed by words on the page. */
 export type ExtractedEvent = Omit<ModelEvent, "price_text" | "price_type" | "price_amount" | "genre_text" | "place_text" | "when_text"> & Price & {
   genres: Genre[];
+  /** The page's own words for the kind of music. Not saved: genres.ts reads them. */
+  genre_words?: string | null;
   /** Later sets of the same show that day, as HH:MM. */
   later_times: string[];
 };
@@ -552,6 +554,7 @@ export function mergeShows(events: ExtractedEvent[]): ExtractedEvent[] {
       price_confidence: better.price_confidence,
       price_checked_at: better.price_checked_at,
       genres: first.genres.length > 0 ? first.genres : e.genres,
+      genre_words: first.genre_words ?? e.genre_words,
     });
   }
   return [...shows.values()];
@@ -687,6 +690,7 @@ export function cleanEvents(
     if (isOldPhoto(e.event_name, page, today)) continue;
     if (isHere && !isHere({ event_name: e.event_name, place: quoteOnPage(place_text, page) })) continue;
     const quote = quoteOnPage(price_text, page);
+    const genre_words = quoteOnPage(genre_text, page);
     for (const date of dates) {
       if (date < today || date > last || isWrongNight(e.event_name, date)) continue;
       const price = priceFromQuote(quote, { type: price_type, amount: price_amount });
@@ -699,7 +703,8 @@ export function cleanEvents(
         date,
         event_type: eventTypeFrom(e.event_type, e.event_name, e.description),
         ...price,
-        genres: genresIn(e.event_name, e.artist_name, quoteOnPage(genre_text, page)),
+        genres: genresIn(e.event_name, e.artist_name, genre_words),
+        genre_words,
         later_times: [],
       });
     }

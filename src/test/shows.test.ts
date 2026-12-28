@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import shapes from "@/data/areas.json";
 import { areaName } from "@/lib/areas";
 import { makeSample } from "@/lib/sampleData";
-import { areaCounts, byVenue, hourColumns, isAt, matches, NO_FILTERS, searchShows } from "@/lib/shows";
+import { areaCounts, byVenue, genreLabel, hourColumns, isAt, matches, NO_FILTERS, searchShows, styleLabel, stylesOf } from "@/lib/shows";
 import type { EventWithVenue } from "@/types";
 import { getNeighborhoodFromCoords } from "@/trigger/lib/geo";
 
@@ -52,6 +52,17 @@ describe("filters", () => {
     expect(matches(unlisted, { ...NO_FILTERS, prices: ["free"] })).toBe(false);
     expect(matches(unlisted, { ...NO_FILTERS, prices: ["paid"] })).toBe(false);
     expect(matches(unlisted, NO_FILTERS)).toBe(true);
+  });
+
+  it("counts a show as its one most likely genre, and a DJ night as dance too", () => {
+    expect(stylesOf(show({ genres: ["metal", "rock"] }))).toEqual(["metal"]);
+    expect(stylesOf(show({ genres: ["hip_hop"], event_type: "dj" }))).toEqual(["hiphop", "dj"]);
+    expect(stylesOf(show({ genres: ["jazz"], event_type: "jam_session" }))).toEqual(["jazz", "jam"]);
+    expect(stylesOf(show())).toEqual(["live"]);
+    expect(genreLabel(show({ genres: ["metal"] }))).toBe("Metal");
+    expect(genreLabel(show())).toBeNull();
+    expect(styleLabel(show({ genres: ["electronic"], event_type: "dj" }))).toBe("DJ, Electronic");
+    expect(styleLabel(show())).toBe("Live music");
   });
 
   it("finds shows by style and by neighborhood", () => {

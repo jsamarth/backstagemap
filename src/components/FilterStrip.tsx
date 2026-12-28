@@ -50,7 +50,7 @@ export function FilterStrip({ shows, children }: FilterStripProps) {
         >
           Free
         </button>
-        {STYLES.filter(({ key }) => key !== "live" && (has.has(key) || filters.styles.includes(key))).map(({ key, label }) => (
+        {STYLES.filter(({ key, oneTap }) => (oneTap && has.has(key)) || filters.styles.includes(key)).map(({ key, label }) => (
           <button
             key={key}
             type="button"
