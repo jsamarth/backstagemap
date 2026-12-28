@@ -4,6 +4,7 @@ import { useLinkedView } from "@/hooks/useLinkedView";
 import { useOpened } from "@/hooks/useOpened";
 import { SiteContext, type Sheet, type Site } from "@/hooks/useSite";
 import { nycTonight } from "@/lib/dates";
+import { cameBackWith } from "@/lib/account";
 import { countHumanAction, type VisitorAction } from "@/lib/humanVisits";
 import { NO_FILTERS, type Filters, type TimeOfDay } from "@/lib/shows";
 
@@ -11,8 +12,8 @@ export function SiteProvider({ children }: { children: ReactNode }) {
   const tonight = nycTonight();
   const bookmarks = useBookmarks();
   const opened = useOpened();
-  const [picked, setPicked] = useState(tonight);
-  const [pickedFilters, setFilters] = useState<Filters>(NO_FILTERS);
+  const [picked, setPicked] = useState(cameBackWith?.date ?? tonight);
+  const [pickedFilters, setFilters] = useState<Filters>(cameBackWith?.filters ?? NO_FILTERS);
   const [time, setTime] = useState<TimeOfDay | null>(null);
   const [sheet, setSheet] = useState<Sheet | null>(null);
   const { view, isLooking, note, leave } = useLinkedView();
@@ -40,7 +41,7 @@ export function SiteProvider({ children }: { children: ReactNode }) {
       ...opened,
       toggleSaved: (show) => {
         if (!bookmarks.isSaved(show.id)) countHumanAction("save_show");
-        bookmarks.toggleSaved(show);
+        return bookmarks.toggleSaved(show);
       },
       tonight,
       date,
@@ -61,7 +62,7 @@ export function SiteProvider({ children }: { children: ReactNode }) {
     };
     // The two hooks return a new object each render; their contents only change with these.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [bookmarks.saved, opened.opened, tonight, date, filters, time, sheet, !view, isLooking, note]);
+  }, [bookmarks.saved, bookmarks.toggleSaved, bookmarks.isLoadingSaved, bookmarks.savedFailed, opened.opened, tonight, date, filters, time, sheet, !view, isLooking, note]);
 
   return <SiteContext.Provider value={site}>{children}</SiteContext.Provider>;
 }

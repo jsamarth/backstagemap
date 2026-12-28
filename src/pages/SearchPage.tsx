@@ -2,6 +2,7 @@ import { useDeferredValue, useEffect, useMemo, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { LoadError } from "@/components/LoadError";
 import { ShowRow } from "@/components/ShowRow";
+import { SignInPrompt } from "@/components/SignInPrompt";
 import { Skeleton } from "@/components/Skeleton";
 import { usePageTitle } from "@/hooks/usePageTitle";
 import { useShows } from "@/hooks/useShows";
@@ -24,7 +25,7 @@ export default function SearchPage() {
   const navigate = useNavigate();
   const [query, setQuery] = useState<string>(state?.query ?? "");
   const asked = useDeferredValue(query);
-  const { shows, isLoading, loadFailed, retry } = useShows(tonight, null);
+  const { shows, isLoading, isLimited, loadFailed, retry } = useShows(tonight, null);
   usePageTitle("Search live music in NYC");
 
   const found = useMemo(() => searchShows(shows, asked), [shows, asked]);
@@ -88,7 +89,9 @@ export default function SearchPage() {
             {found.length > 0 && (
               <section aria-label="Shows" className="pt-9">
                 <h2 className={`${H2} pb-4`}>
-                  {found.length} upcoming {found.length === 1 ? "show" : "shows"}
+                  {found.length} {isLimited ? "" : "upcoming "}
+                  {found.length === 1 ? "show" : "shows"}
+                  {isLimited && " tonight"}
                 </h2>
                 <ul>
                   {found.slice(0, MOST_SHOWS).map((e) => (
@@ -100,8 +103,13 @@ export default function SearchPage() {
             )}
             {nothing && (
               <p className="max-w-[700px] pt-9 text-lg">
-                Nothing coming up matches that. Try a venue name, an artist or a neighborhood.
+                Nothing {isLimited ? "on tonight" : "coming up"} matches that. Try a venue name, an artist or a neighborhood.
               </p>
+            )}
+            {isLimited && (
+              <div className="pt-9">
+                <SignInPrompt title="Search every coming night" />
+              </div>
             )}
           </>
         ))

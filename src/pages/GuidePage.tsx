@@ -4,6 +4,7 @@ import { LoadError } from "@/components/LoadError";
 import { PageHead } from "@/components/PageHead";
 import { BARS_KEY } from "@/components/Price";
 import { ShowRow } from "@/components/ShowRow";
+import { SignInPrompt } from "@/components/SignInPrompt";
 import { Skeleton } from "@/components/Skeleton";
 import { usePageTitle } from "@/hooks/usePageTitle";
 import { useShows } from "@/hooks/useShows";
@@ -18,7 +19,7 @@ export default function GuidePage() {
   const guide = GUIDES.find((g) => g.path === pathname) ?? GUIDES[0];
   const { tonight } = useSite();
   const last = guide.when === "week" ? addDaysISO(tonight, 6) : tonight;
-  const { shows, isLoading, loadFailed, retry } = useShows(tonight, last);
+  const { shows, isLoading, isLimited, loadFailed, retry } = useShows(tonight, last);
   const list = useMemo(() => shows.filter(guide.matches), [shows, guide]);
   usePageTitle(guide.title);
 
@@ -28,8 +29,8 @@ export default function GuidePage() {
     : loadFailed
       ? undefined
       : list.length === 0
-        ? [`Nothing listed ${guide.when === "week" ? "this week" : "tonight"}.`, "Venues often post theirs late."]
-        : guide.when === "week"
+        ? [`Nothing listed ${guide.when === "week" && !isLimited ? "this week" : "tonight"}.`, !isLimited && "Venues often post theirs late."]
+        : guide.when === "week" && !isLimited
           ? [`${list.length} listed, ${monthDay(tonight)} to ${monthDay(last)}.`, BARS_KEY]
           : [`${list.length} listed on ${longDay(tonight)}.`, first && `The first starts at ${first}.`, BARS_KEY];
 
@@ -46,6 +47,11 @@ export default function GuidePage() {
               <ShowRow key={e.id} show={e} dated={guide.when === "week"} />
             ))}
           </ul>
+          {isLimited && (
+            <div className="pt-7">
+              <SignInPrompt title="See the rest of the week" />
+            </div>
+          )}
           <h2 className={`${H2} pb-4 pt-9`}>More like this</h2>
           <div className="flex flex-wrap gap-1.5">
             {GUIDES.map((g) => (

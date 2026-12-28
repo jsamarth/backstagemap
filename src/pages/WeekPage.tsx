@@ -9,7 +9,7 @@ import { BARS_KEY } from "@/components/Price";
 import { ShowCell } from "@/components/ShowCell";
 import { Skeleton } from "@/components/Skeleton";
 import { usePageTitle } from "@/hooks/usePageTitle";
-import { useShows } from "@/hooks/useShows";
+import { useNightCounts, useShows } from "@/hooks/useShows";
 import { useSite } from "@/hooks/useSite";
 import { addDaysISO } from "@/lib/dates";
 import { countShows, monthDay, shortDay, sortEvents } from "@/lib/eventFormat";
@@ -23,10 +23,11 @@ const sample = (shows: EventWithVenue[]) =>
   sortEvents([...shows].sort((a, b) => Number(b.price_type === "free") - Number(a.price_type === "free")).slice(0, SHOWN));
 
 export default function WeekPage() {
-  const { tonight, filters, setDate } = useSite();
+  const { tonight, filters, setDate, openSheet } = useSite();
   const navigate = useNavigate();
   const last = addDaysISO(tonight, 6);
-  const { shows, isLoading, loadFailed, retry } = useShows(tonight, last);
+  const { shows, isLoading, isLimited, loadFailed, retry } = useShows(tonight, last);
+  const counts = useNightCounts(isLimited);
   const nights = useMemo(
     () =>
       Array.from({ length: 7 }, (_, i) => {
@@ -61,6 +62,17 @@ export default function WeekPage() {
               <Column key={night} big={day} small={number} compact>
                 {isLoading ? (
                   <Skeleton />
+                ) : isLimited && night > tonight ? (
+                  <div className="max-md:pt-4 md:border-t md:pt-3">
+                    {counts && <p>{countShows(counts[night] ?? 0)}</p>}
+                    <button
+                      type="button"
+                      onClick={() => openSheet({ name: "account" })}
+                      className="min-h-11 text-left font-bold underline underline-offset-[3px]"
+                    >
+                      Sign in to see them
+                    </button>
+                  </div>
                 ) : (
                   <>
                     {shows.length ? (

@@ -1,6 +1,7 @@
 // Made-up venues and shows for preview sites, so a design can be tried without the live database.
 // Nothing here ships to the real site: main.tsx only loads it when VITE_SAMPLE_DATA is set.
 
+import { isListed } from "@api/_lib/listingFacts";
 import { NEIGHBORHOODS } from "@api/_lib/neighborhoods";
 import shapes from "@/data/areas.json";
 import { addDaysISO, nycTonight } from "@/lib/dates";
@@ -128,6 +129,16 @@ export function makeSample(tonight = nycTonight()): { venues: Venue[]; shows: Ev
   return { venues, shows: shows.sort((a, b) => (order(a) < order(b) ? -1 : 1)) };
 }
 
+/** How many made-up shows each night has. */
+export function sampleCounts(): Record<string, number> {
+  const counts: Record<string, number> = {};
+  for (const e of makeSample().shows) if (isListed(e)) counts[e.date] = (counts[e.date] ?? 0) + 1;
+  return counts;
+}
+
+/** What the made-up account saved, kept until the tab closes. */
+const SAVED_KEY = "backstagemap_sample_saved";
+
 /** Answers every database request on this page from the sample. Reads and writes never leave the browser. */
 export function answerWithSample(databaseUrl: string) {
   const { venues, shows } = makeSample();
@@ -139,12 +150,24 @@ export function answerWithSample(databaseUrl: string) {
     const request = new Request(input, init);
     const url = new URL(request.url);
     if (url.origin !== new URL(databaseUrl).origin) return realFetch(input, init);
+    const table = url.pathname.split("/").pop();
+    if (table === "bookmarks") {
+      const saved: string[] = JSON.parse(sessionStorage.getItem(SAVED_KEY) ?? "[]");
+      const keep = (ids: string[]) => sessionStorage.setItem(SAVED_KEY, JSON.stringify(ids));
+      if (request.method === "GET") return json(saved.map((id) => ({ events: shows.find((e) => e.id === id) })).filter((row) => row.events).reverse());
+      if (request.method === "POST") {
+        const added: { event_id: string }[] = await request.json();
+        keep([...new Set([...saved, ...added.map((row) => row.event_id)])]);
+      }
+      if (request.method === "DELETE") keep(saved.filter((id) => url.searchParams.get("event_id") !== `eq.${id}`));
+    }
     if (request.method !== "GET") return new Response(null, { status: 204 });
 
-    const table = url.pathname.split("/").pop();
     const rows: object[] = table === "events" ? shows : table === "venues" ? venues : [];
     const wanted = rows.filter((row) =>
       [...url.searchParams].every(([column, test]) => {
+        const oneOf = test.match(/^in\.\((.*)\)$/)?.[1].split(",");
+        if (oneOf) return oneOf.includes(String(row[column as keyof typeof row]));
         const [, how, value] = test.match(/^(eq|gte|lte)\.(.*)$/) ?? [];
         const actual = String(row[column as keyof typeof row]);
         return !how || (how === "eq" ? actual === value : how === "gte" ? actual >= value : actual <= value);

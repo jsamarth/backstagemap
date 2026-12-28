@@ -1,13 +1,16 @@
 import { useEffect, type CSSProperties } from "react";
 import { useTheme } from "next-themes";
-import { Bookmark, CalendarDays, Clock, Contrast, Map as MapIcon, Search, Star, type LucideIcon } from "lucide-react";
+import { Bookmark, CalendarDays, Clock, Contrast, Map as MapIcon, Search, Star, User, type LucideIcon } from "lucide-react";
 import { Link, NavLink, Outlet, useLocation, useNavigationType, useSearchParams } from "react-router-dom";
+import { AccountSheet } from "@/components/sheets/AccountSheet";
 import { DateSheet } from "@/components/sheets/DateSheet";
 import { FiltersSheet } from "@/components/sheets/FiltersSheet";
 import { ListingSheet } from "@/components/sheets/ListingSheet";
 import { ShareSheet } from "@/components/sheets/ShareSheet";
+import { useAccount } from "@/hooks/useAccount";
 import { useSite } from "@/hooks/useSite";
 import { useToast } from "@/hooks/use-toast";
+import { SIGN_IN_ON } from "@/lib/account";
 import { clearGoogleCookies } from "@/lib/consent";
 import { startChoices } from "@/lib/consentPanel";
 import { setCounted } from "@/lib/humanVisits";
@@ -43,13 +46,14 @@ const FOOTER = [
 const TOOL = "flex min-h-11 min-w-11 items-center justify-center gap-2 whitespace-nowrap px-2.5 font-semibold";
 
 function Header() {
-  const { saved, tonight, setDate, date } = useSite();
+  const { saved, tonight, setDate, date, openSheet } = useSite();
+  const account = useAccount();
   const { resolvedTheme, setTheme } = useTheme();
   const other = resolvedTheme === "dark" ? "light" : "dark";
 
   return (
     <header className="sticky top-0 z-30 flex h-[--top] items-center gap-2 border-b bg-background px-4 md:gap-4 md:px-7 xl:gap-7">
-      <Link to="/" className="flex min-h-11 items-center gap-2.5 whitespace-nowrap text-lg font-bold">
+      <Link to="/" className="flex min-h-11 items-center gap-2.5 whitespace-nowrap text-lg font-bold max-[359px]:gap-1.5 max-[359px]:text-base">
         <img src="/logo-no-bg.png" alt="" className="size-8 object-contain" />
         <span className="max-lg:md:sr-only">Backstage Map</span>
       </Link>
@@ -72,7 +76,7 @@ function Header() {
           </NavLink>
         ))}
       </nav>
-      <div className="ml-auto flex gap-1">
+      <div className="ml-auto flex gap-1 max-[359px]:gap-0">
         <Link to="/search" aria-label="Search" className={TOOL}>
           <Search className="size-5" aria-hidden />
           <span className="hidden xl:inline">Search</span>
@@ -85,6 +89,11 @@ function Header() {
           <Contrast className="size-5" aria-hidden />
           <span className="hidden capitalize xl:inline">{other}</span>
         </button>
+        {SIGN_IN_ON && (
+          <button type="button" onClick={() => openSheet({ name: "account" })} className={cn(TOOL, account === null && "bg-foreground text-background")}>
+            {account === null ? "Sign in" : <User className="size-5" aria-label="Your account" />}
+          </button>
+        )}
       </div>
     </header>
   );
@@ -200,6 +209,7 @@ export function Layout() {
       <Tabs />
       {sheet?.name === "filters" && <FiltersSheet />}
       {sheet?.name === "date" && <DateSheet />}
+      {sheet?.name === "account" && <AccountSheet />}
       {sheet?.name === "share" && <ShareSheet show={sheet.show} />}
       {sheet?.name === "listing" && <ListingSheet about={sheet.about} />}
     </div>

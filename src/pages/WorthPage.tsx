@@ -4,6 +4,7 @@ import { LoadError } from "@/components/LoadError";
 import { PageHead } from "@/components/PageHead";
 import { BARS_KEY, Price } from "@/components/Price";
 import { ShowName } from "@/components/ShowName";
+import { SignInPrompt } from "@/components/SignInPrompt";
 import { Skeleton } from "@/components/Skeleton";
 import { usePageTitle } from "@/hooks/usePageTitle";
 import { useShows } from "@/hooks/useShows";
@@ -17,7 +18,7 @@ import { showPath } from "@/lib/utils";
 export default function WorthPage() {
   const { tonight } = useSite();
   const last = addDaysISO(tonight, 6);
-  const { shows, isLoading, loadFailed, retry } = useShows(tonight, last);
+  const { shows, isLoading, isLimited, loadFailed, retry } = useShows(tonight, last);
   const best = useMemo(
     () => bestOfEachNight(shows, Array.from({ length: 7 }, (_, i) => addDaysISO(tonight, i))),
     [shows, tonight],
@@ -56,6 +57,11 @@ export default function WorthPage() {
               </li>
             );
           })}
+          {isLimited && (
+            <li className="border-t pt-7">
+              <SignInPrompt title="See a pick for every night" />
+            </li>
+          )}
         </ul>
       )}
     </>

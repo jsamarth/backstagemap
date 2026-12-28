@@ -9,6 +9,7 @@ import { PageHead } from "@/components/PageHead";
 import { BARS_KEY } from "@/components/Price";
 import { ShowCell } from "@/components/ShowCell";
 import { ShowRow } from "@/components/ShowRow";
+import { SignInPrompt } from "@/components/SignInPrompt";
 import { Skeleton } from "@/components/Skeleton";
 import { usePageTitle } from "@/hooks/usePageTitle";
 import { useShows } from "@/hooks/useShows";
@@ -21,7 +22,7 @@ const LOADING_HOURS = [12, 18, 19, 20, 21, 22, 23];
 
 export default function TonightPage() {
   const { date, tonight, filters, isLooking, linkNote } = useSite();
-  const { shows, isLoading: isFetching, loadFailed, retry } = useShows(date, date);
+  const { shows, isLoading: isFetching, isLocked, loadFailed, retry } = useShows(date, date);
   const isLoading = isFetching || isLooking;
   const matching = useMemo(() => shows.filter((e) => matches(e, filters)), [shows, filters]);
   const { columns, untimed } = useMemo(() => hourColumns(matching), [matching]);
@@ -35,7 +36,7 @@ export default function TonightPage() {
         lead={
           isLoading
             ? [`Loading ${longDay(date)}.`]
-            : loadFailed
+            : loadFailed || isLocked
               ? [`${longDay(date)}.`]
               : [
                   linkNote,
@@ -74,6 +75,10 @@ export default function TonightPage() {
         </Columns>
       ) : loadFailed ? (
         <LoadError onRetry={retry} />
+      ) : isLocked ? (
+        <div className="px-4 pb-16 pt-8 md:px-7 md:pb-20 md:pt-12">
+          <SignInPrompt night={date} />
+        </div>
       ) : matching.length === 0 ? (
         <NoMatches />
       ) : (
