@@ -46,15 +46,19 @@ export const isOutdated = (venueId: string): boolean => RULES[venueId]?.outdated
 export const readsOnePage = (venueId: string): boolean => RULES[venueId]?.onePage === true;
 
 /** Before this moment the scraper didn't know these rules, so what it saved then can be wrong. */
-export const RULES_SINCE = "2026-12-28T20:42:00.000Z";
+export const RULES_SINCE = "2026-12-28T23:10:00.000Z";
 
 /**
  * Venues to read once more after RULES_SINCE, ahead of their turn.
  * One that needs Firecrawl is tried again in each run until today's allowance has room.
  */
 export const REREAD = [
-  "5299898b-bf9f-4c76-b9f3-7ba42a92d55c", // On The 7: music on a Monday, when it is closed
-  "d4ff06ef-b926-4840-886c-ae9fb78f89aa", // Kissa Kissa: listening sessions were saved as jams
+  // These listed only the first night of a week-long run, or none.
+  "065b1acb-d7a3-4a24-a246-f690292b902f", // Village Vanguard
+  "0b067c83-ec2b-404c-bcb1-a425d4b36bdf", // Blue Note
+  "94d02416-4710-4acb-bfed-0d48d9987505", // Birdland Jazz Club
+  "a24ac54c-8ce7-4270-a835-2527a285ea5e", // Smoke Jazz & Supper Club
+  "aa376d70-3d11-4664-88c6-21b9c8217f6b", // Elsewhere: its club nights were missing
 ];
 
 /** True when finding no shows is a normal answer for this venue, so old ones can go at once. */

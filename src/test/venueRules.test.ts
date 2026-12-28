@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { isNotAShow, isWrongNight } from "../../api/_lib/listingFacts";
-import { cleanEvents, repeatingDates } from "../../api/_lib/scrapeRules";
+import { cleanEvents, repeatingDates, runDates } from "../../api/_lib/scrapeRules";
 import { entriesIn, placeCheck, scheduleOf, trustedText } from "../../api/_lib/venueRules";
 
 const HI_NOTE = "a76dcff0-b6f3-4e60-a2f0-73caeb768bc4";
@@ -163,5 +163,39 @@ describe("nights that repeat", () => {
     expect(dates({ ...trio, when_text: "Wednesdays" }, "Wednesdays\nTrio")).toEqual(["2026-12-30"]);
     expect(dates({ ...trio, date: "2027-01-06", when_text: "Wednesdays" }, "Wednesdays\nTrio")).toEqual(["2027-01-06"]);
     expect(dates({ ...trio, when_text: "Monday" }, "Trio")).toEqual(["2026-12-30"]);
+  });
+});
+
+describe("runs of several nights", () => {
+  it("lists every night of a week, also over New Year", () => {
+    expect(runDates("December 29 - January 3", "2026-12-29")).toEqual([
+      "2026-12-29", "2026-12-30", "2026-12-31", "2027-01-01", "2027-01-02", "2027-01-03",
+    ]);
+    expect(runDates("Tue, Jan 12 \u2013 Sun, Jan 17, 2027 8:00 PM & 10:00 PM", "2027-01-12")).toHaveLength(6);
+    expect(runDates("Tue, Jan 12 \u2013 Sun, Jan 17, 2027 8:00 PM", "2027-01-14")).toHaveLength(6);
+    expect(runDates("January 5th through 7th", "2027-01-05")).toEqual(["2027-01-05", "2027-01-06", "2027-01-07"]);
+    // Read during the run, after New Year.
+    expect(runDates("December 29 - January 3", "2027-01-02")).toHaveLength(6);
+  });
+
+  it("only trusts the named days of a long range", () => {
+    expect(runDates("Dec 28 - Feb 7", "2026-12-30")).toEqual(["2026-12-28", "2027-02-07"]);
+  });
+
+  it("leaves single days and other dates alone", () => {
+    for (const when of ["Jan 5 - 8 PM", "Jan 5 - 7 & 9:30 PM", "Tue, Jan 5", "Mondays", "Jan 31 - 5", "Feb 27 - Feb 31"]) {
+      expect(runDates(when, "2027-01-05")).toBeNull();
+    }
+    expect(runDates("Jan 12 - 17", "2027-01-05")).toBeNull();
+  });
+
+  it("saves the nights from today on, each with every set", () => {
+    const page = "December 26 - January 1 Chris Potter Quartet 8 PM and 10 PM";
+    const raw = ["20:00", "22:00"].map((time_start) =>
+      show("Chris Potter Quartet", { date: "2026-12-28", time_start, when_text: "December 26 - January 1" }),
+    );
+    const out = cleanEvents(raw, "2026-12-28", page);
+    expect(out.map((e) => e.date)).toEqual(["2026-12-28", "2026-12-29", "2026-12-30", "2026-12-31", "2027-01-01"]);
+    expect(out[0].later_times).toEqual(["22:00"]);
   });
 });
