@@ -100,6 +100,9 @@ describe("listings that aren't shows", () => {
     expect(isWrongNight("Friday Artist Showcase @ Unveiled", "2027-01-06")).toBe(true);
     expect(isWrongNight("Friday Artist Showcase @ Unveiled", "2027-01-08")).toBe(false);
     expect(isWrongNight("THURSDAY: Full City Devolucion", "2027-01-19")).toBe(false);
+    expect(isWrongNight("Latin Wednesdays", "2026-12-28")).toBe(true);
+    expect(isWrongNight("Latin Wednesdays", "2026-12-30")).toBe(false);
+    expect(isWrongNight("Happy Mondays", "2026-12-30")).toBe(false);
   });
 });
 
@@ -140,6 +143,11 @@ describe("nights that repeat", () => {
     const desert = "ca06d06b-c170-44c0-98ee-64325a64a48d";
     expect(dates(show("BUCKAROO", { date: "2026-12-31" }), "SUNDAYS\nBUCKAROO", desert)).toEqual(["2026-12-27"]);
     expect(dates(show("BABY BUCK LINE DANCING", { date: "2026-12-30" }), "BABY BUCK LINE DANCING", desert)).toEqual(["2026-12-30"]);
+  });
+
+  it("moves a night whose name gives its day", () => {
+    const page = "Mon, Dec 28\nLatin Wednesdays\n10pm";
+    expect(dates(show("Latin Wednesdays", { date: "2026-12-28" }), page)).toEqual(["2026-12-30"]);
   });
 
   it("lists On The 7's music on each of its nights", () => {

@@ -4,6 +4,7 @@ import { coverageReport, robotsReport } from "../../api/_lib/coverage";
 import { genreBacklog } from "../../api/_lib/genres";
 import { openaiClient, previewVenue, runScrapeBatch } from "../../api/_lib/pipeline";
 import { noteGenres } from "../../api/_lib/performers";
+import { hideRepeats } from "../../api/_lib/repeats";
 import { nycToday } from "../../api/_lib/scrapeRules";
 import { serviceClient } from "../../api/_lib/supabase";
 import { vetBacklog } from "../../api/_lib/vetting";
@@ -40,6 +41,7 @@ export const scrapeVenues = schedules.task({
 /**
  * Every scrape vets its own shows. This catches the ones it couldn't: shows saved before the vetting
  * step existed, and scrapes where the model gave no answer. Usually there is nothing to do.
+ * Then it hides shows that are listed twice.
  */
 export const vetListings = schedules.task({
   id: "vet-listings",
@@ -48,7 +50,9 @@ export const vetListings = schedules.task({
   maxDuration: MAX_SECONDS,
   retry: { maxAttempts: 1 },
   run: async () => {
-    const summary = await vetBacklog(serviceClient(), openaiClient(), nycToday());
+    const supabase = serviceClient();
+    const vetted = await vetBacklog(supabase, openaiClient(), nycToday());
+    const summary = { ...vetted, repeats: await hideRepeats(supabase, nycToday()) };
     console.log("[vet-listings]", summary);
     return summary;
   },
