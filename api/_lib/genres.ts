@@ -254,6 +254,15 @@ export async function judgeGenres(openai: OpenAI, venueName: string, listings: L
       const words = typeof row.words === "string" && row.words !== "null" ? row.words : null;
       const clue = String(row.clue);
       const sure = genre !== null && holds(listing, clue, words, `${venueName} | ${venue}`);
+      if (sure && clue === "known_act") {
+        // The headliner decides. A smaller act that plays something else is often a namesake.
+        const [headliner] = billed(listing);
+        const plays = quotable(listing.event_name).startsWith(quotable(headliner.name)) ? genresIn(headliner.note) : [];
+        if (plays.length === 1) {
+          answers.set(listingKey(listing), { genre: plays[0], clue, words: headliner.name });
+          continue;
+        }
+      }
       answers.set(listingKey(listing), { genre: sure ? genre : null, clue: genre && !sure ? `${clue}, not backed up (${genre})` : clue, words });
     }
   };

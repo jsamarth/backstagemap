@@ -102,6 +102,13 @@ describe("the genre step", () => {
     expect(genreFor(shows[0], elsewhere)).toEqual([]);
   });
 
+  it("goes with the headliner when acts play different genres", async () => {
+    const acts = [{ name: "Militia", note: "American hip-hop group", genres: [] }, { name: "Orbital Strike", note: "Hardcore punk band", genres: [] }];
+    const show = listing("Orbital Strike, Militia", { acts });
+    const got = await judgeGenres(model({ [show.event_name]: { genre: "hip_hop", clue: "known_act", words: "Militia" } }), "The Pit", [show]);
+    expect(genreFor(show, got)).toEqual(["metal"]);
+  });
+
   it("falls back to what a source files the first act under", async () => {
     const acts = [{ name: "Iron Larder", note: "band", genres: ["metal" as const] }, { name: "Mina Vale", note: "singer", genres: ["pop" as const, "rock" as const] }];
     const show = listing("Mina Vale • Iron Larder", { acts });
