@@ -4,7 +4,7 @@
 import { normalizeName } from "./scrapeRules.js";
 
 type VenueRule = {
-  /** The page still shows old events without a year, so nothing on it can be trusted. */
+  /** The page shows old events, or no dates at all, so nothing on it can be trusted. */
   outdated?: true;
   /** The schedule tags every entry with a room, and only this one is open to the public. */
   publicRoom?: string;
@@ -23,6 +23,10 @@ const RULES: Record<string, VenueRule> = {
   "562ffa3b-ccc4-4fad-b9ca-6e907b12d6e1": { outdated: true },
   // Marian's Brooklyn: every event on its page is from 2023. Checked 2026-12-26.
   "068ab9e0-abc7-47e7-b5bc-1d71854cea79": { outdated: true },
+  // Unveiled New York: its events page prints no dates, so ours were guesses. Checked 2026-12-26.
+  "75af5a5d-c786-46a3-943b-7e8c22bc9473": { outdated: true },
+  // Duff's: its Peter Steele tribute nights are from 2013 to 2017. Checked 2026-12-26.
+  "03efeff3-e61d-4767-af4d-255b3356e5af": { outdated: true },
   // Hi-Note Radio (hnt.fm): "Radio" and "The Booth" are broadcasts. Only "The Room" has an audience.
   "a76dcff0-b6f3-4e60-a2f0-73caeb768bc4": { publicRoom: "The Room" },
   // Candlelight Concerts: about eight churches and halls. Our pin is at 157 Montague St.
@@ -40,14 +44,17 @@ export const isOutdated = (venueId: string): boolean => RULES[venueId]?.outdated
 export const readsOnePage = (venueId: string): boolean => RULES[venueId]?.onePage === true;
 
 /** Before this moment the scraper didn't know these rules, so what it saved then can be wrong. */
-export const RULES_SINCE = "2026-12-27T14:45:00.000Z";
+export const RULES_SINCE = "2026-12-28T20:04:00.000Z";
 
 /**
  * Venues to read once more after RULES_SINCE, ahead of their turn.
  * One that needs Firecrawl is tried again in each run until today's allowance has room.
  */
 export const REREAD = [
-  "839eeaac-1e20-47b0-8080-abe7ffab8eca", // Cafe Wha?: an under-21 menu was read as the price
+  // Their listings are to come off the site at the next run, not weeks from now.
+  "75af5a5d-c786-46a3-943b-7e8c22bc9473", // Unveiled New York
+  "03efeff3-e61d-4767-af4d-255b3356e5af", // Duff's
+  "068ab9e0-abc7-47e7-b5bc-1d71854cea79", // Marian's Brooklyn
 ];
 
 /** True when finding no shows is a normal answer for this venue, so old ones can go at once. */

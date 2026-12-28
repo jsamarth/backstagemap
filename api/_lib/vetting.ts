@@ -42,11 +42,20 @@ export type Candidate = {
   genres?: string[] | null;
   /** What is known about who plays, when a performer is a confirmed musician. */
   notes?: string[];
+  /** Why the performer check hid it. */
+  hidden_reason?: string | null;
 };
+
+/**
+ * The performer check also hides a show when its performer's name belongs to an actor or a comedian,
+ * though the listing says nothing of the kind. A jazz bassist can share a name with an actress, so
+ * the vetting model hears of the match and decides.
+ */
+const NAME_MATCH = /^Not a music show\. Evidence: /;
 
 /** Names that settle it, whatever the model says. */
 const SURE_MUSIC =
-  /\b(?:live (?:music|band|jazz)|karaoke|djs?|open decks|jam session|open jam|seisi[uú]n|(?:big |house )?band|trio|quartet|quintet|sextet|nonet|orchestra|philharmonic|album release|record release)\b/i;
+  /\b(?:live (?:music|band|jazz)|karaoke|djs?|open decks|jam session|open jam|piano bar|seisi[uú]n|(?:big |house )?band|trio|quartet|quintet|sextet|nonet|orchestra|philharmonic|album release|record release)\b/i;
 
 /** The page's words around a name. */
 export function nearby(name: string, page: string): string {
@@ -58,15 +67,29 @@ export function nearby(name: string, page: string): string {
     .trim();
 }
 
+/**
+ * Whether a place mostly has music, from the kinds of all its shows. A nightclub's "New Year's Eve"
+ * is a night of music even when its page doesn't say so. A cocktail bar's may be only a toast.
+ */
+export function booksMusic(venueName: string, kinds: string[]): boolean {
+  if (isMusicVenue(venueName)) return true;
+  const music = kinds.filter((k) => (MUSIC_KINDS as readonly string[]).includes(k)).length;
+  return kinds.length >= 4 && music / kinds.length >= 0.6;
+}
+
 /** Why a listing is hidden, or null to show it. */
-export function vetReason(show: Candidate, kind: string, words: string | null, venueName: string): string | null {
+export function vetReason(show: Candidate, kind: string, words: string | null, atMusicPlace: boolean): string | null {
   const because = (what: string) => `${PREFIX}${what.replace(/_/g, " ")}${words ? ` ("${words}")` : ""}`.slice(0, 300);
   if (isNotAShow(show.event_name)) return because("not a show");
   if ((MUSIC_KINDS as readonly string[]).includes(kind)) return null;
-  const hasMusician = (show.notes ?? []).length > 0;
-  if (SURE_MUSIC.test(show.event_name) || hasMusician) return null;
-  // Nothing says what it is. A music venue gets the benefit of the doubt, a bar doesn't.
-  if (kind === "unclear") return isMusicVenue(venueName) || (show.genres ?? []).length > 0 ? null : because("no sign of music");
+  if (SURE_MUSIC.test(show.event_name) || (show.notes ?? []).length > 0) return null;
+  const isDj = show.event_type === "dj";
+  // Nothing says what it is. A place that books music gets the benefit of the doubt, a bar doesn't.
+  if (kind === "unclear") {
+    const doubted = NAME_MATCH.test(show.hidden_reason ?? "");
+    return ((atMusicPlace || isDj) && !doubted) || (show.genres ?? []).length > 0 ? null : because("no sign of music");
+  }
+  if (atMusicPlace && (kind === "holiday_or_party_without_music" || (kind === "food_or_drink" && isDj))) return null;
   return because(kind);
 }
 
@@ -80,13 +103,13 @@ Music kinds:
 - concert_or_other_music: concerts, recitals, opera, tributes, music festivals, album listening sessions, parties where the listing names live music or a DJ.
 
 Not music:
-- food_or_drink: specials, happy hours, tastings, brunches and dinners with no music named, such as "$1 Wing Mondays".
-- trivia_or_games, comedy (including stand-up comedians and comedy open mics), theater_or_variety (plays, musicals, drag bingo, magic, puppets, improv, variety), film_or_tv, talk_or_reading (talks, podcasts, poetry, storytelling), class_or_workshop (including dance classes), sports (including watch parties), art_or_market, private_or_notice (closures, private events, headings, "tickets").
-- holiday_or_party_without_music: only a holiday or a party, with no music, DJ, act or dancing named in the listing.
-- other_not_music: anything else that isn't music.
+- food_or_drink: specials, happy hours without a DJ or act, tastings, brunches and dinners with no music named, such as "$1 Wing Mondays".
+- trivia_or_games, comedy (including stand-up comedians and comedy open mics), theater_or_variety (plays, musicals, drag shows, magic, mind reading, puppets, improv, variety), film_or_tv, talk_or_reading (talks, interviews, podcasts, poetry, storytelling), class_or_workshop (including dance classes and line dancing lessons), sports (including watch parties), art_or_market, private_or_notice (closures, private events, headings, "tickets").
+- holiday_or_party_without_music: only a holiday or a party, with no music, DJ, act or dancing named in the listing. "New Year's Eve with Summer Fling" names an act, so it is an act.
+- other_not_music: something else that you can name and that isn't music. A name you don't know, on a calendar of shows, is an act or "unclear", never this.
 
 Use "unclear" when the listing doesn't show whether there is music. Never assume music because the place is a bar.
-Judge each listing by its own words, not by the ones next to it. You may use what you know about a named performer, for example that someone is a stand-up comedian.
+Judge each listing by its own words, not by the ones next to it. You may use what you know about a named performer, for example that someone is a stand-up comedian. When a listing says that someone with the performer's name is an actor or something else, it can be another person: at a jazz club or a concert hall it usually is, and the show is an act. A comedian or podcaster at a theater usually is that person.
 - words: copy up to 8 words from the listing that decided it, or null.
 Return every listing once, with its number.`;
 
@@ -121,6 +144,9 @@ function describe(show: Candidate, i: number, page: string): string {
     `${i + 1}. ${show.event_name}`,
     show.artist_name && show.artist_name !== show.event_name ? `performer: ${show.artist_name}` : "",
     show.description ? `description: ${show.description.replace(/\s+/g, " ").slice(0, 200)}` : "",
+    NAME_MATCH.test(show.hidden_reason ?? "")
+      ? `someone with this name, maybe another person: ${show.hidden_reason!.replace(NAME_MATCH, "").slice(0, 150)}`
+      : "",
     show.notes?.length ? `known about the performer: ${show.notes.slice(0, 2).join("; ")}` : "",
   ];
   const around = nearby(show.event_name, page);
@@ -139,7 +165,7 @@ export async function vetShows(
   page = "",
 ): Promise<Map<string, string | null>> {
   const byName = [...new Map(shows.map((s) => [s.event_name, s])).values()];
-  const reasons = new Map<string, string | null>();
+  const answers = new Map<string, { kind: Kind; words: string | null }>();
   const ask = (list: Candidate[]) => {
     const chunks = Array.from({ length: Math.ceil(list.length / CHUNK) }, (_, i) => list.slice(i * CHUNK, (i + 1) * CHUNK));
     return Promise.all(chunks.map(askChunk));
@@ -172,26 +198,34 @@ export async function vetShows(
       const show = chunk[Number(row?.number) - 1];
       const kind = String(row?.kind) as Kind;
       if (!show || !KINDS.includes(kind)) continue;
-      reasons.set(
-        show.event_name,
-        vetReason(show, kind, typeof row.words === "string" && row.words ? row.words : null, venueName),
-      );
+      // The model sometimes writes the word null.
+      const words = typeof row.words === "string" && row.words && row.words !== "null" ? row.words : null;
+      answers.set(show.event_name, { kind, words });
     }
   };
   await ask(byName);
-  if (byName.length > 0 && reasons.size === 0) throw new Error("The vetting model gave no answer");
+  if (byName.length > 0 && answers.size === 0) throw new Error("The vetting model gave no answer");
   // On a long list the model sometimes skips a few, so those are asked about once more.
-  const skipped = byName.filter((s) => !reasons.has(s.event_name));
+  const skipped = byName.filter((s) => !answers.has(s.event_name));
   if (skipped.length > 0) await ask(skipped);
-  return reasons;
+  const atMusicPlace = booksMusic(
+    venueName,
+    [...answers.values()].map((a) => a.kind),
+  );
+  return new Map(
+    byName.flatMap((s) => {
+      const answer = answers.get(s.event_name);
+      return answer ? [[s.event_name, vetReason(s, answer.kind, answer.words, atMusicPlace)]] : [];
+    }),
+  );
 }
 
 /**
- * The hidden_reason to save. The performer check hides shows too, and its reasons stay. Without a
- * new answer the saved one stands.
+ * The hidden_reason to save. The performer check hides shows too, and its reasons stay, except one
+ * that rests on a name alone. Without a new answer the saved one stands.
  */
 export function mergeReason(saved: string | null, vetted: string | null | undefined): string | null {
-  if (saved && !saved.startsWith(PREFIX)) return saved;
+  if (saved && !saved.startsWith(PREFIX) && !NAME_MATCH.test(saved)) return saved;
   return vetted === undefined ? saved : vetted;
 }
 
@@ -212,7 +246,7 @@ type SavedShow = Candidate & {
 
 const LOG_DAYS = 40;
 /** Move this up after changing the prompt or the rules, to vet every venue again. */
-const RULES_SINCE = "2026-12-28T19:00:00.000Z";
+const RULES_SINCE = "2026-12-28T20:12:00.000Z";
 
 /**
  * Vets the shows of venues whose last scrape wasn't fully vetted: those scraped before this step
