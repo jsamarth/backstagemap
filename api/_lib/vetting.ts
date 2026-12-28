@@ -57,8 +57,14 @@ const NAME_MATCH = /^Not a music show\. Evidence: /;
 const SURE_MUSIC =
   /\b(?:live (?:music|band|jazz)|karaoke|djs?|open decks|jam session|open jam|piano bar|seisi[uú]n|(?:big |house )?band|trio|quartet|quintet|sextet|nonet|orchestra|philharmonic|album release|record release)\b/i;
 
-/** Performers checked by hand that the model takes for musicians: a comedian and a former CIA officer. */
-const NOT_MUSICIANS = /\b(?:geoffrey asmus|john kiriakou)\b/i;
+/** Performers checked by hand that the model takes for musicians: three comedians and a former CIA officer. */
+const NOT_MUSICIANS = /\b(?:geoffrey asmus|john kiriakou|timmy no brakes|zainab johnson)\b/i;
+
+/**
+ * Earlier answers that stand. Asked again, the model sometimes takes a comedian it knew for an act.
+ * "No sign of music" and holidays aren't here, because the page may name the music later.
+ */
+const SETTLED = /^Vetting: (?:comedy|theater or variety|film or tv|talk or reading|class or workshop)\b/;
 
 /** The page's words around a name. */
 export function nearby(name: string, page: string): string {
@@ -85,8 +91,10 @@ export function vetReason(show: Candidate, kind: string, words: string | null, a
   const because = (what: string) => `${PREFIX}${what.replace(/_/g, " ")}${words ? ` ("${words}")` : ""}`.slice(0, 300);
   if (isNotAShow(show.event_name)) return because("not a show");
   if (NOT_MUSICIANS.test(show.event_name)) return because("not a musician");
-  if ((MUSIC_KINDS as readonly string[]).includes(kind)) return null;
-  if (SURE_MUSIC.test(show.event_name) || (show.notes ?? []).length > 0) return null;
+  const isSure = SURE_MUSIC.test(show.event_name) || (show.notes ?? []).length > 0;
+  const isMusic = (MUSIC_KINDS as readonly string[]).includes(kind);
+  if ((isMusic || kind === "unclear") && !isSure && SETTLED.test(show.hidden_reason ?? "")) return show.hidden_reason!;
+  if (isMusic || isSure) return null;
   const isDj = show.event_type === "dj";
   // Nothing says what it is. A place that books music gets the benefit of the doubt, a bar doesn't.
   if (kind === "unclear") {
@@ -252,7 +260,7 @@ type SavedShow = Candidate & {
 
 const LOG_DAYS = 40;
 /** Move this up after changing the prompt or the rules, to vet every venue again. */
-const RULES_SINCE = "2026-12-28T20:42:00.000Z";
+const RULES_SINCE = "2026-12-28T21:12:00.000Z";
 
 /**
  * Vets the shows of venues whose last scrape wasn't fully vetted: those scraped before this step
