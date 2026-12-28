@@ -1,4 +1,7 @@
+import { Lock } from "lucide-react";
+import { useAccount } from "@/hooks/useAccount";
 import { useSite } from "@/hooks/useSite";
+import { SIGN_IN_ON } from "@/lib/account";
 import { addDaysISO } from "@/lib/dates";
 import { shortDay } from "@/lib/eventFormat";
 import { cn } from "@/lib/utils";
@@ -6,6 +9,8 @@ import { cn } from "@/lib/utils";
 /** Tonight and the six nights after it, then a calendar for anything later. */
 export function DayStrip({ className }: { className?: string }) {
   const { tonight, date, setDate, openSheet } = useSite();
+  const account = useAccount();
+  const isLimited = SIGN_IN_ON && account === null;
   const nights = Array.from({ length: 7 }, (_, i) => addDaysISO(tonight, i));
   const later = !nights.includes(date);
   const cell = (on: boolean) =>
@@ -19,6 +24,7 @@ export function DayStrip({ className }: { className?: string }) {
       {nights.map((night) => (
         <button key={night} type="button" aria-pressed={night === date} onClick={() => setDate(night)} className={cell(night === date)}>
           {night === tonight ? "Tonight" : shortDay(night)}
+          {isLimited && night > tonight && <Lock className="ml-1.5 inline size-3.5 align-[-1px]" role="img" aria-label="Needs an account" />}
         </button>
       ))}
       <button type="button" aria-pressed={later} onClick={() => openSheet({ name: "date" })} className={cell(later)}>

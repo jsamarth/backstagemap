@@ -1,14 +1,11 @@
 import type { VercelRequest, VercelResponse } from "@vercel/node";
-import { createClient } from "@supabase/supabase-js";
 import { addDays, nycToday } from "./_lib/scrapeRules.js";
+import { listingsClient } from "./_lib/supabase.js";
 
 // Public, read-only health check for the listings pipeline. Returns 503 when the map
 // is going stale, so an uptime check or the GitHub workflow can alert on it.
 
-const supabase = createClient(
-  process.env.VITE_SUPABASE_URL ?? process.env.NEXT_PUBLIC_SUPABASE_URL!,
-  process.env.VITE_SUPABASE_PUBLISHABLE_KEY ?? process.env.VITE_SUPABASE_ANON_KEY!,
-);
+const supabase = listingsClient();
 
 const MAX_HOURS_SINCE_SCRAPE = 48;
 const MIN_UPCOMING_EVENTS = 100;

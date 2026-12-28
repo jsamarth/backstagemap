@@ -4,7 +4,10 @@
 import { createServer } from "node:http";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
+import account from "../api/account";
 import country from "../api/country";
+import google from "../api/google";
+import listing from "../api/listing";
 import seo from "../api/seo";
 import shows from "../api/shows";
 import sitemap from "../api/sitemap";
@@ -26,7 +29,15 @@ globalThis.Date = class extends RealDate {
 } as DateConstructor;
 
 const PORT = Number(process.env.PORT ?? 8091);
-const FUNCTIONS: Record<string, typeof seo> = { "/api/country": country, "/api/seo": seo, "/api/shows": shows, "/api/sitemap": sitemap };
+const FUNCTIONS: Record<string, typeof seo> = {
+  "/api/account": account,
+  "/api/country": country,
+  "/api/google": google,
+  "/api/listing": listing,
+  "/api/seo": seo,
+  "/api/shows": shows,
+  "/api/sitemap": sitemap,
+};
 const MIME: Record<string, string> = {
   ".html": "text/html",
   ".js": "text/javascript",
@@ -83,5 +94,8 @@ createServer(async (req, res) => {
     status: (code: number) => ((res.statusCode = code), response),
     send: (body: string) => (res.end(body), response),
   });
-  await run(Object.assign(req, { query }) as never, response as never);
+  let text = "";
+  for await (const chunk of req) text += chunk;
+  const body = text ? JSON.parse(text) : undefined;
+  await run(Object.assign(req, { query, body }) as never, response as never);
 }).listen(PORT, "127.0.0.1", () => console.log(`Built site on http://127.0.0.1:${PORT}`));

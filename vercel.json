@@ -24,7 +24,7 @@
       ]
     },
     {
-      "source": "/:page(tonight|week|search|saved|picks|worth-going-out|feedback)",
+      "source": "/:page(tonight|week|search|saved|picks|worth-going-out|feedback|signed-in)",
       "headers": [
         {
           "key": "X-Robots-Tag",
@@ -57,7 +57,7 @@
       "destination": "/api/seo?type=home"
     },
     {
-      "source": "/:page(tonight|week|search|saved|picks|worth-going-out|feedback|privacy)",
+      "source": "/:page(tonight|week|search|saved|picks|worth-going-out|feedback|privacy|signed-in)",
       "destination": "/app.html"
     },
     {
