@@ -34,7 +34,12 @@ export type Listing = {
   acts?: Act[];
 };
 
-export type Act = { name: string; note: string };
+export type Act = {
+  name: string;
+  note: string;
+  /** What Wikidata or MusicBrainz file the act under, most fitting first. */
+  genres: Genre[];
+};
 
 // ── Evidence ───────────────────────────────────────────────────────────────────
 
@@ -88,9 +93,11 @@ type SavedPerformer = { name?: string; kind: string; description: string | null;
 export function actsFrom(performers: (SavedPerformer | null)[]): Act[] {
   return performers.flatMap((p) => {
     if (p?.kind !== "musician" || !p.name) return [];
-    const known = p.evidence?.match(/; genres: (.+)$/)?.[1];
-    const note = [p.description, known && known !== "none" ? `genres: ${known.replace(/_/g, " ")}` : null].filter(Boolean).join("; ");
-    return [{ name: p.name, note }];
+    const filed = p.evidence?.match(/; genres: (.+)$/)?.[1].split(", ") ?? [];
+    const genres = filed.flatMap((f) => GENRES.find((g) => g === f) ?? []);
+    const note = [p.description, genres.length > 0 ? `genres: ${genres.join(", ").replace(/_/g, " ")}` : null].filter(Boolean).join("; ");
+    // A name alone can be another act's, so it would only invite a guess.
+    return note ? [{ name: p.name, note, genres }] : [];
   });
 }
 
@@ -165,7 +172,7 @@ function describe(l: Listing, i: number): string {
     l.description ? `description: ${tidy(l.description).slice(0, 500)}` : "",
     l.onCalendar ? `on the calendar: ${l.onCalendar}` : "",
     l.onOwnPage ? `on its own page: ${l.onOwnPage}` : "",
-    l.acts?.length ? `known acts: ${l.acts.slice(0, 5).map((a) => (a.note ? `${a.name} (${a.note})` : a.name)).join("; ")}` : "",
+    l.acts?.length ? `known acts: ${l.acts.slice(0, 5).map((a) => `${a.name} (${a.note})`).join("; ")}` : "",
   ]
     .filter(Boolean)
     .join("\n   ");
@@ -251,9 +258,13 @@ export async function judgeGenres(openai: OpenAI, venueName: string, listings: L
     if (!answer || answer.genre) continue;
     // A genre in the listing's own name or in the page's word for it needs no model.
     const named = genresIn(l.event_name, l.artist_name, l.genre_words);
+    // Then what a source files the act under that is named first.
+    const place = (a: Act) => (quotable(l.event_name).indexOf(quotable(a.name)) + 1 || 1000);
+    const act = (l.acts ?? []).filter((a) => a.genres.length > 0).sort((a, b) => place(a) - place(b))[0];
     // Then the few rooms that book one kind of music all year, such as the Village Vanguard.
     const house = l.event_type === "live_band" || l.event_type === "jam_session" ? fallbackGenres(venueName) : [];
     if (named.length === 1) Object.assign(answer, { genre: named[0], clue: "its name" });
+    else if (act) Object.assign(answer, { genre: act.genres[0], clue: "a source on who plays", words: act.name });
     else if (named.length === 0 && house.length === 1) Object.assign(answer, { genre: house[0], clue: "what this venue always books" });
   }
   return answers;
@@ -285,6 +296,8 @@ export async function wasJudged(supabase: SupabaseClient, venueId: string): Prom
   return !error && (data ?? []).length > 0;
 }
 
+const actsOf = (s: SavedShow) => actsFrom(s.event_performers.map((p) => p.performers));
+
 type SavedShow = {
   id: string;
   venue_id: string;
@@ -299,8 +312,8 @@ type SavedShow = {
 
 /**
  * Judges the coming shows that no scrape has judged: those saved before this step existed, those of a
- * scrape where the model didn't answer, and those without a genre whose performers were looked up
- * since. Reads only our own database, not the venue. A dry run reports and saves nothing.
+ * scrape where the model didn't answer, and those without a genre when more is known about who plays.
+ * Reads only our own database, not the venue. A dry run reports and saves nothing.
  */
 export async function genreBacklog(
   supabase: SupabaseClient,
@@ -348,7 +361,10 @@ export async function genreBacklog(
     const last = judgedAt.get(v.id);
     if (last === undefined) return rows;
     const rescraped = v.extracted_at !== null && Date.parse(v.extracted_at) > last;
-    return rows.filter((s) => !s.genres?.length && (rescraped || Date.parse(s.performers_checked_at ?? "") > last));
+    // A source's genre always settles a show, so asking again because of one happens once.
+    return rows.filter(
+      (s) => !s.genres?.length && (rescraped || Date.parse(s.performers_checked_at ?? "") > last || actsOf(s).some((a) => a.genres.length > 0)),
+    );
   };
   const due = venues
     .filter((v) => !only || v.name.toLowerCase().includes(only.toLowerCase()))
@@ -364,7 +380,7 @@ export async function genreBacklog(
         const answers = await judgeGenres(
           openai,
           name,
-          rows.map((r) => ({ ...r, acts: actsFrom(r.event_performers.map((p) => p.performers)) })),
+          rows.map((r) => ({ ...r, acts: actsOf(r) })),
         );
         const changes = new Map<string, string[]>();
         for (const row of rows) {

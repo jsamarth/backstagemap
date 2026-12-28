@@ -2,6 +2,7 @@ import type OpenAI from "openai";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { aboutShow, actsFrom, around, genreBacklog, genreFor, holds, judgeGenres, venueWords, type Listing } from "../../api/_lib/genres";
+import { processVenue } from "../../api/_lib/pipeline";
 import { genresOfLabels, genresOfPerformers } from "../../api/_lib/performers";
 
 const listing = (event_name: string, more: Partial<Listing> = {}): Listing => ({ event_name, event_type: "live_band", ...more });
@@ -44,11 +45,11 @@ describe("evidence", () => {
         act("C", "unknown", null, ""),
         null,
       ]),
-    ).toEqual([{ name: "A", note: "American band; genres: metal, rock" }, { name: "B", note: "" }]);
+    ).toEqual([{ name: "A", note: "American band; genres: metal, rock", genres: ["metal", "rock"] }]);
   });
 
   it("accepts only words that are there and that say something about the music", () => {
-    const l = listing("Baby Killer", { artist_name: "Baby Killer", onCalendar: "blistering d-beat from Queens", acts: [{ name: "Militia", note: "" }] });
+    const l = listing("Baby Killer", { artist_name: "Baby Killer", onCalendar: "blistering d-beat from Queens", acts: [{ name: "Militia", note: "band", genres: [] }] });
     expect(holds(l, "listing", "Blistering d-beat", "")).toBe(true);
     expect(holds(l, "listing", "black metal", "")).toBe(false);
     expect(holds(l, "listing", "Baby Killer", "")).toBe(false);
@@ -86,6 +87,13 @@ describe("the genre step", () => {
     expect(shows.map((s) => genreFor(s, club))).toEqual([["blues"], ["jazz"]]);
     const bar = await judgeGenres(answers, "TV Eye", shows);
     expect(shows.map((s) => genreFor(s, bar))).toEqual([["blues"], []]);
+  });
+
+  it("falls back to what a source files the first act under", async () => {
+    const acts = [{ name: "Iron Larder", note: "band", genres: ["metal" as const] }, { name: "Mina Vale", note: "singer", genres: ["pop" as const, "rock" as const] }];
+    const show = listing("Mina Vale • Iron Larder", { acts });
+    const got = await judgeGenres(model({ [show.event_name]: { genre: "unclear", clue: "none", words: null } }), "The Pit", [show]);
+    expect(genreFor(show, got)).toEqual(["pop"]);
   });
 
   it("fails when the model gives no answer", async () => {
@@ -155,5 +163,46 @@ describe("genres of known musicians", () => {
     const p = (id: string, wikidata_id: string | null, musicbrainz_id: string | null) => ({ id, evidence: "", wikidata_id, musicbrainz_id });
     const got = await genresOfPerformers([p("a", "Q1", "mb-1"), p("b", null, "mb-2"), p("c", null, "mb-down")], Date.now() + 10_000);
     expect(Object.fromEntries(got)).toEqual({ a: ["electronic"], b: ["metal"] });
+  });
+});
+
+describe("a scrape", () => {
+  it("opens the show's own page and saves the genre it finds there", async () => {
+    const filler = Array.from({ length: 80 }, (_, i) => `<p>Drink number ${i} on the menu</p>`).join("");
+    const pages: Record<string, string> = {
+      "https://bar.example/": `<html><body>${filler}<p>Dec 30</p><p><a href="/shows/blue-spruce">Blue Spruce</a></p></body></html>`,
+      "https://bar.example/shows/blue-spruce": "<html><body><h1>Blue Spruce</h1><p>Doom metal from Queens, December 30</p></body></html>",
+    };
+    vi.stubGlobal("fetch", async (url: string) =>
+      pages[url] ? new Response(pages[url], { headers: { "content-type": "text/html" } }) : new Response("", { status: 404 }),
+    );
+    const judge = model({ "Blue Spruce": { genre: "metal", clue: "listing", words: "Doom metal from Queens" } });
+    const create = async (request: { tools: { function: { name: string } }[] }) => {
+      const tool = request.tools[0].function.name;
+      if (tool === "report_genres") return judge.chat.completions.create(request as never);
+      const args =
+        tool === "extract_events" ? { events: [{ event_name: "Blue Spruce", date: "2026-12-30", event_type: "live_band", is_music_event: true }] }
+        : tool === "report_kinds" ? { listings: [{ number: 1, kind: "act", words: null }] }
+        : {};
+      return { choices: [{ message: { tool_calls: [{ type: "function", function: { name: tool, arguments: JSON.stringify(args) } }] } }] };
+    };
+    const updates: unknown[] = [];
+    const logged: { workflow: string }[] = [];
+    const db = {
+      from: (table: string) => {
+        const data = table === "events" ? [{ id: "e1", date: "2026-12-30", event_name: "Blue Spruce", hidden_reason: null, event_performers: [] }] : [];
+        const chain: Record<string, unknown> = { then: (done: (r: unknown) => unknown) => Promise.resolve({ data, error: null }).then(done) };
+        for (const m of ["select", "delete", "eq", "gte", "lt", "or", "not", "is", "in", "limit", "order"]) chain[m] = () => chain;
+        chain.update = (values: object) => ("genres" in values && updates.push(values), chain);
+        chain.upsert = async () => ({ error: null });
+        chain.insert = async (row: { workflow: string }) => (logged.push(row), { error: null });
+        return chain;
+      },
+    } as unknown as SupabaseClient;
+    const venue = { id: "v1", name: "The Pit", website_url: "https://bar.example/", scrape_status: "extracted", scrape_fail_count: 0, last_scraped_at: null, extracted_at: null };
+    await processVenue(db, { chat: { completions: { create } } } as unknown as OpenAI, venue, "2026-12-28");
+    vi.unstubAllGlobals();
+    expect(updates).toEqual([{ genres: ["metal"] }]);
+    expect(logged.map((l) => l.workflow)).toEqual(["vetting", "genres"]);
   });
 });

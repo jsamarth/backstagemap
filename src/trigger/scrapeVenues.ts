@@ -3,6 +3,7 @@ import { z } from "zod";
 import { coverageReport, robotsReport } from "../../api/_lib/coverage";
 import { genreBacklog } from "../../api/_lib/genres";
 import { openaiClient, previewVenue, runScrapeBatch } from "../../api/_lib/pipeline";
+import { noteGenres } from "../../api/_lib/performers";
 import { nycToday } from "../../api/_lib/scrapeRules";
 import { serviceClient } from "../../api/_lib/supabase";
 import { vetBacklog } from "../../api/_lib/vetting";
@@ -64,7 +65,13 @@ export const findGenres = schedules.task({
   maxDuration: MAX_SECONDS,
   retry: { maxAttempts: 1 },
   run: async () => {
-    const summary = await genreBacklog(serviceClient(), openaiClient(), nycToday());
+    const supabase = serviceClient();
+    // What musicians play goes first, because it helps to judge their shows. MusicBrainz allows one question a second.
+    const acts = await noteGenres(supabase, 300, Date.now() + 130_000).catch((err: Error) => {
+      console.warn(`[find-genres] acts failed: ${err.message}`);
+      return [];
+    });
+    const summary = { acts: acts.length, ...(await genreBacklog(supabase, openaiClient(), nycToday(), { budgetMs: 200_000 })) };
     console.log("[find-genres]", summary);
     return summary;
   },

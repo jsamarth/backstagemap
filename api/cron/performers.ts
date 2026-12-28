@@ -43,7 +43,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   const run = async () => {
     const summary = await runPerformerBatch({ maxEvents: 40, maxLookups: 60, budgetMs: 220_000 });
     console.log(
-      `[cron/performers] via=${caller} events=${summary.events} lookedUp=${summary.performersLookedUp} hidden=${summary.hidden.length} rechecked=${summary.rechecked} unlinked=${summary.unlinked} genres=${summary.genres} errors=${summary.errors} seconds=${summary.seconds}${summary.skipped ? ` skipped=${summary.skipped}` : ""}`,
+      `[cron/performers] via=${caller} events=${summary.events} lookedUp=${summary.performersLookedUp} hidden=${summary.hidden.length} rechecked=${summary.rechecked} unlinked=${summary.unlinked} errors=${summary.errors} seconds=${summary.seconds}${summary.skipped ? ` skipped=${summary.skipped}` : ""}`,
     );
     return summary;
   };

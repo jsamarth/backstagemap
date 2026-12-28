@@ -427,8 +427,6 @@ export interface PerformerBatchSummary {
   rechecked: number;
   /** Of those, how many turned out not to be a sure match. */
   unlinked: number;
-  /** Musicians whose genres were looked up. */
-  genres: number;
   errors: number;
   seconds: number;
 }
@@ -446,7 +444,6 @@ export async function runPerformerBatch(opts: { maxEvents: number; maxLookups: n
     hidden: [],
     rechecked: 0,
     unlinked: 0,
-    genres: 0,
     errors: 0,
     seconds: 0,
   };
@@ -567,12 +564,6 @@ export async function runPerformerBatch(opts: { maxEvents: number; maxLookups: n
   );
   summary.rechecked = old.rechecked + rest.rechecked;
   summary.unlinked = old.unlinked + rest.unlinked;
-  try {
-    // The function is stopped at 300 seconds, so this ends well before.
-    summary.genres = (await noteGenres(supabase, 50, Math.min(Date.now() + 45_000, started + opts.budgetMs + 40_000))).length;
-  } catch (err) {
-    console.warn(`[performers] genres failed: ${(err as Error).message}`);
-  }
   summary.seconds = Math.round((Date.now() - started) / 1000);
   return summary;
 }
