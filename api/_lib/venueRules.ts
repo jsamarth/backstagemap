@@ -35,6 +35,8 @@ const RULES: Record<string, VenueRule> = {
   "3389e3d9-94a8-4d43-a487-0d3f52c83c08": { elsewhere: /\bxanadu\b/i },
   // Idaho: its homepage says "Monday", the jam's own page says which Mondays. Checked 2026-12-26.
   "b9926b6e-e91a-42ba-b04c-82e4f7788718": { nights: [{ name: /\bold[- ]th?(?:yme|ime) jam\b/i, when: "1st & 3rd Mondays", as: "Old-Thyme Jam" }] },
+  // On The 7: its page says "Live Music Wednesdays, Fridays, & Saturdays", without dates. Checked 2026-12-28.
+  "5299898b-bf9f-4c76-b9f3-7ba42a92d55c": { nights: [{ name: /\blive music\b/i, when: "Wednesdays | Fridays | Saturdays", as: "Live Music" }] },
   // Desert 5 Spot: both are under "SUNDAYS" on its page, and were saved as Thursday. Checked 2026-12-27.
   "ca06d06b-c170-44c0-98ee-64325a64a48d": { nights: [{ name: /^(?:buckaroo|buck wild line dancing)$/i, when: "Sundays" }] },
 };
@@ -44,17 +46,15 @@ export const isOutdated = (venueId: string): boolean => RULES[venueId]?.outdated
 export const readsOnePage = (venueId: string): boolean => RULES[venueId]?.onePage === true;
 
 /** Before this moment the scraper didn't know these rules, so what it saved then can be wrong. */
-export const RULES_SINCE = "2026-12-28T20:04:00.000Z";
+export const RULES_SINCE = "2026-12-28T20:42:00.000Z";
 
 /**
  * Venues to read once more after RULES_SINCE, ahead of their turn.
  * One that needs Firecrawl is tried again in each run until today's allowance has room.
  */
 export const REREAD = [
-  // Their listings are to come off the site at the next run, not weeks from now.
-  "75af5a5d-c786-46a3-943b-7e8c22bc9473", // Unveiled New York
-  "03efeff3-e61d-4767-af4d-255b3356e5af", // Duff's
-  "068ab9e0-abc7-47e7-b5bc-1d71854cea79", // Marian's Brooklyn
+  "5299898b-bf9f-4c76-b9f3-7ba42a92d55c", // On The 7: music on a Monday, when it is closed
+  "d4ff06ef-b926-4840-886c-ae9fb78f89aa", // Kissa Kissa: listening sessions were saved as jams
 ];
 
 /** True when finding no shows is a normal answer for this venue, so old ones can go at once. */

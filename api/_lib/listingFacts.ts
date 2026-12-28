@@ -147,14 +147,21 @@ export function eventTypeFrom(said: EventType, name: string, description?: strin
   if (OPEN_MIC.test(name)) return "open_mic";
   if (SURE_JAM.test(name)) return "jam_session";
   if (said !== "open_mic" && said !== "jam_session") return said;
+  if (LISTENING.test(name)) return "live_band";
   if (/\bopen decks\b/i.test(name)) return "dj";
   if (/\bkaraoke\b/i.test(name)) return "live_band";
   const text = `${name} | ${description ?? ""}`;
   return OPEN_MIC.test(text) || MAYBE_JAM.test(text) ? said : "live_band";
 }
 
-/** Karaoke counts as music on the site. The database has no type for it, so its name decides the label. */
-export const isKaraoke = (name: string): boolean => /\bkaraoke\b/i.test(name);
+/** Records played for an audience, such as "Listening session: Anita O'Day". */
+const LISTENING = /\blistening (?:session|series|party)\b/i;
+
+/** Music that the database has no type for, so its name decides the label. */
+export function labelFromName(name: string): string | null {
+  if (/\bkaraoke\b/i.test(name)) return "Karaoke";
+  return LISTENING.test(name) ? "Listening session" : null;
+}
 
 const WEEKDAYS = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
 
@@ -176,7 +183,7 @@ const NOT_MUSIC = new RegExp(
  */
 export function isNotAShow(name: string): boolean {
   if (NOT_MUSIC.test(name) && !SAYS_MUSIC.test(name)) return true;
-  return /^\s*(?:this week['’]?s? line-?up|open for (?:cocktails|drinks|dinner|brunch|lunch)|closed\b.*|.*\bwatch party)\s*$/i.test(name);
+  return /^\s*(?:this week['’]?s? line-?up|open for (?:cocktails|drinks|dinner|brunch|lunch)|closed\b.*|rehearsal|.*\bwatch party)\s*$/i.test(name);
 }
 
 /** A weekly night on the wrong day, such as "Friday Night Live Music" on a Wednesday. */

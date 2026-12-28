@@ -35,6 +35,7 @@ describe("names that settle it", () => {
       "St. Patrick's Day",
       "Valentine’s Day",
       "Swingers party",
+      "Rehearsal",
     ])
       expect([name, isNotAShow(name)]).toEqual([name, true]);
   });
@@ -86,9 +87,17 @@ describe("vetting", () => {
     expect(vetReason(show("[happy hour] Gem Tunes", { event_type: "dj" }), "food_or_drink", null, true)).toBeNull();
     expect(vetReason(show("Arnez J."), "comedy", null, true)).toBe("Vetting: comedy");
     expect(booksMusic("Union Pool", [])).toBe(true);
+    expect(booksMusic("TAO Downtown Nightclub", [])).toBe(true);
     expect(booksMusic(bar, ["act", "act", "unclear"])).toBe(false);
     expect(booksMusic(bar, ["act", "dj_or_dance_party", "act", "holiday_or_party_without_music"])).toBe(true);
     expect(booksMusic(bar, ["act", "food_or_drink", "unclear", "sports"])).toBe(false);
+  });
+
+  it("lets a singer who shares a name with an actress in, and a comedian not", () => {
+    const match = (who: string) => ({ hidden_reason: `Not a music show. Evidence: Ava Preston (Wikidata: American ${who})` });
+    expect(vetReason(show("Ava Preston", match("actress")), "unclear", null, true)).toBeNull();
+    expect(vetReason(show("Ava Preston", match("comedian")), "unclear", null, true)).toBe("Vetting: no sign of music");
+    expect(vetReason(show("Geoffrey Asmus"), "act", null, true)).toBe("Vetting: not a musician");
   });
 
   it("asks once per name, with the words around it, and again about skipped ones", async () => {
@@ -125,7 +134,6 @@ describe("vetting", () => {
     const got = await vetShows(model({ "Hannah Marks": "act" }, asked), "The Jazz Gallery", [show("Hannah Marks", { hidden_reason })]);
     expect(asked[0]).toContain("maybe another person: Hannah Marks (Wikidata: American actress)");
     expect(mergeReason(hidden_reason, got.get("Hannah Marks"))).toBeNull();
-    expect(vetReason(show("Hannah Marks", { hidden_reason }), "unclear", null, true)).toBe("Vetting: no sign of music");
     expect(mergeReason("Not a music show: comedy. Evidence: Luenell", null)).toContain("Luenell");
   });
 
@@ -149,6 +157,8 @@ describe("the catch-up run", () => {
       event("2", "v1", "Quiet Night"),
       event("3", "v1", "Chess Club", "Not a music show"),
       event("4", "v2", "Already Vetted"),
+      // A saved genre can be a guess, so it doesn't make a show music.
+      { ...event("5", "v1", "House Special"), genres: ["jazz"] },
     ],
     venues: [
       { id: "v1", name: bar, extracted_at: "2026-12-28T10:00:00Z" },
@@ -174,10 +184,13 @@ describe("the catch-up run", () => {
         };
       },
     } as unknown as SupabaseClient;
-    const kinds = { "$1 Wing Mondays": "food_or_drink", "Quiet Night": "act", "Chess Club": "trivia_or_games" };
+    const kinds = { "$1 Wing Mondays": "food_or_drink", "Quiet Night": "act", "Chess Club": "trivia_or_games", "House Special": "unclear" };
     const summary = await vetBacklog(db, model(kinds), "2026-12-28");
     expect(summary).toMatchObject({ due: 1, vetted: 1, failed: 0 });
-    expect(updates).toEqual([{ hidden_reason: 'Vetting: not a show ("$1 Wing Mondays")', ids: ["1"] }]);
+    expect(updates).toEqual([
+      { hidden_reason: 'Vetting: not a show ("$1 Wing Mondays")', ids: ["1"] },
+      { hidden_reason: 'Vetting: no sign of music ("House Special")', ids: ["5"] },
+    ]);
     expect(logged.map((l) => l.venue_id)).toEqual(["v1"]);
   });
 });

@@ -7,7 +7,7 @@ import type OpenAI from "openai";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { jamNames } from "./jams.js";
 import { fetchAll } from "./listings.js";
-import { isNotAShow } from "./listingFacts.js";
+import { genresIn, isNotAShow } from "./listingFacts.js";
 import { isMusicVenue } from "./musicVenues.js";
 
 const MODEL = "gpt-4o-mini";
@@ -57,6 +57,9 @@ const NAME_MATCH = /^Not a music show\. Evidence: /;
 const SURE_MUSIC =
   /\b(?:live (?:music|band|jazz)|karaoke|djs?|open decks|jam session|open jam|piano bar|seisi[uú]n|(?:big |house )?band|trio|quartet|quintet|sextet|nonet|orchestra|philharmonic|album release|record release)\b/i;
 
+/** Performers checked by hand that the model takes for musicians: a comedian and a former CIA officer. */
+const NOT_MUSICIANS = /\b(?:geoffrey asmus|john kiriakou)\b/i;
+
 /** The page's words around a name. */
 export function nearby(name: string, page: string): string {
   const at = page.toLowerCase().indexOf(name.toLowerCase());
@@ -72,7 +75,7 @@ export function nearby(name: string, page: string): string {
  * is a night of music even when its page doesn't say so. A cocktail bar's may be only a toast.
  */
 export function booksMusic(venueName: string, kinds: string[]): boolean {
-  if (isMusicVenue(venueName)) return true;
+  if (isMusicVenue(venueName) || /\bnight ?club\b/i.test(venueName)) return true;
   const music = kinds.filter((k) => (MUSIC_KINDS as readonly string[]).includes(k)).length;
   return kinds.length >= 4 && music / kinds.length >= 0.6;
 }
@@ -81,12 +84,15 @@ export function booksMusic(venueName: string, kinds: string[]): boolean {
 export function vetReason(show: Candidate, kind: string, words: string | null, atMusicPlace: boolean): string | null {
   const because = (what: string) => `${PREFIX}${what.replace(/_/g, " ")}${words ? ` ("${words}")` : ""}`.slice(0, 300);
   if (isNotAShow(show.event_name)) return because("not a show");
+  if (NOT_MUSICIANS.test(show.event_name)) return because("not a musician");
   if ((MUSIC_KINDS as readonly string[]).includes(kind)) return null;
   if (SURE_MUSIC.test(show.event_name) || (show.notes ?? []).length > 0) return null;
   const isDj = show.event_type === "dj";
   // Nothing says what it is. A place that books music gets the benefit of the doubt, a bar doesn't.
   if (kind === "unclear") {
-    const doubted = NAME_MATCH.test(show.hidden_reason ?? "");
+    // A singer often shares a name with an actress, and a comedian is usually the comedian.
+    const match = show.hidden_reason ?? "";
+    const doubted = NAME_MATCH.test(match) && /comedian|podcast|magician/i.test(match);
     return ((atMusicPlace || isDj) && !doubted) || (show.genres ?? []).length > 0 ? null : because("no sign of music");
   }
   if (atMusicPlace && (kind === "holiday_or_party_without_music" || (kind === "food_or_drink" && isDj))) return null;
@@ -105,7 +111,7 @@ Music kinds:
 Not music:
 - food_or_drink: specials, happy hours without a DJ or act, tastings, brunches and dinners with no music named, such as "$1 Wing Mondays".
 - trivia_or_games, comedy (including stand-up comedians and comedy open mics), theater_or_variety (plays, musicals, drag shows, magic, mind reading, puppets, improv, variety), film_or_tv, talk_or_reading (talks, interviews, podcasts, poetry, storytelling), class_or_workshop (including dance classes and line dancing lessons), sports (including watch parties), art_or_market, private_or_notice (closures, private events, headings, "tickets").
-- holiday_or_party_without_music: only a holiday or a party, with no music, DJ, act or dancing named in the listing. "New Year's Eve with Summer Fling" names an act, so it is an act.
+- holiday_or_party_without_music: only a holiday or a party, with no music, DJ, act or dancing named in the listing. "New Year's Eve with Summer Fling" and "Ana Ruiz (NYE Party)" name an act, so they are acts.
 - other_not_music: something else that you can name and that isn't music. A name you don't know, on a calendar of shows, is an act or "unclear", never this.
 
 Use "unclear" when the listing doesn't show whether there is music. Never assume music because the place is a bar.
@@ -246,7 +252,7 @@ type SavedShow = Candidate & {
 
 const LOG_DAYS = 40;
 /** Move this up after changing the prompt or the rules, to vet every venue again. */
-const RULES_SINCE = "2026-12-28T20:12:00.000Z";
+const RULES_SINCE = "2026-12-28T20:42:00.000Z";
 
 /**
  * Vets the shows of venues whose last scrape wasn't fully vetted: those scraped before this step
@@ -265,7 +271,7 @@ export async function vetBacklog(
       supabase
         .from("events")
         .select(
-          "id, venue_id, event_name, artist_name, event_type, description, genres, hidden_reason, event_performers(performers(kind, description))",
+          "id, venue_id, event_name, artist_name, event_type, description, hidden_reason, event_performers(performers(kind, description))",
         )
         .gte("date", today)
         .order("id")
@@ -311,6 +317,8 @@ export async function vetBacklog(
           venue.name,
           rows.map((r) => ({
             ...r,
+            // The saved genres can be a judgment, so only the listing's own words count here.
+            genres: genresIn(r.event_name, r.artist_name, r.description),
             notes: r.event_performers.flatMap(({ performers: p }) =>
               p?.kind === "musician" && p.description ? [p.description] : [],
             ),

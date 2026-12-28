@@ -142,6 +142,12 @@ describe("nights that repeat", () => {
     expect(dates(show("BABY BUCK LINE DANCING", { date: "2026-12-30" }), "BABY BUCK LINE DANCING", desert)).toEqual(["2026-12-30"]);
   });
 
+  it("lists On The 7's music on each of its nights", () => {
+    const seven = "5299898b-bf9f-4c76-b9f3-7ba42a92d55c";
+    const page = "Gastropub w/ LIVE MUSIC";
+    expect(dates(show(page, { date: "2026-12-28" }), page, seven)).toEqual(["2026-12-30", "2027-01-01", TODAY]);
+  });
+
   it("keeps a date that the page writes out, or that already fits", () => {
     const trio = show("Trio", { date: "2026-12-30", when_text: "Friday" });
     expect(dates(trio, "Friday\nWed, Dec 30\nTrio")).toEqual(["2026-12-30"]);
