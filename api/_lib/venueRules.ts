@@ -4,16 +4,18 @@
 import { normalizeName } from "./scrapeRules.js";
 
 type VenueRule = {
-  /** The page still shows old events without a year, so nothing on it can be trusted. */
+  /** The page shows old events, or no dates at all, so nothing on it can be trusted. */
   outdated?: true;
   /** The schedule tags every entry with a room, and only this one is open to the public. */
   publicRoom?: string;
   /** The calendar covers many places, and only shows at this one belong on the pin. */
   onlyAt?: RegExp;
+  /** Read only the main page: the pages it links to are about other places. */
+  onePage?: true;
   /** Shows the venue puts on somewhere we don't list. */
   elsewhere?: RegExp;
-  /** Nights whose days are only written out on a page the scraper may not open. */
-  nights?: { name: RegExp; when: string }[];
+  /** Nights that the scraper puts on the wrong day. `as` gives one name to a night that two pages call differently. */
+  nights?: { name: RegExp; when: string; as?: string }[];
 };
 
 const RULES: Record<string, VenueRule> = {
@@ -21,17 +23,39 @@ const RULES: Record<string, VenueRule> = {
   "562ffa3b-ccc4-4fad-b9ca-6e907b12d6e1": { outdated: true },
   // Marian's Brooklyn: every event on its page is from 2023. Checked 2026-12-26.
   "068ab9e0-abc7-47e7-b5bc-1d71854cea79": { outdated: true },
+  // Unveiled New York: its events page prints no dates, so ours were guesses. Checked 2026-12-26.
+  "75af5a5d-c786-46a3-943b-7e8c22bc9473": { outdated: true },
+  // Duff's: its Peter Steele tribute nights are from 2013 to 2017. Checked 2026-12-26.
+  "03efeff3-e61d-4767-af4d-255b3356e5af": { outdated: true },
   // Hi-Note Radio (hnt.fm): "Radio" and "The Booth" are broadcasts. Only "The Room" has an audience.
   "a76dcff0-b6f3-4e60-a2f0-73caeb768bc4": { publicRoom: "The Room" },
   // Candlelight Concerts: about eight churches and halls. Our pin is at 157 Montague St.
-  "1153c123-200f-4c50-a699-3b6d5f780a95": { onlyAt: /\bst\.? ann\b|\b157 montague\b/i },
+  "1153c123-200f-4c50-a699-3b6d5f780a95": { onlyAt: /\bst\.? ann\b|\b157 montague\b/i, onePage: true },
   // The Sultan Room sells tickets for parties at Xanadu, a roller rink nearby.
   "3389e3d9-94a8-4d43-a487-0d3f52c83c08": { elsewhere: /\bxanadu\b/i },
   // Idaho: its homepage says "Monday", the jam's own page says which Mondays. Checked 2026-12-26.
-  "b9926b6e-e91a-42ba-b04c-82e4f7788718": { nights: [{ name: /\bold[- ]th?(?:yme|ime) jam\b/i, when: "1st & 3rd Mondays" }] },
+  "b9926b6e-e91a-42ba-b04c-82e4f7788718": { nights: [{ name: /\bold[- ]th?(?:yme|ime) jam\b/i, when: "1st & 3rd Mondays", as: "Old-Thyme Jam" }] },
+  // Desert 5 Spot: both are under "SUNDAYS" on its page, and were saved as Thursday. Checked 2026-12-27.
+  "ca06d06b-c170-44c0-98ee-64325a64a48d": { nights: [{ name: /^(?:buckaroo|buck wild line dancing)$/i, when: "Sundays" }] },
 };
 
 export const isOutdated = (venueId: string): boolean => RULES[venueId]?.outdated === true;
+
+export const readsOnePage = (venueId: string): boolean => RULES[venueId]?.onePage === true;
+
+/** Before this moment the scraper didn't know these rules, so what it saved then can be wrong. */
+export const RULES_SINCE = "2026-12-28T20:04:00.000Z";
+
+/**
+ * Venues to read once more after RULES_SINCE, ahead of their turn.
+ * One that needs Firecrawl is tried again in each run until today's allowance has room.
+ */
+export const REREAD = [
+  // Their listings are to come off the site at the next run, not weeks from now.
+  "75af5a5d-c786-46a3-943b-7e8c22bc9473", // Unveiled New York
+  "03efeff3-e61d-4767-af4d-255b3356e5af", // Duff's
+  "068ab9e0-abc7-47e7-b5bc-1d71854cea79", // Marian's Brooklyn
+];
 
 /** True when finding no shows is a normal answer for this venue, so old ones can go at once. */
 export const canBeEmpty = (venueId: string): boolean => RULES[venueId]?.publicRoom !== undefined;
@@ -65,8 +89,8 @@ export function trustedText(venueId: string, text: string): string {
   return room ? entriesIn(room, text) : text;
 }
 
-export function scheduleOf(venueId: string, eventName: string): string | null {
-  return RULES[venueId]?.nights?.find((n) => n.name.test(eventName))?.when ?? null;
+export function scheduleOf(venueId: string, eventName: string): { when: string; as?: string } | null {
+  return RULES[venueId]?.nights?.find((n) => n.name.test(eventName)) ?? null;
 }
 
 export type KnownVenue = { id: string; name: string; address: string | null };

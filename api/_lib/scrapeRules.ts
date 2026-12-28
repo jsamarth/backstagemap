@@ -8,7 +8,6 @@ import {
   eventTypeFrom,
   genresIn,
   isNotAShow,
-  isPlainKaraoke,
   isWrongNight,
   isSettled,
   priceFromQuote,
@@ -395,11 +394,12 @@ Event type rules:
 - If the name or description mentions "jam", "open jam" or "live jam", use "jam_session", never "live_band".
 - Use "live_band" only when a specific band or artist plays a set.
 - Use "open_mic" only when performers sign up to play short sets. Comedy or stand-up open mics are not music events: exclude them.
-- Use "dj" only when a DJ is spinning or mixing.`;
+- Use "dj" only when a DJ is spinning or mixing.
+- Use "live_band" for karaoke.`;
 
 const quoteRules = `
 Price and genre rules:
-- price_text: copy the exact words from the page that state this show's price or entry, such as "Free", "No cover", "$20", "$15 adv / $20 door", "price: 25" or "Buy tickets". Prefer words with an amount. A statement that covers every show, such as "never a cover", counts. Use null when the page says nothing about the price. Never write a price the page doesn't show.
+- price_text: copy the exact words from the page that state this show's price or entry, such as "Free", "No cover", "$20", "$15 adv / $20 door", "price: 25" or "Buy tickets". Prefer words with an amount. Food, menu and drink prices are not the price of a show. A statement that covers every show, such as "never a cover", counts. Use null when the page says nothing about the price. Never write a price the page doesn't show.
 - genre_text: copy the exact words from the page that say what kind of music this show is, such as "jazz trio" or "house and techno". Use null when the page doesn't say. Never use what you know about the artist.
 - If a show has several sets on one day, return one event for each start time, with the same name.`;
 
@@ -411,7 +411,7 @@ const groundingRule = `
 CRITICAL: Only extract events that are explicitly listed in the text, with the name as written there. Never invent, guess or fill in example events. If the text lists no specific dated events, return an empty events array.`;
 
 const musicOnlyRule = `
-CRITICAL: Only extract MUSIC events. Exclude comedy, stand-up, theater, musicals and Broadway shows, spoken word, poetry, trivia, karaoke without live music, film screenings, classes, family days, private events and parties with no named music. When unsure, exclude the event.`;
+CRITICAL: Only extract MUSIC events. Exclude food and drink specials, happy hours without music, comedy, stand-up, theater, musicals and Broadway shows, spoken word, poetry, trivia, bingo, sports, film screenings, classes, family days, private events, and holidays and parties with no named music. Karaoke and DJ nights count as music. When unsure, exclude the event.`;
 
 export function homepageSystemPrompt(today: string): string {
   return `Today is ${today} in New York City. Extract upcoming music events from this venue page AND identify links to its calendar, events or shows pages. Return empty arrays if none are found. Only include events on or after ${today}.${groundingRule}${yearRule}${musicOnlyRule}${classificationRules}${quoteRules}${placeRule}`;
@@ -454,7 +454,7 @@ export const extractEventsTool = {
               is_music_event: {
                 type: "boolean",
                 description:
-                  "True ONLY for a genuine music event (live band, DJ, music open mic, jam session). False for comedy, theater, musicals, trivia, karaoke without live music, film, spoken word or anything else.",
+                  "True ONLY for a genuine music event (live band, DJ, music open mic, jam session, karaoke). False for food and drink specials, comedy, theater, musicals, trivia, film, spoken word or anything else.",
               },
             },
           },
@@ -654,8 +654,8 @@ function datesFor(e: Pick<ExtractedEvent, "date" | "time_start">, when: string |
 export type VenueCheck = {
   /** False for a show that the venue's calendar lists at another place. */
   isHere?: (e: { event_name: string; place: string | null }) => boolean;
-  /** The days of a repeating night, such as "1st & 3rd Mondays", when we know them. */
-  scheduleOf?: (eventName: string) => string | null;
+  /** The days of a repeating night, such as "1st & 3rd Mondays", when we know them, and the name to list it under. */
+  scheduleOf?: (eventName: string) => { when: string; as?: string } | null;
 };
 
 /**
@@ -678,11 +678,11 @@ export function cleanEvents(
     const parsed = ModelEventSchema.safeParse(item);
     if (!parsed.success) continue;
     const { price_text, price_type, price_amount, genre_text, place_text, when_text, ...e } = parsed.data;
-    if (!e.is_music_event || isPlainKaraoke(e.event_name) || isNotAShow(e.event_name)) continue;
+    if (!e.is_music_event || isNotAShow(e.event_name)) continue;
     // A radio station's round-the-clock program, not something to go to.
     if (e.time_start === "00:00" && e.time_end === "00:00") continue;
     const schedule = scheduleOf?.(e.event_name);
-    const dates = (schedule ? repeatingDates(schedule, today) : null) ?? datesFor(e, quoteOnPage(when_text, page), today, normalizedSource);
+    const dates = (schedule ? repeatingDates(schedule.when, today) : null) ?? datesFor(e, quoteOnPage(when_text, page), today, normalizedSource);
     if (normalizedSource !== null && !isGrounded(e, normalizedSource)) continue;
     if (isOldPhoto(e.event_name, page, today)) continue;
     if (isHere && !isHere({ event_name: e.event_name, place: quoteOnPage(place_text, page) })) continue;
@@ -695,6 +695,7 @@ export function cleanEvents(
       }
       out.push({
         ...e,
+        event_name: schedule?.as ?? e.event_name,
         date,
         event_type: eventTypeFrom(e.event_type, e.event_name, e.description),
         ...price,

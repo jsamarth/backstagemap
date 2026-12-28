@@ -56,6 +56,10 @@ The site shows "Free" or an amount with confidence bars, or "Check venue for pri
 
 `api/_lib/scrapeRules.ts` turns UTC times in page data into New York times, and works out the dates of nights that a page only calls "Mondays" or "1st & 3rd Mondays" (`repeatingDates`). A show that a calendar lists at another venue we know is dropped (`placeCheck`). What we know about single venues, such as a calendar that is years old, is in `api/_lib/venueRules.ts`.
 
+### Only music is listed
+
+DJ nights and karaoke count as music. Before a scrape saves its shows, `api/_lib/vetting.ts` asks a model, in a call of its own, what kind of event each one is. What isn't music is saved with a `hidden_reason` that starts with "Vetting: ", so it stays off the site and a wrong call can be found and undone. Reasons from the performer check stay. The `vet-listings` task runs twice an hour for venues whose last scrape wasn't vetted. After changing the prompt or rules, move `RULES_SINCE` in that file up, and every venue is vetted again. `isNotAShow` in `api/_lib/listingFacts.ts` holds names that settle it alone, such as "$1 Wing Mondays", and the app uses it too.
+
 ### Jams checked by hand
 
 `api/_lib/jams.ts` lists jam sessions that repeat and that the scraper can't read, each confirmed on the venue's or host's own page, and the venues we list only for their jams. Every scraper run saves their dates for the next 6 weeks (`saveJams`). A jam on the venue's own calendar replaces ours. A jam not checked again within 90 days (`checked`) stops being listed. Other jam directories are only leads.

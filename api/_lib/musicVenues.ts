@@ -36,14 +36,15 @@ export function isMusicVenue(name: string): boolean {
   return NAMES.has(normalizeName(name));
 }
 
-type Prioritized = { name: string; extracted_at: string | null; last_scraped_at: string | null };
+type Prioritized = { name: string; extracted_at: string | null; last_scraped_at: string | null; scrape_status?: string };
 
 /**
- * Orders venues that are due: known music venues first, then venues a past scrape could
- * read, then the rest. Within each group the longest-waiting venue goes first.
+ * Orders venues that are due: known music venues first, then venues whose last scrape found shows,
+ * so that a night's listings don't go stale behind bars that never have any. Then venues a past
+ * scrape could read, then the rest. Within each group the longest-waiting venue goes first.
  */
 export function prioritizeVenues<T extends Prioritized>(venues: T[]): T[] {
-  const rank = (v: T) => (isMusicVenue(v.name) ? 0 : v.extracted_at ? 1 : 2);
+  const rank = (v: T) => (isMusicVenue(v.name) ? 0 : v.scrape_status === "extracted" ? 1 : v.extracted_at ? 2 : 3);
   const last = (v: T) => (v.last_scraped_at ? Date.parse(v.last_scraped_at) : 0);
   return [...venues].sort((a, b) => rank(a) - rank(b) || last(a) - last(b));
 }

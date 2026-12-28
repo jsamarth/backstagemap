@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { eventTypeFrom, genresIn, isPlainKaraoke, priceFromQuote, quotable, quoteOnPage } from "../../api/_lib/listingFacts";
+import { eventTypeFrom, genresIn, priceFromQuote, quotable, quoteOnPage } from "../../api/_lib/listingFacts";
 import { fallbackGenres } from "../../api/_lib/musicVenues";
 import { extractJsonLdEvents } from "../../api/_lib/scrapeRules";
 
@@ -29,6 +29,16 @@ describe("prices", () => {
     expect(price("Entry is $35 per person plus a two drink minimum")).toEqual(["ticketed", 35]);
     expect(price("$20 per person minimum")).toEqual([null, null]);
     expect(price("$29.99-$2,249.99")).toEqual(["ticketed", 29.99]);
+  });
+  it("doesn't take a menu's price for the show's", () => {
+    expect(price("There is a mandatory $25 fixed price menu for people under 21")).toEqual([null, null]);
+    expect(price("$75 three-course prix fixe menu")).toEqual([null, null]);
+    expect(price("$25 cover, menu available")).toEqual(["cover", 25]);
+  });
+  it("doesn't take an amount alone when the page says it is a menu or a part of the price", () => {
+    const page = quotable("General Admission $20.87 ($15.00 Face value + $5.87 Fees). Mandatory $25 fixed price menu. Late show $30");
+    for (const q of ["$15.00", "$25"]) expect(quoteOnPage(q, page), q).toBeNull();
+    for (const q of ["$20.87", "$30"]) expect(quoteOnPage(q, page), q).toBe(q);
   });
   it("keeps cover and tickets without an amount", () => {
     expect(price("Cover charge")).toEqual(["cover", null]);
@@ -81,9 +91,5 @@ describe("open mics and jams", () => {
     expect(eventTypeFrom("jam_session", "A Tribute to Pearl Jam")).toBe("live_band");
     expect(eventTypeFrom("jam_session", "Live Music w/ Ivan", "Bring your horn, open jam all night")).toBe("jam_session");
     expect(eventTypeFrom("live_band", "SonAhead: The Birthday Jam")).toBe("live_band");
-  });
-  it("drops karaoke without live music", () => {
-    expect(isPlainKaraoke("Karaoke Night")).toBe(true);
-    expect(isPlainKaraoke("Piano Karaoke with Joe McGinty")).toBe(false);
   });
 });

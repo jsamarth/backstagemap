@@ -32,8 +32,14 @@ export function quoteOnPage(quote: string | null | undefined, page: string): str
   return q.length > 0 && forEntry(q, page).includes(q) ? q : null;
 }
 
-/** Where to look for a quote: "free" alone could be copied from "free parking", so those go first. */
-const forEntry = (quote: string, page: string) => (quote === "free" ? page.replace(NOT_FREE_ENTRY, " ") : page);
+/**
+ * Where to look for a quote. "free" alone could be copied from "free parking", and "$15" alone from
+ * "$15 face value", so those go first.
+ */
+function forEntry(quote: string, page: string): string {
+  if (quote === "free") return page.replace(NOT_FREE_ENTRY, " ");
+  return /^\$\s?[\d,.]+$/.test(quote) ? page.replace(PART_OF_PRICE, " ").replace(MENU, " ") : page;
+}
 
 // ── Price ──────────────────────────────────────────────────────────────────────
 
@@ -45,6 +51,8 @@ const MINIMUM =
   /\$\s?\d+(?:\.\d+)?(?:(?!\b(?:plus|and|with|w\/|cover|entry|admission|tickets?)\b)[^.;,|+&]){0,30}\bmin(?:imum)?\b/g;
 // Parts of a total: "$20.87 ($15.00 Face value + $5.87 Fees)".
 const PART_OF_PRICE = /\$\s?\d+(?:\.\d+)?\s*(?:face value|(?:in |service |booking |ticket )?fees?\b)/g;
+// "A mandatory $25 fixed price menu for people under 21" is dinner, not the price of the show.
+const MENU = /\$\s?\d+(?:\.\d+)?\s*(?:(?:per person|fixed|set|price|course|tasting|dinner|brunch|food|\w+-course|prix[- ]fixe|fixed-price)\s+)*(?:menu|prix[- ]fixe)\b/g;
 const AMOUNT = /(?:\$\s?|\bprice: )(\d{1,3}(?:,\d{3})+|\d+)(\.\d{1,2})?/g;
 
 // "Free ($10 suggested donation)" is free: nobody has to pay a suggestion.
@@ -60,7 +68,7 @@ export function priceFromQuote(quote: string | null, said: { type?: string | nul
     price_checked_at: null,
   });
   if (!quote) return price(null);
-  const entry = quote.replace(MINIMUM, " ").replace(PART_OF_PRICE, " ").replace(NOT_FREE_ENTRY, " ");
+  const entry = quote.replace(MINIMUM, " ").replace(PART_OF_PRICE, " ").replace(MENU, " ").replace(NOT_FREE_ENTRY, " ");
   const text = FREE_ENTRY.test(entry) ? entry.replace(DONATION, " ") : entry;
   const amounts = [...text.matchAll(AMOUNT)].map((m) => Number(m[1].replace(/,/g, "") + (m[2] ?? ""))).filter((n) => n > 0 && n <= 10_000);
   if (amounts.length > 0) {
@@ -146,30 +154,44 @@ export function eventTypeFrom(said: EventType, name: string, description?: strin
   return OPEN_MIC.test(text) || MAYBE_JAM.test(text) ? said : "live_band";
 }
 
-/** Karaoke without a band or a pianist isn't live music. */
-export function isPlainKaraoke(name: string): boolean {
-  return /\bkaraoke\b/i.test(name) && !/\b(?:live|band|piano)\b/i.test(name);
-}
+/** Karaoke counts as music on the site. The database has no type for it, so its name decides the label. */
+export const isKaraoke = (name: string): boolean => /\bkaraoke\b/i.test(name);
 
 const WEEKDAYS = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
 
-/** Headings and notices that the model takes for shows, such as "This Week's Lineup". */
+const SAYS_MUSIC = /\b(?:music|bands?|djs?|jazz|blues|concert|karaoke|jam|trio|quartet|quintet|orchestra|dance party)\b/i;
+const FOOD = "(?:wings?|beers?|shots?|tacos?|oysters?|burgers?|margaritas?|margs|cocktails?|drafts?|pizza|slices?|wine|steak|lobster)";
+const NOT_MUSIC = new RegExp(
+  [
+    `\\$\\d+(?:\\.\\d\\d)? ${FOOD}\\b`,
+    `\\b${FOOD} (?:mon|tues|wednes|thurs|fri|satur|sun)days?\\b`,
+    "\\b(?:trivia|bingo|spelling bee|watch part(?:y|ies)|puppet show|movie night|film screening|story ?(?:slam|collider)|poetry slam|speed dating|swingers party|stand-?up comedy|comedy (?:night|show|hour|open mic)|(?:chess|video game|smash bros\\.?|ping pong|pool|poker)[^|]{0,20} tournament)\\b",
+    "^\\s*(?:happy )?(?:valentine['’]?s day|st\\.? patrick['’]?s day|(?:inter)?national [\\w'’ ]+ day|cinco de mayo|(?:mother|father)['’]?s day)\\s*$",
+  ].join("|"),
+  "i",
+);
+
+/**
+ * Listings whose name alone shows that they aren't music, such as "$1 Wing Mondays", and headings
+ * that the model takes for shows, such as "This Week's Lineup". The vetting step (vetting.ts) decides the rest.
+ */
 export function isNotAShow(name: string): boolean {
+  if (NOT_MUSIC.test(name) && !SAYS_MUSIC.test(name)) return true;
   return /^\s*(?:this week['’]?s? line-?up|open for (?:cocktails|drinks|dinner|brunch|lunch)|closed\b.*|.*\bwatch party)\s*$/i.test(name);
 }
 
 /** A weekly night on the wrong day, such as "Friday Night Live Music" on a Wednesday. */
 export function isWrongNight(name: string, date: string): boolean {
-  const night = WEEKDAYS.indexOf(name.match(/^\s*(\w+day) night\b/i)?.[1].toLowerCase() ?? "");
+  const night = WEEKDAYS.indexOf(name.match(/^\s*(\w+day) (?:night|(?:artist )?showcase)\b/i)?.[1].toLowerCase() ?? "");
   if (night < 0) return false;
   const day = new Date(`${date}T12:00:00Z`).getUTCDay();
   // A set after midnight can carry the next day's date.
   return day !== night && day !== (night + 1) % 7;
 }
 
-/** Whether the site lists a show at all: not hidden, and really live music on that date. */
+/** Whether the site lists a show at all: not hidden, and really music on that date. */
 export const isListed = (e: { event_name: string; date: string; hidden_reason: string | null }) =>
-  !e.hidden_reason && !isPlainKaraoke(e.event_name) && !isNotAShow(e.event_name) && !isWrongNight(e.event_name, e.date);
+  !e.hidden_reason && !isNotAShow(e.event_name) && !isWrongNight(e.event_name, e.date);
 
 // ── Sets ───────────────────────────────────────────────────────────────────────
 
