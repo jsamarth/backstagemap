@@ -286,6 +286,17 @@ test("the lines under page titles don't break", async ({ page }) => {
   }
 });
 
+test("the Filters button is never cut off", async ({ page }) => {
+  for (const path of ["/", "/tonight?styles=jazz", "/week?styles=classical,jazz&prices=free"]) {
+    await page.goto(path);
+    const button = page.getByRole("main").getByRole("button", { name: /^Filters/ });
+    for (const width of [360, 390, 768, 900, 1024, 1270]) {
+      await page.setViewportSize({ width, height: 800 });
+      await expect(button, `${path} at ${width}`).toBeInViewport({ ratio: 1 });
+    }
+  }
+});
+
 test("no page scrolls sideways on a small phone", async ({ page }) => {
   test.skip(!isPhone(page), "phones only");
   await page.setViewportSize({ width: 320, height: 640 });
