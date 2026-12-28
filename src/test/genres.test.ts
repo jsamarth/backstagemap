@@ -59,6 +59,7 @@ describe("evidence", () => {
     expect(holds(l, "venue", "jazz club", "The Pit")).toBe(false);
     expect(holds(l, "none", null, "")).toBe(false);
     expect(holds(listing("Emo Nite", { event_type: "dj" }), "listing", "Emo Nite", "")).toBe(true);
+    expect(holds(listing("I Love Rockstars", { event_type: "dj" }), "listing", "Rockstars", "")).toBe(false);
     expect(holds(listing("Live Music", { artist_name: "Al Trio" }), "listing", "Al Trio live music", "")).toBe(false);
   });
 });
@@ -87,6 +88,17 @@ describe("the genre step", () => {
     expect(shows.map((s) => genreFor(s, club))).toEqual([["blues"], ["jazz"]]);
     const bar = await judgeGenres(answers, "TV Eye", shows);
     expect(shows.map((s) => genreFor(s, bar))).toEqual([["blues"], []]);
+  });
+
+  it("takes a trio for jazz only where jazz is common", async () => {
+    const jazz = { genre: "jazz", clue: "listing", words: "bebop" };
+    const shows = [listing("Ada Quill Trio"), listing("Ada Quill"), listing("Reed One", { description: "bebop" }), listing("Reed Two", { description: "bebop" })];
+    const unclear = { genre: "unclear", clue: "none", words: null };
+    const answers = { "Ada Quill Trio": unclear, "Ada Quill": unclear, "Reed One": jazz, "Reed Two": jazz };
+    const got = await judgeGenres(model(answers), "The Den", shows);
+    expect(shows.slice(0, 2).map((s) => genreFor(s, got))).toEqual([["jazz"], []]);
+    const elsewhere = await judgeGenres(model(answers), "The Den", shows.slice(0, 3));
+    expect(genreFor(shows[0], elsewhere)).toEqual([]);
   });
 
   it("falls back to what a source files the first act under", async () => {

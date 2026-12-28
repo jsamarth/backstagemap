@@ -115,7 +115,7 @@ export function belongsToShow(quote: string, name: string, otherNames: string[],
 const GENRE_WORDS: Record<Genre, RegExp> = {
   jazz: /\bjazz|jazz\b|\bbebop\b|\bbig band\b|\bswing\b/i,
   blues: /\bblues\b/i,
-  rock: /\brock\b|\bgrunge\b|\bshoegaze\b|\brockabilly\b|\bpunk\b|\bemo\b|\bindie\b(?![- ](?:pop|folk|electronic|dance|r&b)\b)/i,
+  rock: /\brock\b|\bgrunge\b|\bshoegaze\b|\brockabilly\b|(?<!\bhardcore )\bpunk\b|\bemo\b|\bindie\b(?![- ](?:pop|folk|electronic|dance|r&b)\b)/i,
   metal: /\b(?:\w+)?metal(?:core)?\b|\bhardcore\b(?! (?:techno|dance|rave)\b)|\bgrindcore\b|\bsludge\b|\bthrash\b/i,
   pop: /\bpop\b(?![- ]?up)|\bsynth-?pop\b/i,
   electronic:

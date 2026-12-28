@@ -108,7 +108,7 @@ export const genrePrompt = `You decide what genre of music each event is for a N
 Genres:
 - jazz: also swing, big band, bebop.
 - rock: also indie, alternative, punk, garage, grunge, shoegaze, emo, psychedelic, classic rock covers.
-- metal: also hardcore, grindcore, thrash, doom, sludge, crust, black and death metal.
+- metal: also hardcore and hardcore punk (never rock), metalcore, grindcore, thrash, doom, sludge, crust, black and death metal.
 - pop: also synth-pop, K-pop, pop hits, singalongs.
 - electronic: also house, techno, trance, disco, drum and bass, ambient, experimental electronic, raves.
 - hip_hop, rnb_soul (also funk, gospel), blues, folk_country (also singer-songwriter, bluegrass, Irish), latin, classical, global (also reggae, afrobeats, klezmer, Balkan).
@@ -122,6 +122,7 @@ clue: what the genre rests on, the strongest one that applies:
 
 Rules:
 - Judge each event by itself. A venue can have a jazz night one day and a metal show the next.
+- Words in the listing that name a genre, such as "big band", count for more than what is known about one act, who may only share a name.
 - When there are several genres, choose the one that most of the music belongs to, or that the headliner plays.
 - A band's name is not a clue: "Baby Killer" or "Blue Spruce" says nothing about its music. A party's name can be: "The Eurodance Party" is electronic, "Emo Nite" is rock.
 - "Trio", "band", "DJ", "live music", "open mic" or "dance party" alone don't show a genre.
@@ -182,6 +183,9 @@ function describe(l: Listing, i: number): string {
 const SAYS_NOTHING =
   /\b(?:the|a|an|and|with|w|of|in|at|to|for|by|presents?|live|music|musicians?|band|bands|trio|quartet|quintet|sextet|duo|ensemble|orchestra|dj|djs|party|dance|dancing|night|nights|nite|open|mic|jam|session|set|sets|show|shows|concert|tour|album|release|special|guests?|friends|new|year|years|eve|american|musician|singer|artist|acts?)\b/g;
 
+/** "The Theo Hill Trio" is how jazz groups are billed. At a place with other kinds of music it can be anything. */
+const JAZZ_GROUP = /(?<!\bstring )\b(?:trio|quartet|quintet|sextet|septet|octet|nonet)\b/i;
+
 /** Whether the words the model points to are there, and say more than the name of an act. */
 export function holds(l: Listing, clue: string, words: string | null, venue: string): boolean {
   const said = quotable(words ?? "").replace(/^["'.… ]+|["'.… ]+$/g, "");
@@ -191,8 +195,8 @@ export function holds(l: Listing, clue: string, words: string | null, venue: str
   if (clue !== "listing" || !quotable(ownWords(l)).includes(said)) return false;
   if (genresIn(said).length > 0) return true;
   const names = [l.artist_name, ...(l.acts ?? []).map((a) => a.name)].filter((n): n is string => !!n).map(quotable);
-  // With no act named apart from the event, the event's name is most likely the act's.
-  if (said === quotable(l.event_name) && l.event_type === "live_band") return false;
+  // A name without a genre in it says nothing: "I Love Rockstars" isn't a night of rock.
+  if (quotable(l.event_name).includes(said)) return false;
   const rest = names.reduce((s, n) => s.split(n).join(" "), said).replace(SAYS_NOTHING, " ");
   return /[a-z]{3}/.test(rest);
 }
@@ -253,6 +257,9 @@ export async function judgeGenres(openai: OpenAI, venueName: string, listings: L
   const skipped = unique.filter((l) => !answers.has(listingKey(l)));
   if (skipped.length > 0) await ask(skipped);
 
+  const settled = [...answers.values()].flatMap((a) => a.genre ?? []);
+  const jazz = settled.filter((g) => g === "jazz").length;
+  const booksJazz = jazz >= 2 && jazz >= settled.length / 2;
   for (const l of unique) {
     const answer = answers.get(listingKey(l));
     if (!answer || answer.genre) continue;
@@ -265,7 +272,9 @@ export async function judgeGenres(openai: OpenAI, venueName: string, listings: L
     const house = l.event_type === "live_band" || l.event_type === "jam_session" ? fallbackGenres(venueName) : [];
     if (named.length === 1) Object.assign(answer, { genre: named[0], clue: "its name" });
     else if (act) Object.assign(answer, { genre: act.genres[0], clue: "a source on who plays", words: act.name });
-    else if (named.length === 0 && house.length === 1) Object.assign(answer, { genre: house[0], clue: "what this venue always books" });
+    else if (named.length === 0 && booksJazz && l.event_type === "live_band" && JAZZ_GROUP.test(l.event_name)) {
+      Object.assign(answer, { genre: "jazz", clue: "billed like a jazz group, where jazz is common" });
+    } else if (named.length === 0 && house.length === 1) Object.assign(answer, { genre: house[0], clue: "what this venue always books" });
   }
   return answers;
 }
