@@ -137,7 +137,7 @@ describe("the catch-up run", () => {
       from: (table: string) => {
         const answer = { data: tables[table], error: null };
         const read: Record<string, unknown> = { range: () => Object.assign(Promise.resolve(answer), { returns: async () => answer }) };
-        for (const m of ["gte", "eq", "is", "order"]) read[m] = () => read;
+        for (const m of ["gte", "eq", "is", "in", "order"]) read[m] = () => read;
         return {
           select: () => read,
           update: (values: object) => ({ in: async (_: string, ids: string[]) => (updates.push({ ...values, ids }), { error: null }) }),
@@ -187,7 +187,8 @@ describe("genres of known musicians", () => {
 });
 
 describe("a scrape", () => {
-  it("opens the show's own page and saves the genre it finds there", async () => {
+  /** Scrapes a venue whose show is saved with these genres, judged before by a scrape, the catch-up or nobody. */
+  async function scrape(saved: string[], judgedBy: string | null) {
     const filler = Array.from({ length: 80 }, (_, i) => `<p>Drink number ${i} on the menu</p>`).join("");
     const pages: Record<string, string> = {
       "https://bar.example/": `<html><body>${filler}<p>Dec 30</p><p><a href="/shows/blue-spruce">Blue Spruce</a></p></body></html>`,
@@ -210,9 +211,12 @@ describe("a scrape", () => {
     const logged: { workflow: string }[] = [];
     const db = {
       from: (table: string) => {
-        const data = table === "events" ? [{ id: "e1", date: "2026-12-30", event_name: "Blue Spruce", hidden_reason: null, event_performers: [] }] : [];
-        const chain: Record<string, unknown> = { then: (done: (r: unknown) => unknown) => Promise.resolve({ data, error: null }).then(done) };
-        for (const m of ["select", "delete", "eq", "gte", "lt", "or", "not", "is", "in", "limit", "order"]) chain[m] = () => chain;
+        const data = table === "events" ? [{ id: "e1", date: "2026-12-30", event_name: "Blue Spruce", hidden_reason: null, genres: saved, event_performers: [] }] : [];
+        let workflow: unknown;
+        const answer = () => (table === "scrape_logs" && judgedBy && workflow === judgedBy ? [{ created_at: "2026-12-29T00:00:00Z" }] : data);
+        const chain: Record<string, unknown> = { then: (done: (r: unknown) => unknown) => Promise.resolve({ data: answer(), error: null }).then(done) };
+        chain.eq = (column: string, value: unknown) => (column === "workflow" && (workflow = value), chain);
+        for (const m of ["select", "delete", "gte", "lt", "or", "not", "is", "in", "limit", "order"]) chain[m] = () => chain;
         chain.update = (values: object) => ("genres" in values && updates.push(values), chain);
         chain.upsert = async () => ({ error: null });
         chain.insert = async (row: { workflow: string }) => (logged.push(row), { error: null });
@@ -222,7 +226,15 @@ describe("a scrape", () => {
     const venue = { id: "v1", name: "The Pit", website_url: "https://bar.example/", scrape_status: "extracted", scrape_fail_count: 0, last_scraped_at: null, extracted_at: null };
     await processVenue(db, { chat: { completions: { create } } } as unknown as OpenAI, venue, "2026-12-28");
     vi.unstubAllGlobals();
-    expect(updates).toEqual([{ genres: ["metal"] }]);
-    expect(logged.map((l) => l.workflow)).toEqual(["vetting", "genres"]);
+    return { updates, logged: logged.map((l) => l.workflow) };
+  }
+
+  it("opens the show's own page and saves the genre it finds there", async () => {
+    expect(await scrape([], null)).toEqual({ updates: [{ genres: ["metal"] }], logged: ["vetting", "genres-scrape"] });
+  });
+
+  it("corrects what the catch-up guessed without the page, and keeps what a scrape settled", async () => {
+    expect((await scrape(["hip_hop"], "genres")).updates).toEqual([{ genres: ["metal"] }]);
+    expect((await scrape(["metal"], "genres-scrape")).updates).toEqual([]);
   });
 });
