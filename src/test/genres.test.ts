@@ -51,6 +51,7 @@ describe("evidence", () => {
   it("accepts only words that are there and that say something about the music", () => {
     const l = listing("Baby Killer", { artist_name: "Baby Killer", onCalendar: "blistering d-beat from Queens", acts: [{ name: "Militia", note: "band", genres: [] }] });
     expect(holds(l, "listing", "Blistering d-beat", "")).toBe(true);
+    expect(holds(listing("Los Primos", { description: "Psychedelic guitars and Colombian cumbia" }), "listing", "psychedelic, cumbia", "")).toBe(true);
     expect(holds(l, "listing", "black metal", "")).toBe(false);
     expect(holds(l, "listing", "Baby Killer", "")).toBe(false);
     expect(holds(l, "known_act", "Militia", "")).toBe(true);

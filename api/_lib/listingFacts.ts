@@ -119,7 +119,7 @@ const GENRE_WORDS: Record<Genre, RegExp> = {
   metal: /\b(?:\w+)?metal(?:core)?\b|\bhardcore\b(?! (?:techno|dance|rave)\b)|\bgrindcore\b|\bsludge\b|\bthrash\b/i,
   pop: /\bpop\b(?![- ]?up)|\bsynth-?pop\b/i,
   electronic:
-    /\btechno\b|\b(?:deep|tech|acid|afro|chicago|progressive) house\b|\bhouse music\b|\belectronic(?:a)?\b|\belectro\b|\beurodance\b|\bbig beat\b|\bambient\b|\bedm\b|\btrance\b|\bdisco\b|\bdrum (?:and|&|n) bass\b|\bdnb\b|\bdubstep\b/i,
+    /\btechno\b|\b(?:deep|tech|acid|afro|chicago|progressive) house\b|\bhouse music\b|\belectronic(?:a)?\b|\belectro\b|\beurodance\b|\bbig beat\b|\bambient\b|\bedm\b|\btrance\b|\braves?\b|\bdisco\b|\bdrum (?:and|&|n) bass\b|\bdnb\b|\bdubstep\b/i,
   hip_hop: /\bhip[- ]?hop\b|\brap\b|\brapper\b/i,
   rnb_soul: /\br ?(?:&|and|n) ?b\b|\brnb\b|\bsoul\b|\bfunk\b|\bgospel\b|\bmotown\b/i,
   latin: /\blatin\b|\bsalsa\b|\bcumbia\b|\bbachata\b|\breggaeton\b|\bmerengue\b|\bbossa nova\b|\bsamba\b|\bflamenco\b|\btango\b|\bmariachi\b/i,

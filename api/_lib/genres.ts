@@ -108,7 +108,7 @@ export const genrePrompt = `You decide what genre of music each event is for a N
 Genres:
 - jazz: also swing, big band, bebop.
 - rock: also indie, alternative, punk, garage, grunge, shoegaze, emo, psychedelic, classic rock covers.
-- metal: also hardcore and hardcore punk (never rock), metalcore, grindcore, thrash, doom, sludge, crust, black and death metal.
+- metal: also hardcore and hardcore punk (never rock), metalcore, d-beat, grindcore, thrash, doom, sludge, crust, black and death metal.
 - pop: also synth-pop, K-pop, pop hits, singalongs.
 - electronic: also house, techno, trance, disco, drum and bass, ambient, experimental electronic, raves.
 - hip_hop, rnb_soul (also funk, gospel), blues, folk_country (also singer-songwriter, bluegrass, Irish), latin, classical, global (also reggae, afrobeats, klezmer, Balkan).
@@ -124,6 +124,7 @@ Rules:
 - Judge each event by itself. A venue can have a jazz night one day and a metal show the next.
 - Words in the listing that name a genre, such as "big band", count for more than what is known about one act, who may only share a name.
 - When there are several genres, choose the one that most of the music belongs to, or that the headliner plays.
+- Known acts are listed in the order they are billed, and are matched by name only, so some are namesakes. When they play different genres, go with the first one. A famous act low on a bill of small unknown bands is most likely a namesake: use "unclear" if nothing else shows the genre.
 - A band's name is not a clue: "Baby Killer" or "Blue Spruce" says nothing about its music. A party's name can be: "The Eurodance Party" is electronic, "Emo Nite" is rock.
 - "Trio", "band", "DJ", "live music", "open mic" or "dance party" alone don't show a genre.
 - Words such as "rock" or "pop" in a sentence about something else ("rock the night", "pop-up") are not clues.
@@ -164,6 +165,12 @@ const genreTool = {
 const ownWords = (l: Listing) =>
   [l.event_name, l.artist_name, l.genre_words, l.description?.slice(0, 500), l.onCalendar, l.onOwnPage].filter(Boolean).join(" | ");
 
+/** Acts in the order the event's name bills them. */
+const billed = (l: Listing): Act[] => {
+  const place = (a: Act) => quotable(`${l.event_name} | ${l.artist_name ?? ""}`).indexOf(quotable(a.name)) + 1 || 10_000;
+  return [...(l.acts ?? [])].sort((a, b) => place(a) - place(b));
+};
+
 function describe(l: Listing, i: number): string {
   return [
     `${i + 1}. ${l.event_name}`,
@@ -173,7 +180,7 @@ function describe(l: Listing, i: number): string {
     l.description ? `description: ${tidy(l.description).slice(0, 500)}` : "",
     l.onCalendar ? `on the calendar: ${l.onCalendar}` : "",
     l.onOwnPage ? `on its own page: ${l.onOwnPage}` : "",
-    l.acts?.length ? `known acts: ${l.acts.slice(0, 5).map((a) => `${a.name} (${a.note})`).join("; ")}` : "",
+    l.acts?.length ? `known acts: ${billed(l).slice(0, 5).map((a) => `${a.name} (${a.note})`).join("; ")}` : "",
   ]
     .filter(Boolean)
     .join("\n   ");
@@ -192,8 +199,11 @@ export function holds(l: Listing, clue: string, words: string | null, venue: str
   if (!said) return false;
   if (clue === "known_act") return (l.acts ?? []).some((a) => said.includes(quotable(a.name)) || quotable(a.name).includes(said));
   if (clue === "venue") return quotable(venue).includes(said);
-  if (clue !== "listing" || !quotable(ownWords(l)).includes(said)) return false;
-  if (genresIn(said).length > 0) return true;
+  if (clue !== "listing") return false;
+  const own = quotable(ownWords(l));
+  // Words that name a genre may be picked from different places, as in "psychedelic, cumbia".
+  if (genresIn(said).length > 0) return said.split(/[^\p{L}\d&-]+/u).every((word) => own.includes(word));
+  if (!own.includes(said)) return false;
   const names = [l.artist_name, ...(l.acts ?? []).map((a) => a.name)].filter((n): n is string => !!n).map(quotable);
   // A name without a genre in it says nothing: "I Love Rockstars" isn't a night of rock.
   if (quotable(l.event_name).includes(said)) return false;
@@ -266,8 +276,7 @@ export async function judgeGenres(openai: OpenAI, venueName: string, listings: L
     // A genre in the listing's own name or in the page's word for it needs no model.
     const named = genresIn(l.event_name, l.artist_name, l.genre_words);
     // Then what a source files the act under that is named first.
-    const place = (a: Act) => (quotable(l.event_name).indexOf(quotable(a.name)) + 1 || 1000);
-    const act = (l.acts ?? []).filter((a) => a.genres.length > 0).sort((a, b) => place(a) - place(b))[0];
+    const act = billed(l).find((a) => a.genres.length > 0);
     // Then the few rooms that book one kind of music all year, such as the Village Vanguard.
     const house = l.event_type === "live_band" || l.event_type === "jam_session" ? fallbackGenres(venueName) : [];
     if (named.length === 1) Object.assign(answer, { genre: named[0], clue: "its name" });
