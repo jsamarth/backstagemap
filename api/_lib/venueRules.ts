@@ -16,7 +16,7 @@ type VenueRule = {
   calendar?: string;
   /** Shows the venue puts on somewhere we don't list. */
   elsewhere?: RegExp;
-  /** Not a place with shows, so nothing is ever listed. */
+  /** Not a place with shows, or its site gives no days for them, so nothing is ever listed. */
   noShows?: true;
   /** Nights that the scraper puts on the wrong day. `as` gives one name to a night that two pages call differently. */
   nights?: { name: RegExp; when: string; as?: string }[];
@@ -54,6 +54,8 @@ const RULES: Record<string, VenueRule> = {
   "e66cae3b-072b-4fdb-96d6-97d688db5600": { noShows: true },
   // Singing workshops at Teachers College. Checked 2026-12-29.
   "72de3682-7a4f-43f8-b46e-acc7f1b001d0": { noShows: true },
+  // Le Fanfare: promises live jazz but names no days, so its opening hours became shows. Checked 2026-12-29.
+  "bfcfd95a-971f-4316-a33c-db960ad14de2": { noShows: true },
   // RT60: "every Wednesday through Saturday". Checked 2026-12-29.
   "3c840538-3f6d-4474-98d3-7149061ea2cb": { nights: [{ name: /^djs?$/i, when: "Wednesdays | Thursdays | Fridays | Saturdays", as: "DJs" }] },
   // Le Roi: its homepage says "Monday KARAOKE" and "Thursday karaoke". Checked 2026-12-29.
@@ -102,7 +104,6 @@ export const RULES_SINCE = "2026-12-29T21:50:00.000Z";
  * One that needs Firecrawl is tried again in each run until today's allowance has room.
  */
 export const REREAD = [
-  "bfcfd95a-971f-4316-a33c-db960ad14de2", // Le Fanfare: its opening hours became live jazz
   "3c840538-3f6d-4474-98d3-7149061ea2cb", // RT60: DJs on the wrong days
   "6e911c19-093e-41df-8bf7-142780d4a0ce", // Le Roi: karaoke on the wrong days
   "148ac4c1-3ebb-4658-9d67-be7bfed6d02d", // Lost in Paradise: "Karaoke Wednesday" on a Monday
