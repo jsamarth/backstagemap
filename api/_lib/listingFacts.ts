@@ -184,7 +184,7 @@ const NOT_MUSIC = new RegExp(
 export function isNotAShow(name: string): boolean {
   if (/\bmusic bingo\b/i.test(name)) return true;
   if (NOT_MUSIC.test(name) && !SAYS_MUSIC.test(name)) return true;
-  return /^\s*(?:this week['’]?s? line-?up|open for (?:cocktails|drinks|dinner|brunch|lunch)|closed\b.*|family bowl|open for bowling!?|vip bowling lane add[- ]on.*|rehearsal|game day|dj energy|.*\bwatch party)\s*$/i.test(name);
+  return /^\s*(?:this week['’]?s? line-?up|open for (?:cocktails|drinks|dinner|brunch|lunch)|closed\b.*|family bowl|open for bowling!?|vip bowling lane add[- ]on.*|rehearsal|(?:buy )?tickets?|.*\bwhen scheduled|game day|dj energy|.*\bwatch party)\s*$/i.test(name);
 }
 
 /** The day of a weekly night that its name gives, such as "Wednesday" for "Latin Wednesdays". */

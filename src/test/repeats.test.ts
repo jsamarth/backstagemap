@@ -27,6 +27,10 @@ describe("shows listed twice", () => {
     expect(hidden(row("1", "Brass Against"), row("2", "BRASS AGAINST With Special Guest Morgan James", "19:00:00"))).toEqual(["1"]);
   });
 
+  it("hides what was saved for a place without shows", () => {
+    expect(hidden(row("1", "Karaoke", null, { venue_id: "e66cae3b-072b-4fdb-96d6-97d688db5600" }))).toEqual(["1"]);
+  });
+
   it("sees one weekly night under two opening times", () => {
     expect(hidden(row("1", "Showtime Fridays", "23:00:00"), row("2", "Showtime Fridays @ CODE", "21:00:00"))).toEqual(["1"]);
     expect(hidden(row("1", "Jazz Trio", "19:00:00"), row("2", "Jazz Trio Late", "22:00:00"))).toEqual([]);

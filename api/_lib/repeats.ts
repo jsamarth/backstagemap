@@ -5,7 +5,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { weeklyDay } from "./listingFacts.js";
 import { fetchAll } from "./listings.js";
 import { normalizeName } from "./scrapeRules.js";
-import { isUnplaced, scheduleOf } from "./venueRules.js";
+import { isUnplaced, listsNoShows, scheduleOf } from "./venueRules.js";
 
 /** Starts every reason saved here. */
 const PREFIX = "Repeat: ";
@@ -76,6 +76,7 @@ export function findRepeats(rows: RepeatRow[]): Map<string, string> {
   for (const r of shown) {
     const shared = SHARED.find((s) => s.copy === r.venue_id && keys.has(key(s.keep, r)));
     if (shared) found.set(r.id, `${PREFIX}also listed at ${shared.names}`);
+    else if (listsNoShows({ id: r.venue_id })) found.set(r.id, `${PREFIX}not at this place`);
     else if (isUnplaced(r.venue_id, r.parsed_at ?? null)) found.set(r.id, `${PREFIX}from a calendar shared with other venues`);
   }
 
