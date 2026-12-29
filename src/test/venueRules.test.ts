@@ -100,7 +100,7 @@ describe("shows at another place", () => {
 
 describe("listings that aren't shows", () => {
   it("spots headings and notices", () => {
-    for (const name of ["This Week’s Lineup", "Open for Cocktails", "Closed", "Superbowl watch party", "tickets", "Live music and DJs when scheduled", "Game Day", "Music Bingo Tuesdays", "Frozen Movie Screening & Sing-Along"]) {
+    for (const name of ["This Week’s Lineup", "Open for Cocktails", "Closed", "Superbowl watch party", "tickets", "Live music and DJs when scheduled", "Game Day", "Mahjong & Martinis", "Music Bingo Tuesdays", "Frozen Movie Screening & Sing-Along"]) {
       expect(isNotAShow(name)).toBe(true);
     }
     for (const name of ["Live Music", "Open Decks w/ Steen"]) expect(isNotAShow(name)).toBe(false);
