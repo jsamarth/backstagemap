@@ -27,8 +27,8 @@ from d, (values
 ) as e(id, venue_id, event_name, artist_name, day_offset, time_start, time_end, price_type, price_amount, description, event_type, source_url, hidden_reason);
 
 -- A nightly show for the next two weeks, so "This weekend" has listings on any day.
-insert into public.events (venue_id, event_name, date, time_start, price_type, event_type)
-select '00000000-0000-4000-8000-0000000000a4', 'Nightly Residency', (now() at time zone 'America/New_York' - interval '3 hours')::date + n, '22:00', 'cover', 'dj'
+insert into public.events (venue_id, event_name, date, time_start, price_type, event_type, parsed_at)
+select '00000000-0000-4000-8000-0000000000a4', 'Nightly Residency', (now() at time zone 'America/New_York' - interval '3 hours')::date + n, '22:00', 'cover', 'dj', now()
 from generate_series(2, 14) as n;
 
 insert into public.event_analytics (event_id, downvotes) values
@@ -46,3 +46,6 @@ update public.events set genres = '{rock}' where id = '00000000-0000-4000-8000-0
 update public.events set price_type = null where id = '00000000-0000-4000-8000-0000000000e6';
 update public.events set price_confidence = 'high' where id in ('00000000-0000-4000-8000-0000000000e1', '00000000-0000-4000-8000-0000000000e3');
 update public.events set price_confidence = 'medium' where id = '00000000-0000-4000-8000-0000000000e2';
+
+-- What the scraper does after each batch: the residency's shared details move to recurring_events.
+select public.fold_recurring_events('2020-01-01');

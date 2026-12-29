@@ -28,6 +28,7 @@ import {
   worthListing,
   type Topic,
 } from "./topics.js";
+import { byEvent, repeatsInWords } from "./eventDates.js";
 import { hasEnded, startTimes } from "./nights.js";
 import { SIGN_IN_ON } from "./signInOn.js";
 import { addDays } from "./scrapeRules.js";
@@ -102,7 +103,8 @@ const LINK = "font-bold underline underline-offset-[3px]";
 const H2 = "text-balance text-[22px] font-extrabold leading-none stretch-tight mt-10 mb-4 md:text-[34px]";
 const CHIP = "inline-flex min-h-11 items-center border px-3.5 hover:bg-accent hover:text-accent-foreground";
 
-function showRow(e: SeoEvent, withVenue: boolean, withDate = false): string {
+/** `dates` are all coming dates of a show that repeats, for lists that name it once. */
+function showRow(e: SeoEvent, withVenue: boolean, withDate = false, dates: SeoEvent[] = []): string {
   const v = e.venues;
   const time = startTimes(e).map(formatTime).join(" & ") || "Time TBA";
   const price = e.price_amount != null && e.price_amount > 0 ? `$${e.price_amount}` : "";
@@ -119,7 +121,19 @@ function showRow(e: SeoEvent, withVenue: boolean, withDate = false): string {
     (withVenue && v
       ? `<p><a data-count="open_venue" class="underline-offset-[3px] hover:underline" href="${local(venueUrl(v))}">${escapeHtml(v.name)}</a>${place ? `, ${escapeHtml(place)}` : ""}</p>`
       : "") +
+    otherDates(e, dates) +
     `</div></li>`
+  );
+}
+
+function otherDates(shown: SeoEvent, dates: SeoEvent[]): string {
+  if (dates.length < 2) return "";
+  const links = dates
+    .filter((e) => e.id !== shown.id)
+    .map((e) => `<li><a data-count="open_show" class="inline-flex min-h-11 items-center ${LINK}" href="${local(eventUrl(e))}">${escapeHtml(shortDate(e.date))}</a></li>`);
+  return (
+    `<details><summary class="inline-flex min-h-11 cursor-pointer items-center underline underline-offset-[3px]">${escapeHtml(repeatsInWords(dates.map((e) => e.date)) || "Another set that day")}</summary>` +
+    `<ul class="flex flex-wrap gap-x-4 pb-2">${links.join("")}</ul></details>`
   );
 }
 
@@ -158,10 +172,13 @@ function dayRows(events: SeoEvent[]): string[] {
 
 const showList = (rows: string[]) => `<ul class="border-b">${rows.join("")}</ul>`;
 
-function byDay(events: SeoEvent[], tonight: string, withVenue: boolean): string {
+/** Topic pages list a show on each of its nights. A venue's page names it once, with its other dates. */
+function byDay(shows: SeoEvent[], tonight: string, withVenue: boolean): string {
+  const repeats = withVenue ? [] : byEvent(shows);
+  const events = withVenue ? shows : repeats.map(([first]) => first);
   const onDay = (date: string) => {
     const day = events.filter((e) => e.date === date);
-    return withVenue ? dayRows(day) : day.map((e) => showRow(e, false));
+    return withVenue ? dayRows(day) : day.map((e) => showRow(e, false, false, repeats.find(([first]) => first === e)));
   };
   return [...new Set(events.map((e) => e.date))]
     .map(
@@ -384,7 +401,7 @@ export function buildVenuePage({ venue, upcoming, past, city, tonight, now }: Ve
   const nextTime = next ? formatTime(next.time_start) : null;
   const last = shows.at(-1);
   const lead = next
-    ? `${SITE_NAME} lists ${plural(shows.length, "upcoming show")} at ${venue.name}` +
+    ? `${SITE_NAME} lists ${plural(byEvent(shows).length, "upcoming show")} at ${venue.name}` +
       `${last && last.date !== next.date ? `, from ${longDate(next.date)} to ${longDate(last.date)}` : ""}. ` +
       `${next.date === tonight ? "Tonight" : "Next up"}: ${truncate(next.event_name, 80)}` +
       `${next.date === tonight ? "" : ` on ${longDate(next.date)}`}${nextTime ? ` at ${nextTime}` : ""}.`

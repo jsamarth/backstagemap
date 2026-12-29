@@ -13,12 +13,12 @@ export async function readAccountShows(userId: string): Promise<EventWithVenue[]
   const shows = await readShows(async (columns) => {
     const { data, error } = await supabase
       .from("bookmarks")
-      .select(`events!inner(${columns})`)
+      .select(`shows!inner(${columns})`)
       .eq("user_id", userId)
       .order("created_at", { ascending: false })
-      .returns<{ events: EventWithVenue }[]>();
+      .returns<{ shows: EventWithVenue }[]>();
     if (error) throw error;
-    return data.map((row) => row.events).reverse();
+    return data.map((row) => row.shows).reverse();
   });
   return shows.filter((e) => !e.hidden_reason);
 }

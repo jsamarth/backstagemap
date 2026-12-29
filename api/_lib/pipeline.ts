@@ -55,6 +55,7 @@ import {
 } from "./showPrices.js";
 import { serviceClient } from "./supabase.js";
 import { jamNames, saveJams } from "./jams.js";
+import { ALL_ITS_OWN, foldRecurring, setGenres } from "./recurring.js";
 import { mergeReason, recordVetting, vetShows, type Candidate } from "./vetting.js";
 import {
   REREAD,
@@ -511,7 +512,7 @@ async function vet(openai: OpenAI, venue: Pick<DueVenue, "name">, events: Extrac
 async function savedShows(supabase: SupabaseClient, venueId: string, today: string): Promise<Saved> {
   const judged = await wasJudged(supabase, venueId);
   const { data, error } = await supabase
-    .from("events")
+    .from("show_details")
     .select(
       "date, event_name, hidden_reason, genres, price_type, price_amount, price_confidence, price_checked_at, event_performers(performers(name, kind, description, evidence))",
     )
@@ -568,13 +569,14 @@ async function upsertEvents(
     event_type: e.event_type,
     source_url: sourceUrl,
     parsed_at: parsedAt,
+    ...ALL_ITS_OWN,
     ...(hidden && { hidden_reason: hidden.get(showKey(e)) ?? null }),
   }));
   const { error } = await supabase.from("events").upsert(rows, { onConflict: "venue_id,date,event_name" });
   if (error) throw new Error(`Event upsert failed: ${error.message}`);
 }
 
-/** Saves what the genre step decided, with one update per genre. */
+/** Saves what the genre step decided. */
 async function saveGenres(supabase: SupabaseClient, venueId: string, today: string, shows: ExtractedEvent[], judgments: Map<string, Judgment>) {
   const { data, error } = await supabase.from("events").select("id, date, event_name").eq("venue_id", venueId).gte("date", today);
   if (error) throw new Error(error.message);
@@ -585,12 +587,7 @@ async function saveGenres(supabase: SupabaseClient, venueId: string, today: stri
     const id = ids.get(showKey(e));
     if (genre !== undefined && id) byGenre.set(genre, [...(byGenre.get(genre) ?? []), id]);
   }
-  for (const [genre, rows] of byGenre) {
-    for (let i = 0; i < rows.length; i += 100) {
-      const { error } = await supabase.from("events").update({ genres: genre ? [genre] : [] }).in("id", rows.slice(i, i + 100));
-      if (error) throw new Error(error.message);
-    }
-  }
+  for (const [genre, rows] of byGenre) await setGenres(supabase, rows, genre ? [genre] : []);
 }
 
 /** Deletes this venue's future events that the latest scrape did not confirm. */
@@ -969,10 +966,20 @@ export async function runScrapeBatch({ limit, concurrency, budgetMs, venueId }: 
     console.warn(`[pipeline] jams failed: ${jams.error}`);
   }
 
+  // Last, once every show of this batch is saved. Until then each date has its own details, which is as right.
+  let recurring: Awaited<ReturnType<typeof foldRecurring>> | { error: string };
+  try {
+    recurring = await foldRecurring(supabase);
+  } catch (err) {
+    recurring = { error: (err as Error).message };
+    console.warn(`[pipeline] ${recurring.error}`);
+  }
+
   return {
     today,
     pruned,
     jams,
+    recurring,
     picked: venues.length,
     processed: results.length,
     events: results.reduce((n, r) => n + r.events, 0),

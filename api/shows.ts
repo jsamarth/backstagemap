@@ -29,7 +29,7 @@ interface Show {
 function load(from: string, to: string | null): Promise<Show[]> {
   return fetchAll<Show>((first, last) => {
     const query = supabase
-      .from("events")
+      .from("shows")
       .select(`${SHOW_FIELDS}, venues(${VENUE_FIELDS})`)
       .gte("date", from)
       .is("hidden_reason", null)

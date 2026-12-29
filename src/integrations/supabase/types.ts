@@ -151,6 +151,7 @@ export type Database = {
           hidden_reason: string | null
           id: string
           later_times: string[] | null
+          own_details: string[]
           parsed_at: string | null
           performers_checked_at: string | null
           price_amount: number | null
@@ -158,6 +159,7 @@ export type Database = {
           price_confidence: string | null
           price_type: Database["public"]["Enums"]["price_type"] | null
           recurring: boolean
+          recurring_id: string | null
           source_url: string | null
           time_end: string | null
           time_start: string | null
@@ -174,6 +176,7 @@ export type Database = {
           hidden_reason?: string | null
           id?: string
           later_times?: string[] | null
+          own_details?: string[]
           parsed_at?: string | null
           performers_checked_at?: string | null
           price_amount?: number | null
@@ -181,6 +184,7 @@ export type Database = {
           price_confidence?: string | null
           price_type?: Database["public"]["Enums"]["price_type"] | null
           recurring?: boolean
+          recurring_id?: string | null
           source_url?: string | null
           time_end?: string | null
           time_start?: string | null
@@ -197,6 +201,7 @@ export type Database = {
           hidden_reason?: string | null
           id?: string
           later_times?: string[] | null
+          own_details?: string[]
           parsed_at?: string | null
           performers_checked_at?: string | null
           price_amount?: number | null
@@ -204,6 +209,7 @@ export type Database = {
           price_confidence?: string | null
           price_type?: Database["public"]["Enums"]["price_type"] | null
           recurring?: boolean
+          recurring_id?: string | null
           source_url?: string | null
           time_end?: string | null
           time_start?: string | null
@@ -412,7 +418,35 @@ export type Database = {
       }
     }
     Views: {
-      [_ in never]: never
+      shows: {
+        Row: {
+          artist_name: string | null
+          date: string | null
+          event_name: string | null
+          event_type: Database["public"]["Enums"]["event_type"] | null
+          genres: string[] | null
+          hidden_reason: string | null
+          id: string | null
+          later_times: string[] | null
+          price_amount: number | null
+          price_confidence: string | null
+          price_type: Database["public"]["Enums"]["price_type"] | null
+          recurring_id: string | null
+          source_url: string | null
+          time_end: string | null
+          time_start: string | null
+          venue_id: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "events_venue_id_fkey"
+            columns: ["venue_id"]
+            isOneToOne: false
+            referencedRelation: "venues"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
     }
     Functions: {
       increment_event_downvote: {

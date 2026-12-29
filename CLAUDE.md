@@ -68,6 +68,15 @@ DJ nights and karaoke count as music. Before a scrape saves its shows, `api/_lib
 
 `api/_lib/repeats.ts` hides the second copy of a show, with a `hidden_reason` that starts with "Repeat: ". It covers venues that share a calendar (`SHARED`, such as Elsewhere and its room Zone One) and two names for one show on one night. It runs after `vet-listings`, and shows a copy again once the other one is gone.
 
+### Shows that repeat
+
+Shows with one name at one venue on two or more dates are one event, whether weekly or six nights in a row. `recurring_events` stores what its dates share (artist, description, type, genre, price, source) once. Each date keeps its row in `events`, whose id saved shows, votes and shared links use, and `own_details` names what that date doesn't share, such as a dearer night.
+
+- Read shows from the views, never details from `events`: `shows` for visitors, `show_details` for the server (it has descriptions).
+- A full write to `events` includes `ALL_ITS_OWN` (`api/_lib/recurring.ts`), so the row counts as it is. After each batch `foldRecurring` moves what is shared. Change only a genre with `setGenres`.
+- Venue pages and search name an event once with its dates (`api/_lib/eventDates.ts`). Lists for one night show it on each night.
+- `unfold_recurring_events()` in the database undoes it, which going back to older code needs.
+
 ### One genre per show
 
 `api/_lib/genres.ts` gives each show its one most likely genre, judged per show and never copied from the venue's other nights. After prices, a scrape opens the pages of shows whose listing names no genre, and a model reads the listing, that page, the act's own website when the calendar links to it (`actSites`), what Wikidata and MusicBrainz say the acts play (`noteGenres` in `api/_lib/performers.ts`), and how the venue describes itself. It must copy the words that show the genre, and `holds` checks that they are there. Without evidence `genres` stays empty and the site shows no genre: "Live music" is never one. Open mic, jam and DJ are a show's type, shown apart from its genre. Spotify is not a source: its API lists no genres and its terms forbid it. The `find-genres` task does the shows that no scrape has judged. It doesn't read venue pages, so the next scrape judges those shows again. After changing the prompt or rules, move `GENRES_SINCE` up. To try a change on a preview, open `/api/cron/performers?dryRun=1&genres=Union+Pool`, which saves nothing.

@@ -39,7 +39,7 @@ async function loadTemplate(name: Template, req: VercelRequest): Promise<string>
 
 async function eventPage(id: string): Promise<PageMeta | null> {
   const { data, error } = await supabase
-    .from("events")
+    .from("shows")
     .select(`${SEO_EVENT_FIELDS}, venues(${VENUE_FIELDS})`)
     .eq("id", id)
     .maybeSingle();
@@ -67,7 +67,7 @@ async function venuePage(id: string, tonight: string, now: Date): Promise<PageMe
   const { data: venue, error } = await supabase.from("venues").select(VENUE_FIELDS).eq("id", id).maybeSingle();
   if (error) throw error;
   if (!venue) return null;
-  const shows = () => supabase.from("events").select(SEO_EVENT_FIELDS).eq("venue_id", id).is("hidden_reason", null);
+  const shows = () => supabase.from("shows").select(SEO_EVENT_FIELDS).eq("venue_id", id).is("hidden_reason", null);
   const [upcoming, past, city] = await Promise.all([
     shows().gte("date", tonight).order("date").limit(100),
     shows().lt("date", tonight).order("date", { ascending: false }).limit(5),

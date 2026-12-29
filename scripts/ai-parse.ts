@@ -2,6 +2,7 @@ import { createClient } from '@supabase/supabase-js'
 import OpenAI from 'openai'
 import { resolve } from 'path'
 import { SUPABASE_URL, SUPABASE_KEY, STORAGE_BUCKET, OPENAI_KEY } from './_env'
+import { ALL_ITS_OWN } from '../api/_lib/recurring'
 import type { ExtractedEvent } from '../src/types'
 import { extractEventsTool } from '../src/trigger/lib/openaiTools'
 import { ScrapeWorkflow } from '../src/trigger/lib/types'
@@ -84,6 +85,7 @@ for (let i = 0; i < venues.length; i++) {
     for (const event of events) {
       const { error } = await supabase.from('events').upsert(
         {
+          ...ALL_ITS_OWN,
           venue_id:     venue.id,
           event_name:   event.event_name,
           artist_name:  event.artist_name,

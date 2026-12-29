@@ -1,5 +1,6 @@
 import { useDeferredValue, useEffect, useMemo, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
+import { byEvent } from "@api/_lib/eventDates";
 import { LoadError } from "@/components/LoadError";
 import { ShowRow } from "@/components/ShowRow";
 import { SignInPrompt } from "@/components/SignInPrompt";
@@ -28,7 +29,7 @@ export default function SearchPage() {
   const { shows, isLoading, isLimited, loadFailed, retry } = useShows(tonight, null);
   usePageTitle("Search live music in NYC");
 
-  const found = useMemo(() => searchShows(shows, asked), [shows, asked]);
+  const found = useMemo(() => byEvent(searchShows(shows, asked)), [shows, asked]);
   const venues = useMemo(() => {
     const words = plain(asked);
     if (!words) return [];
@@ -94,8 +95,8 @@ export default function SearchPage() {
                   {isLimited && " tonight"}
                 </h2>
                 <ul>
-                  {found.slice(0, MOST_SHOWS).map((e) => (
-                    <ShowRow key={e.id} show={e} dated />
+                  {found.slice(0, MOST_SHOWS).map((dates) => (
+                    <ShowRow key={dates[0].id} show={dates[0]} dates={dates} dated />
                   ))}
                 </ul>
                 {found.length > MOST_SHOWS && <p className="border-t pt-4">These are the first {MOST_SHOWS}. Add a word to narrow it down.</p>}

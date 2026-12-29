@@ -1,4 +1,5 @@
 import { useParams } from "react-router-dom";
+import { byEvent } from "@api/_lib/eventDates";
 import { LoadError } from "@/components/LoadError";
 import { PageHead } from "@/components/PageHead";
 import { ShowRow } from "@/components/ShowRow";
@@ -27,7 +28,8 @@ export default function VenuePage() {
     );
   }
 
-  const { venue, shows } = data;
+  const { venue } = data;
+  const events = byEvent(data.shows);
   const address = venue.address.replace(/, USA$/, "");
   return (
     <>
@@ -45,11 +47,11 @@ export default function VenuePage() {
       </PageHead>
       <section aria-label="Shows" className="max-w-[1240px] px-4 pb-9 md:px-7 md:pb-12">
         <h2 className={`${H2} pb-[18px] pt-3`}>
-          {shows.length ? `${shows.length} upcoming ${shows.length === 1 ? "show" : "shows"}` : "Nothing listed right now"}
+          {events.length ? `${events.length} upcoming ${events.length === 1 ? "show" : "shows"}` : "Nothing listed right now"}
         </h2>
         <ul>
-          {shows.map((e) => (
-            <ShowRow key={e.id} show={e} dated hideVenue />
+          {events.map((dates) => (
+            <ShowRow key={dates[0].id} show={dates[0]} dates={dates} dated hideVenue />
           ))}
         </ul>
         <button type="button" onClick={() => openSheet({ name: "listing", about: venue.name })} className={`${LINK} mt-6 min-h-11`}>
