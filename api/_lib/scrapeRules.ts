@@ -648,17 +648,39 @@ const MONTHLY_DAYS_AHEAD = 35;
 
 const weekdayOf = (date: string) => new Date(`${date}T12:00:00Z`).getUTCDay();
 
+/** The weekdays named by "Wednesday - Saturday" or "Fridays & Saturdays", or null when they aren't one list. */
+function weekdaysIn(text: string): number[] | null {
+  const found = [...text.matchAll(WEEKDAY)];
+  const days = new Set<number>();
+  for (const [i, m] of found.entries()) {
+    const day = WEEKDAYS.indexOf(m[1].slice(0, 3));
+    if (i > 0) {
+      const before = found[i - 1];
+      const between = text.slice(before.index + before[0].length, m.index);
+      // Only a space between days is the heading of a calendar, and other words may start another night.
+      if (!/^\s*(?:(?:,\s*)?(?:&|and)|[,/+]|[-\u2013\u2014]|to|thru|through)\s*$/.test(between)) return null;
+      if (/[-\u2013\u2014t]/.test(between)) {
+        for (let d = WEEKDAYS.indexOf(before[1].slice(0, 3)); d !== day; d = (d + 1) % 7) days.add(d);
+      }
+    }
+    days.add(day);
+  }
+  return [...days];
+}
+
 /**
- * The dates from today on that fit a repeating schedule: the next one for "Mondays", and those of
- * the next five weeks for "1st & 3rd Mondays". Returns null for anything else, such as "Mon, Jan 4".
+ * The dates from today on that fit a repeating schedule: the next one for "Mondays", the next of each
+ * for "Wednesday - Saturday", and those of the next five weeks for "1st & 3rd Mondays". Returns null
+ * for anything else, such as "Mon, Jan 4".
  */
 export function repeatingDates(when: string, today: string): string[] | null {
   const text = when.toLowerCase();
-  const days = [...text.matchAll(WEEKDAY)].map((m) => WEEKDAYS.indexOf(m[1].slice(0, 3)));
-  if (days.length !== 1 || MONTH.test(text)) return null;
-  const next = Array.from({ length: MONTHLY_DAYS_AHEAD }, (_, i) => addDays(today, i)).filter((d) => weekdayOf(d) === days[0]);
+  const days = weekdaysIn(text);
+  if (!days || days.length === 0 || MONTH.test(text)) return null;
+  const next = Array.from({ length: MONTHLY_DAYS_AHEAD }, (_, i) => addDays(today, i)).filter((d) => days.includes(weekdayOf(d)));
 
   const monthly = text.match(MONTHLY)?.[1];
+  if (monthly && days.length > 1) return null;
   if (monthly) {
     const which = (monthly.match(new RegExp(ORDINAL, "g")) ?? []).map((o) =>
       o === "last" ? "last" : ["1st", "2nd", "3rd", "4th"].indexOf(o) + 1 || ["first", "second", "third", "fourth"].indexOf(o) + 1,
@@ -669,7 +691,7 @@ export function repeatingDates(when: string, today: string): string[] | null {
   }
   // Other numbers than a time may be a date, such as "Mon 1/4".
   const noTimes = text.replace(/\b\d{1,2}(?::\d\d)?\s*(?:[ap]\.?m\b\.?)|\b\d{1,2}:\d\d\b/g, "");
-  return /\d/.test(noTimes) ? null : next.slice(0, 1);
+  return /\d/.test(noTimes) ? null : next.slice(0, days.length);
 }
 
 /** The most nights in a row that count as one run. Longer ranges usually skip days without saying which. */
@@ -739,6 +761,24 @@ function datesFor(e: Pick<ExtractedEvent, "event_name" | "date" | "time_start">,
   return dates.length === 1 && weekdayOf(night) === weekdayOf(dates[0]) && !MONTHLY.test(when!.toLowerCase()) ? [e.date] : dates;
 }
 
+/** A name that says only that there is music, such as "Live Music" or "DJs". */
+const NAMELESS = /^\W*(?:(?:live )?(?:music|jazz|blues|bands?|piano|djs?|entertainment)|karaoke)(?: (?:nights?|sets?|(?:\w+ )?(?:days|nights) (?:a|per) week))?\W*$/i;
+const SAYS_WHEN = /\d|\b(?:tonight|today|tomorrow|daily|nightly|every (?:day|night)|all week)\b/;
+const NIGHTS_A_WEEK = /\b(?:two|three|four|five|six|[2-6]) (?:days|nights) (?:a|per) week\b/;
+
+/**
+ * True for a night without a name that no words on the page put on this date. From "Live music five days
+ * a week" the model made a show on whichever day we read the page. `source` comes from normalizeName().
+ */
+function isGuessedDay(name: string, date: string, when: string | null, source: string): boolean {
+  if (!NAMELESS.test(name) || isWrittenOut(date, source)) return false;
+  const said = (when ?? "").toLowerCase().replace(NIGHTS_A_WEEK, "");
+  if (said.search(WEEKDAY) >= 0 || MONTH.test(said) || SAYS_WHEN.test(said)) return false;
+  if (NIGHTS_A_WEEK.test(source)) return true;
+  const onPage = [...source.matchAll(WEEKDAY)].some((m) => WEEKDAYS.indexOf(m[1].slice(0, 3)) === weekdayOf(date));
+  return !onPage && !new RegExp(`\\b0?${Number(date.slice(8))}(?:st|nd|rd|th)?\\b`).test(source) && !/\b(?:tonight|daily|nightly|every (?:day|night)|(?:7|seven) (?:days|nights))\b/.test(source);
+}
+
 /** What we know about a venue that its page doesn't make clear. */
 export type VenueCheck = {
   /** False for a show that the venue's calendar lists at another place. */
@@ -774,6 +814,7 @@ export function cleanEvents(
     const dates = schedule?.when.split("|").flatMap((when) => repeatingDates(when, today) ?? []) ?? datesFor(e, quoteOnPage(when_text, page), today, normalizedSource);
     if (normalizedSource !== null && !isGrounded(e, normalizedSource)) continue;
     if (isOldPhoto(e.event_name, page, today)) continue;
+    if (!schedule && normalizedSource !== null && isGuessedDay(e.event_name, e.date, quoteOnPage(when_text, page), normalizedSource)) continue;
     if (isHere && !isHere({ event_name: e.event_name, place: quoteOnPage(place_text, page) })) continue;
     const quote = quoteOnPage(price_text, page);
     const genre_words = quoteOnPage(genre_text, page);

@@ -18,7 +18,7 @@ const MUSIC_VENUES = [
   "Le Poisson Rouge", "LPR", "Lucinda's", "LunÀtico", "Manado's Jazz Lounge", "Market Hotel", "Melrose Ballroom", "Mezzrow",
   "Mood Ring", "Murmrr", "Music Hall of Williamsburg", "National Sawdust", "Night Club 101", "Nowadays", "Nublu",
   "Nublu Classic", "Ornithology Jazz Club", "Otto's Shrunken Head", "Paddy Reilly's Music Bar", "Paragon",
-  "Pete's Candy Store", "Pianos", "Public Records", "Purgatory", "Racket NYC", "Radio City Music Hall",
+  "Pete's Candy Store", "Pianos", "Public Records", "Purgatory", "Racket NYC", "Radegast Hall & Biergarten", "Radio City Music Hall",
   "Roulette", "Saint Vitus Bar", "SEEDS::Brooklyn", "ShapeShifter Lab", "Shrine", "Silo", "Sistas' Place", "Skinny Dennis", "Smalls Jazz Club",
   "Smoke Jazz & Supper Club", "Sony Hall", "Sounds of Brazil", "Terminal 5", "Terra Blues", "The Bell House",
   "The Bitter End", "The Bowery Ballroom", "The Broadway", "The Brooklyn Monarch", "The Bush", "The Cobra Club",

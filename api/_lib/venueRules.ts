@@ -69,7 +69,7 @@ export const isUnplaced = (venueId: string, parsedAt: string | null): boolean =>
   venueId === "648cd017-595d-409e-848d-d9625a9c9d68" && (parsedAt ?? "") < "2026-12-29T14:05";
 
 /** Before this moment the scraper didn't know these rules, so what it saved then can be wrong. */
-export const RULES_SINCE = "2026-12-29T15:35:00.000Z";
+export const RULES_SINCE = "2026-12-29T19:50:00.000Z";
 
 /**
  * Venues to read once more after RULES_SINCE, ahead of their turn.
@@ -79,6 +79,12 @@ export const REREAD = [
   "a24ac54c-8ce7-4270-a835-2527a285ea5e", // Smoke: its last read found nothing
   "aa376d70-3d11-4664-88c6-21b9c8217f6b", // Elsewhere: two parties at 99 Scott got through
   "648cd017-595d-409e-848d-d9625a9c9d68", // Music Hall of Williamsburg: listed shows at other venues
+  "c80da687-048d-4085-a3fe-f1d2cba9b24c", // Radegast: "five days a week" became a show on the day we read it
+  "3c840538-3f6d-4474-98d3-7149061ea2cb", // RT60: has DJs Wednesday to Saturday, listed on one night
+  "40b47bcc-e74c-4dc9-8f85-4a79c23706fe", // Tomi Jazz: has music every night, listed on two
+  "75eedd5d-2136-4902-8089-d8ab341d78fe", // Flairmaison: a Monday night on Saturday
+  "fcaff807-6668-498c-bd37-76e65c710518", // Keybar: Wednesday's open decks on Monday
+  "6d108a72-1d71-4849-8090-85547eb423d6", // Porchlight: "Live Music Fridays" on a Wednesday
 ];
 
 /** True when finding no shows is a normal answer for this venue, so old ones can go at once. */
