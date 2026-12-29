@@ -141,6 +141,12 @@ for (const [path, count] of [["/tonight", 2], ["/week", 2]] as const) {
   });
 }
 
+test("the map's credits aren't cut off above a list", async ({ page }) => {
+  await page.goto("/week");
+  await page.getByRole("button", { name: "About this map" }).click();
+  await expect(main(page).getByRole("link", { name: "OpenStreetMap" })).toBeInViewport({ ratio: 1 });
+});
+
 test("this week's map counts the whole week for someone signed in", async ({ page }) => {
   await signIn(page);
   await page.goto("/week");

@@ -311,7 +311,7 @@ export function AreaMap({ shows, quietVenues, areas, onPickArea, venueId, onPick
         </button>
       </div>
       {creditsOpen && (
-        <div className="absolute bottom-3 right-16 z-[5] w-64 space-y-1.5 border-2 border-foreground bg-background p-3.5 text-sm">
+        <div className="absolute bottom-3 right-16 z-[5] max-h-[calc(100%-1.5rem)] w-64 space-y-1.5 overflow-y-auto border-2 border-foreground bg-background p-3.5 text-sm">
           <Credit before="Map data ©" href="https://www.openstreetmap.org/copyright" after="contributors">OpenStreetMap</Credit>
           <Credit before="Map design ©" href="https://www.openmaptiles.org/">OpenMapTiles</Credit>
           <Credit before="Tiles by" href="https://openfreemap.org">OpenFreeMap</Credit>
