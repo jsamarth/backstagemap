@@ -3,6 +3,7 @@ import { Column, Columns, NothingHere } from "@/components/Columns";
 import { DayStrip } from "@/components/DayStrip";
 import { FilterStrip } from "@/components/FilterStrip";
 import { Highlight } from "@/components/Highlight";
+import { ListMap } from "@/components/ListMap";
 import { LoadError } from "@/components/LoadError";
 import { NoMatches } from "@/components/NoMatches";
 import { PageHead } from "@/components/PageHead";
@@ -65,6 +66,9 @@ export default function TonightPage() {
           ))}
         </div>
       </FilterStrip>
+      {!loadFailed && !isLocked && (
+        <ListMap shows={shows} isLoading={isLoading} label={date === tonight ? "Shows tonight" : `Shows on ${longDay(date)}`} />
+      )}
       {isLoading ? (
         <Columns>
           {LOADING_HOURS.map((hour) => (

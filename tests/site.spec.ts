@@ -125,6 +125,28 @@ test("tonight by the hour puts each show under its hour", async ({ page }) => {
   await expect(hour("9 PM")).toContainText("Nothing listed");
 });
 
+for (const [path, count] of [["/tonight", 2], ["/week", 2]] as const) {
+  test(`${path} has a map with every filter off, and its neighborhoods filter the list`, async ({ page }) => {
+    await page.goto(path);
+    const all = page.getByRole("navigation", { name: "Filters" }).getByRole("button", { name: "All", exact: true });
+    await expect(all).toHaveAttribute("aria-pressed", "true");
+    await expect(main(page).getByRole("region", { name: "Map" })).toContainText("Shows tonight");
+    await pin(page, "Williamsburg, 2 shows").click();
+    await expect(main(page).getByRole("listitem")).toHaveCount(count);
+    await pin(page, "Test Cellar, 2 shows").click();
+    await expect(main(page).getByRole("link", { name: "See 2 shows" })).toHaveAttribute("href", new RegExp(`/venue/${CELLAR}`));
+    await page.getByRole("button", { name: "Show all neighborhoods" }).click();
+    await expect(main(page).getByRole("listitem")).toHaveCount(TONIGHT.length);
+    await expect(all).toHaveAttribute("aria-pressed", "true");
+  });
+}
+
+test("this week's map counts the whole week for someone signed in", async ({ page }) => {
+  await signIn(page);
+  await page.goto("/week");
+  await expect(main(page).getByRole("region", { name: "Map" })).toContainText("Shows this week");
+});
+
 const filterCases = [
   { option: "Bushwick", shows: ["Sample Headliner"] },
   { option: "Open mics and jams", shows: ["Sample Open Mic"] },
