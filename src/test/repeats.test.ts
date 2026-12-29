@@ -32,6 +32,12 @@ describe("shows listed twice", () => {
     expect(hidden(row("1", "Open Old-Time Jam Session", "19:00:00", idaho), row("2", "Old-Thyme Jam", "19:00:00", idaho))).toEqual(["1"]);
   });
 
+  it("hides Music Hall of Williamsburg's shows until its shared calendar is read again", () => {
+    const at = { venue_id: "648cd017-595d-409e-848d-d9625a9c9d68" };
+    expect(hidden(row("1", "Dark Star Orchestra", null, { ...at, parsed_at: "2026-12-28T21:55:57+00:00" }))).toEqual(["1"]);
+    expect(hidden(row("1", "Kitchen Dwellers", null, { ...at, parsed_at: "2026-12-29T18:00:00+00:00" }))).toEqual([]);
+  });
+
   it("leaves different shows alone", () => {
     for (const [a, b] of [
       [row("1", "Investigation", "22:00:00"), row("2", "Investigation and Friends", "23:15:00")],
