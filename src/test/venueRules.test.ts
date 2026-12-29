@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { isNotAShow, isWrongNight } from "../../api/_lib/listingFacts";
 import { cleanEvents, repeatingDates, runDates, spellOutClub } from "../../api/_lib/scrapeRules";
-import { entriesIn, placeCheck, scheduleOf, trustedText } from "../../api/_lib/venueRules";
+import { entriesIn, placeCheck, scheduleOf, trustedText, withCalendar } from "../../api/_lib/venueRules";
 
 const HI_NOTE = "a76dcff0-b6f3-4e60-a2f0-73caeb768bc4";
 const CANDLELIGHT = "1153c123-200f-4c50-a699-3b6d5f780a95";
@@ -205,6 +205,7 @@ describe("Elsewhere", () => {
 
   it("tells the model that a club night is a DJ night", () => {
     expect(spellOutClub("New Year's Day: Soul Summit - club - Full Venue")).toBe("New Year's Day: Soul Summit - DJ night - Full Venue");
+    expect(spellOutClub("Dylan Brady\nclub\nFull Venue\n10:30 PM")).toContain("DJ night\nFull Venue");
     expect(spellOutClub("Birdland Jazz Club - Jan 5")).toBe("Birdland Jazz Club - Jan 5");
   });
 
@@ -212,5 +213,24 @@ describe("Elsewhere", () => {
     const isHere = placeCheck(ELSEWHERE, []);
     expect(isHere({ event_name: "Elsewhere Presents New Years Eve at 99 Scott: Tinzo + Jojo, DJ Minx", place: null })).toBe(false);
     expect(isHere({ event_name: "Elsewhere New Year's Eve: San Pacho", place: "Full Venue" })).toBe(true);
+  });
+});
+
+describe("shared and hidden calendars", () => {
+  it("keeps only shows that the Bowery Presents calendar puts at the venue", () => {
+    const isHere = placeCheck({ id: "648cd017-595d-409e-848d-d9625a9c9d68", name: "Music Hall of Williamsburg" }, []);
+    expect(isHere({ event_name: "Dark Star Orchestra", place: "The Capitol Theatre" })).toBe(false);
+    expect(isHere({ event_name: "Dark Star Orchestra", place: null })).toBe(false);
+    expect(isHere({ event_name: "Kitchen Dwellers", place: "music hall of williamsburg" })).toBe(true);
+  });
+
+  it("always reads Smoke's ticket page", () => {
+    expect(withCalendar("a24ac54c-8ce7-4270-a835-2527a285ea5e", ["/x"])).toEqual(["https://tickets.smokejazz.com/", "/x"]);
+    expect(withCalendar("another venue", ["/x"])).toEqual(["/x"]);
+  });
+
+  it("leaves out bowling", () => {
+    for (const name of ["Family Bowl", "Open for Bowling!", "VIP Bowling Lane Add On (Ripe)"]) expect(isNotAShow(name)).toBe(true);
+    expect(isNotAShow("The Dust Bowl Choir")).toBe(false);
   });
 });
