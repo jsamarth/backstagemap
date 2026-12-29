@@ -100,7 +100,7 @@ describe("shows at another place", () => {
 
 describe("listings that aren't shows", () => {
   it("spots headings and notices", () => {
-    for (const name of ["This Week’s Lineup", "Open for Cocktails", "Closed", "Superbowl watch party", "Game Day", "Music Bingo Tuesdays", "Frozen Movie Screening & Sing-Along"]) {
+    for (const name of ["This Week’s Lineup", "Open for Cocktails", "Closed", "Superbowl watch party", "tickets", "Live music and DJs when scheduled", "Game Day", "Music Bingo Tuesdays", "Frozen Movie Screening & Sing-Along"]) {
       expect(isNotAShow(name)).toBe(true);
     }
     for (const name of ["Live Music", "Open Decks w/ Steen"]) expect(isNotAShow(name)).toBe(false);
@@ -179,6 +179,23 @@ describe("nights that repeat", () => {
     expect(dates(night("Trio"), "28 Quartet\n29 Trio")).toEqual(["2026-12-29"]);
     expect(dates(night("Trio", { when_text: "after Christmas" }), "Trio after Christmas")).toEqual(["2026-12-29"]);
     expect(dates(night("DJs", { when_text: "every Wednesday - Saturday" }), "DJs every Wednesday - Saturday")).toHaveLength(4);
+  });
+
+  it("doesn't take opening hours for the days of live music", () => {
+    const hours = "Simple Italian cooking and live jazz.\n" + "Our pasta is made by hand every morning in our own kitchen. ".repeat(3) + "\nVisit us\nMon-Thu: 5:30pm-10pm\nFri: 5:30pm-11pm";
+    const jazz = (more: object) => show("Live Jazz", { date: "2026-12-29", time_start: "17:30", ...more });
+    expect(dates(jazz({ when_text: "Mon-Thu" }), hours)).toEqual([]);
+    expect(dates(jazz({ date: "2027-01-01" }), hours)).toEqual([]);
+    expect(dates(jazz({ when_text: "Mon-Thu" }), "Live Jazz\nMon-Thu: 5:30pm-10pm")).toHaveLength(4);
+  });
+
+  it("lists a party that ends after midnight on one night", () => {
+    const range = { date: "2027-01-08", when_text: "January 8, 2027 - January 9, 2027" };
+    const page = "Emo Party January 8, 2027 - January 9, 2027";
+    expect(dates(show("Emo Party", { ...range, time_start: "22:00" }), page)).toEqual(["2027-01-08"]);
+    expect(dates(show("Emo Party", { ...range, date: "2027-01-09", time_start: "20:00", time_end: "02:00" }), page)).toEqual(["2027-01-08"]);
+    // Two nights at a jazz club.
+    expect(dates(show("Emo Party", { ...range, time_start: "19:00", time_end: "20:30" }), page)).toEqual(["2027-01-08", "2027-01-09"]);
   });
 
   it("moves a night whose name gives its day", () => {

@@ -743,17 +743,24 @@ function isWrittenOut(date: string, text: string): boolean {
   ).test(text);
 }
 
+/** True when a range such as "Jan 8 - Jan 9" is one party that ends after midnight, not two nights. */
+function isOneNight(run: string[], e: Pick<ExtractedEvent, "event_name" | "time_start" | "time_end" | "event_type">): boolean {
+  if (run.length !== 2 || addDays(run[0], 1) !== run[1]) return false;
+  const endsNextDay = !!e.time_start && !!e.time_end && e.time_start >= "17:00" && e.time_end < e.time_start;
+  return endsNextDay || e.event_type === "dj" || (e.time_start ?? "") >= "21:00" || /\bnye\b|\bnew year['\u2019]?s eve\b/i.test(e.event_name);
+}
+
 /**
  * The dates to list a show on. The model sometimes makes one up for a weekly night: a bar that
  * wrote "Monday: Old-Thyme Jam" got it on the Saturday we read the page. When the page never
  * writes the model's date, the weekday that it does write decides.
  */
-function datesFor(e: Pick<ExtractedEvent, "event_name" | "date" | "time_start">, when: string | null, today: string, source: string | null): string[] {
+function datesFor(e: Pick<ExtractedEvent, "event_name" | "date" | "time_start" | "time_end" | "event_type">, when: string | null, today: string, source: string | null): string[] {
   // "Latin Wednesdays" is never on a Monday, whatever else the page says.
   const named = weeklyDay(e.event_name);
   if (named && isWrongNight(e.event_name, e.date)) return repeatingDates(named, today) ?? [e.date];
   const run = when ? runDates(when, e.date) : null;
-  if (run) return run;
+  if (run) return isOneNight(run, e) ? run.slice(0, 1) : run;
   const dates = when && source !== null && !isWrittenOut(e.date, source) ? repeatingDates(when, today) : null;
   if (!dates || dates.length === 0) return [e.date];
   // A set after midnight can carry the next day's date.
@@ -768,6 +775,13 @@ const NIGHTS_A_WEEK = /\b(?:two|three|four|five|six|[2-6]) (?:days|nights) (?:a|
 
 const FULL_DATE = /\b(?:(?:jan|feb|mar|apr|may|june?|july?|aug|sept?|oct|nov|dec)[a-z]* \d{1,2}|20\d\d \d\d \d\d)\b/;
 
+const NAMES_MUSIC = /\b(?:live|music|jazz|blues|bands?|piano|djs?|dj s|entertainment|karaoke)\b/;
+
+/** True when these words stand near a mention of music somewhere on the page. Opening hours name every weekday too. */
+function isNearMusic(words: RegExp, source: string): boolean {
+  return [...source.matchAll(words)].some((m) => NAMES_MUSIC.test(source.slice(Math.max(0, m.index - 100), m.index + m[0].length + 100)));
+}
+
 /**
  * True when no words on the page put a show on this date. From "Live music five days a week" the model
  * made a show on whichever day we read the page, and from a list of concert series one date for each.
@@ -777,11 +791,15 @@ function isGuessedDay(name: string, date: string, when: string | null, source: s
   if (isWrittenOut(date, source)) return false;
   const nameless = NAMELESS.test(name);
   const said = (when ?? "").toLowerCase().replace(NIGHTS_A_WEEK, "");
+  // From "Mon-Thu: 5:30pm-10pm" under a restaurant's hours the model made live jazz on each of those days.
+  const words = normalizeName(when ?? "");
+  if (nameless && said.search(WEEKDAY) >= 0 && source.includes(words) && !isNearMusic(new RegExp(words, "g"), source)) return true;
   if (said.search(WEEKDAY) >= 0 || MONTH.test(said) || SAYS_WHEN.test(said)) return false;
   // Words such as "New Year's Eve" can give the day of a show that has a name.
   if (when && !nameless) return false;
   if (nameless && NIGHTS_A_WEEK.test(source)) return true;
-  if ([...source.matchAll(WEEKDAY)].some((m) => WEEKDAYS.indexOf(m[1].slice(0, 3)) === weekdayOf(date))) return false;
+  const named = [...source.matchAll(WEEKDAY)].filter((m) => WEEKDAYS.indexOf(m[1].slice(0, 3)) === weekdayOf(date));
+  if (named.some((m) => !nameless || isNearMusic(new RegExp(`\\b${m[0]}\\b`, "g"), source))) return false;
   if (/\b(?:tonight|daily|nightly|every (?:day|night)|(?:7|seven) (?:days|nights))\b/.test(source)) return false;
   // The squares of a calendar hold only the day, but a page that writes dates out would do so for this one.
   return FULL_DATE.test(source) || !new RegExp(`\\b0?${Number(date.slice(8))}(?:st|nd|rd|th)?\\b`).test(source);

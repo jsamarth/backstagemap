@@ -52,6 +52,12 @@ const RULES: Record<string, VenueRule> = {
   "eae75b32-9799-463c-8336-67af2a6af2ae": { noShows: true },
   // Rewind: "Private karaoke rooms", to book. Checked 2026-12-29.
   "e66cae3b-072b-4fdb-96d6-97d688db5600": { noShows: true },
+  // Singing workshops at Teachers College. Checked 2026-12-29.
+  "72de3682-7a4f-43f8-b46e-acc7f1b001d0": { noShows: true },
+  // RT60: "every Wednesday through Saturday". Checked 2026-12-29.
+  "3c840538-3f6d-4474-98d3-7149061ea2cb": { nights: [{ name: /^djs?$/i, when: "Wednesdays | Thursdays | Fridays | Saturdays", as: "DJs" }] },
+  // Le Roi: its homepage says "Monday KARAOKE" and "Thursday karaoke". Checked 2026-12-29.
+  "6e911c19-093e-41df-8bf7-142780d4a0ce": { nights: [{ name: /\bkaraoke\b/i, when: "Mondays | Thursdays", as: "Karaoke" }] },
   // Flairmaison: its page says "Every Monday". Checked 2026-12-29.
   "75eedd5d-2136-4902-8089-d8ab341d78fe": { nights: [{ name: /\blofi jazz remix\b/i, when: "Mondays", as: "LoFi Jazz Remix Night" }] },
   // Jalopy: its homepage names no shows and links here for them. Checked 2026-12-29.
@@ -89,29 +95,34 @@ export const isUnplaced = (venueId: string, parsedAt: string | null): boolean =>
   venueId === "648cd017-595d-409e-848d-d9625a9c9d68" && (parsedAt ?? "") < "2026-12-29T14:05";
 
 /** Before this moment the scraper didn't know these rules, so what it saved then can be wrong. */
-export const RULES_SINCE = "2026-12-29T21:00:00.000Z";
+export const RULES_SINCE = "2026-12-29T21:50:00.000Z";
 
 /**
  * Venues to read once more after RULES_SINCE, ahead of their turn.
  * One that needs Firecrawl is tried again in each run until today's allowance has room.
  */
 export const REREAD = [
-  "72e92ea4-0cd8-4f2d-974a-325ebe688d40", // Jalopy: still an open mic on Saturdays, and its calendar is on another site
-  "e66cae3b-072b-4fdb-96d6-97d688db5600", // Rewind: its karaoke is private rooms
-  "69e0c5ff-66f5-4dd5-b8a5-53e102fb523a", // Brooklyn Youth Chorus: listed concerts in other halls
-  "2b45c36b-6761-463f-9e09-114443f73291", // pinkFROG: not read since we know its calendar page
+  "bfcfd95a-971f-4316-a33c-db960ad14de2", // Le Fanfare: its opening hours became live jazz
+  "3c840538-3f6d-4474-98d3-7149061ea2cb", // RT60: DJs on the wrong days
+  "6e911c19-093e-41df-8bf7-142780d4a0ce", // Le Roi: karaoke on the wrong days
+  "148ac4c1-3ebb-4658-9d67-be7bfed6d02d", // Lost in Paradise: "Karaoke Wednesday" on a Monday
+  // Parties that end after midnight were listed on two nights:
+  "c7f3bf10-0c82-4af6-bb21-99ff7dd40ac0", // Signal
+  "536cc759-f89a-47c0-a7a0-30f23725f76e", // The Wolfhound
+  "d8cc54e9-e13b-46bd-a3f4-d2d523f86769", // The Cutting Room
   // Read before a browser read waited for calendars that load late, and came up empty or failed:
-  "403ff714-549c-4ca8-a50e-7aa7aa1fb9ea", // Warsaw
   "96135f3a-273b-40ee-b489-e7533e230d69", // Eavesdrop
   "926703df-4e1b-4f96-9a42-75988aeaf057", // Baker Falls
-  "1dd92c58-9a84-4752-951a-7134f3eeb2ae", // Jupiter Disco
   "038aec3a-dc36-46d3-a107-8db67a7c8ece", // Sid Gold's Request Room
   "2e96c3a8-0cfa-4d01-93e9-bdf72b4c85c9", // Eris
   "648cd017-595d-409e-848d-d9625a9c9d68", // Music Hall of Williamsburg: listed shows at other venues
 ];
 
 /** True when finding no shows is a normal answer for this venue, so old ones can go at once. */
-export const canBeEmpty = (venueId: string): boolean => RULES[venueId]?.publicRoom !== undefined || RULES[venueId]?.noShows === true;
+export const canBeEmpty = (venueId: string): boolean => RULES[venueId]?.publicRoom !== undefined;
+
+/** True for a place that never has shows of its own, so it isn't read and what was saved for it stays hidden. */
+export const listsNoShows = (venue: { id: string; name?: string }): boolean => RULES[venue.id]?.noShows === true || isPrivateKaraoke(venue.name ?? "");
 
 const DAY = /^(?:Sun|Mon|Tue|Wed|Thu|Fri|Sat), [A-Z][a-z]{2} \d{1,2}, \d{4}$/;
 const CLOCK = /^\d{1,2}:\d{2} [AP]M\b/;

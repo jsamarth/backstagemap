@@ -68,6 +68,7 @@ import {
   startPage,
   canBeEmpty,
   isOutdated,
+  listsNoShows,
   placeCheck,
   readsOnePage,
   scheduleOf,
@@ -683,6 +684,14 @@ export async function processVenue(
       .update({ scrape_status: "no_events", extracted_at: startedAt, scrape_error: null, scrape_fail_count: 0 })
       .eq("id", venue.id);
     return { venueId: venue.id, name: venue.name, status: "no_events", events: 0, removed };
+  }
+  // Nothing to read, and hideRepeats keeps what was saved for it off the site.
+  if (listsNoShows(venue)) {
+    await supabase
+      .from("venues")
+      .update({ scrape_status: "no_events", extracted_at: startedAt, scrape_error: null, scrape_fail_count: 0 })
+      .eq("id", venue.id);
+    return { venueId: venue.id, name: venue.name, status: "no_events", events: 0, removed: 0 };
   }
   // Music venues, and any venue whose last scrape found shows, get first call on Firecrawl.
   const likely = isMusicVenue(venue.name) || venue.scrape_status === "extracted" || REREAD.includes(venue.id);
