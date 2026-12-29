@@ -171,7 +171,7 @@ const NOT_MUSIC = new RegExp(
   [
     `\\$\\d+(?:\\.\\d\\d)? ${FOOD}\\b`,
     `\\b${FOOD} (?:mon|tues|wednes|thurs|fri|satur|sun)days?\\b`,
-    "\\b(?:trivia|bingo|spelling bee|watch part(?:y|ies)|puppet show|movie night|(?:film|movie) screening|story ?(?:slam|collider)|poetry slam|speed dating|swingers party|stand-?up comedy|comedy (?:night|show|hour|open mic)|(?:chess|video game|smash bros\\.?|ping pong|pool|poker)[^|]{0,20} tournament)\\b",
+    "\\b(?:trivia|bingo|mah-?jongg?|spelling bee|watch part(?:y|ies)|puppet show|movie night|(?:film|movie) screening|story ?(?:slam|collider)|poetry slam|speed dating|swingers party|stand-?up comedy|comedy (?:night|show|hour|open mic)|(?:chess|video game|smash bros\\.?|ping pong|pool|poker)[^|]{0,20} tournament)\\b",
     "^\\s*(?:happy )?(?:valentine['’]?s day|st\\.? patrick['’]?s day|(?:inter)?national [\\w'’ ]+ day|cinco de mayo|(?:mother|father)['’]?s day)\\s*$",
   ].join("|"),
   "i",
