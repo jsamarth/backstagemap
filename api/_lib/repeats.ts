@@ -4,7 +4,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { fetchAll } from "./listings.js";
 import { normalizeName } from "./scrapeRules.js";
-import { scheduleOf } from "./venueRules.js";
+import { isUnplaced, scheduleOf } from "./venueRules.js";
 
 /** Starts every reason saved here. */
 const PREFIX = "Repeat: ";
@@ -26,6 +26,7 @@ export type RepeatRow = {
   date: string;
   time_start: string | null;
   hidden_reason: string | null;
+  parsed_at?: string | null;
 };
 
 /** Words that tell tickets for one show apart, not shows. */
@@ -72,6 +73,7 @@ export function findRepeats(rows: RepeatRow[]): Map<string, string> {
   for (const r of shown) {
     const shared = SHARED.find((s) => s.copy === r.venue_id && keys.has(key(s.keep, r)));
     if (shared) found.set(r.id, `${PREFIX}also listed at ${shared.names}`);
+    else if (isUnplaced(r.venue_id, r.parsed_at ?? null)) found.set(r.id, `${PREFIX}from a calendar shared with other venues`);
   }
 
   const nights = new Map<string, RepeatRow[]>();
@@ -96,7 +98,7 @@ export async function hideRepeats(supabase: SupabaseClient, today: string) {
   const rows = await fetchAll<RepeatRow>((from, to) =>
     supabase
       .from("events")
-      .select("id, venue_id, event_name, date, time_start, hidden_reason")
+      .select("id, venue_id, event_name, date, time_start, hidden_reason, parsed_at")
       .gte("date", today)
       .order("id")
       .range(from, to),

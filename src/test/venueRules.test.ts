@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { isNotAShow, isWrongNight } from "../../api/_lib/listingFacts";
 import { cleanEvents, repeatingDates, runDates, spellOutClub } from "../../api/_lib/scrapeRules";
-import { entriesIn, placeCheck, scheduleOf, trustedText, withCalendar } from "../../api/_lib/venueRules";
+import { entriesIn, placeCheck, scheduleOf, startPage, trustedText } from "../../api/_lib/venueRules";
 
 const HI_NOTE = "a76dcff0-b6f3-4e60-a2f0-73caeb768bc4";
 const CANDLELIGHT = "1153c123-200f-4c50-a699-3b6d5f780a95";
@@ -212,6 +212,7 @@ describe("Elsewhere", () => {
   it("leaves out the parties it puts on at 99 Scott", () => {
     const isHere = placeCheck(ELSEWHERE, []);
     expect(isHere({ event_name: "Elsewhere Presents New Years Eve at 99 Scott: Tinzo + Jojo, DJ Minx", place: null })).toBe(false);
+    expect(isHere({ event_name: "Elsewhere Presents: camoufly @ 99 Scott", place: null })).toBe(false);
     expect(isHere({ event_name: "Elsewhere New Year's Eve: San Pacho", place: "Full Venue" })).toBe(true);
   });
 });
@@ -224,9 +225,9 @@ describe("shared and hidden calendars", () => {
     expect(isHere({ event_name: "Kitchen Dwellers", place: "music hall of williamsburg" })).toBe(true);
   });
 
-  it("always reads Smoke's ticket page", () => {
-    expect(withCalendar("a24ac54c-8ce7-4270-a835-2527a285ea5e", ["/x"])).toEqual(["https://tickets.smokejazz.com/", "/x"]);
-    expect(withCalendar("another venue", ["/x"])).toEqual(["/x"]);
+  it("starts at Smoke's ticket page", () => {
+    expect(startPage("a24ac54c-8ce7-4270-a835-2527a285ea5e", "http://x")).toBe("https://tickets.smokejazz.com/");
+    expect(startPage("another venue", "http://x")).toBe("http://x");
   });
 
   it("leaves out bowling", () => {

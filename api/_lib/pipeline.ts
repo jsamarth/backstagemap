@@ -59,7 +59,7 @@ import { mergeReason, recordVetting, vetShows, type Candidate } from "./vetting.
 import {
   REREAD,
   RULES_SINCE,
-  withCalendar,
+  startPage,
   canBeEmpty,
   isOutdated,
   placeCheck,
@@ -631,6 +631,7 @@ export async function processVenue(
   today: string,
 ): Promise<VenueResult> {
   const startedAt = new Date().toISOString();
+  venue = { ...venue, website_url: startPage(venue.id, venue.website_url) };
   if (isOutdated(venue.id)) {
     const removed = await removeUnconfirmed(supabase, venue.id, today, startedAt);
     await supabase
@@ -653,7 +654,7 @@ export async function processVenue(
   await upsertEvents(supabase, venue, homeEvents, venue.website_url, new Date().toISOString(), saved);
 
   // Follow up to 3 calendar pages the model pointed to.
-  const subUrls = readsOnePage(venue.id) ? [] : resolveSubUrls(withCalendar(venue.id, homeResult.urls), venue.website_url);
+  const subUrls = readsOnePage(venue.id) ? [] : resolveSubUrls(homeResult.urls, venue.website_url);
   let calendarEvents: ExtractedEvent[] = [];
   let calendarSource = venue.website_url;
   // Why a calendar page went unread, if one did.
@@ -774,7 +775,7 @@ export async function previewVenue(venueId?: string) {
   const check = await cleanerFor(supabase, venue, today);
   const home = await getPageText(supabase, venue.website_url);
   const homeResult = await analyzeHomepage(openai, home.text, today);
-  const subUrls = readsOnePage(venue.id) ? [] : resolveSubUrls(withCalendar(venue.id, homeResult.urls), venue.website_url);
+  const subUrls = readsOnePage(venue.id) ? [] : resolveSubUrls(homeResult.urls, venue.website_url);
   let rawEvents = homeResult.events;
   let calendar: ExtractedEvent[] = [];
   let droppedAsUngrounded = 0;
