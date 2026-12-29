@@ -2,6 +2,7 @@ import type { VercelRequest, VercelResponse } from "@vercel/node";
 import { tonightNyc } from "./_lib/nights.js";
 import { SHOW_FIELDS, VENUE_FIELDS } from "./_lib/showFields.js";
 import { listingsClient } from "./_lib/supabase.js";
+import { comingVenues } from "./_lib/venueList.js";
 
 const supabase = listingsClient();
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -50,6 +51,7 @@ async function venue(id: string) {
 /**
  * GET /api/listing?show=<id> or ?venue=<id>: one show, or a venue with its coming shows, or null.
  * ?dates=<recurring_id> gives the coming dates of an event that repeats.
+ * ?venues=1 gives every venue with a show coming up, and the date of its next one.
  * Open to everyone on any date, because these are the pages people share and search engines read.
  */
 export default async function handler(req: VercelRequest, res: VercelResponse) {
@@ -61,7 +63,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         : [venue, String(req.query.venue ?? "")];
   res.setHeader("Content-Type", "application/json; charset=utf-8");
   try {
-    const found = UUID_RE.test(id) ? await read(id) : null;
+    const found =
+      req.query.venues !== undefined ? await comingVenues(supabase, tonightNyc(), new Date()) : UUID_RE.test(id) ? await read(id) : null;
     res.setHeader("Cache-Control", found ? "public, s-maxage=600, stale-while-revalidate=3600, stale-if-error=86400" : "public, s-maxage=60");
     return res.status(200).send(JSON.stringify(found));
   } catch (err) {

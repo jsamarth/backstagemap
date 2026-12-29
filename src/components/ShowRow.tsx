@@ -2,6 +2,7 @@ import { Link } from "react-router-dom";
 import { OtherDates } from "@/components/OtherDates";
 import { Price } from "@/components/Price";
 import { ShowName } from "@/components/ShowName";
+import { VenueLink } from "@/components/VenueLink";
 import type { EventDate } from "@/hooks/useShows";
 import { useSite } from "@/hooks/useSite";
 import { dayLabel, timesLabel } from "@/lib/eventFormat";
@@ -32,27 +33,28 @@ export function ShowRow({ show, dated, narrow, hideVenue, dates = [] }: ShowRowP
   return (
     <li className={cn("flex items-start gap-2.5 border-t", !narrow && "md:gap-4", !narrow && dates.length < 2 && "md:items-center")}>
       <div className="min-w-0 flex-1">
-        <Link
-          to={showPath(show)}
-          onClick={() => countHumanAction("open_show")}
+        <div
           className={cn(
-            "group grid gap-[3px] py-3.5",
+            "relative grid gap-[3px] py-3.5",
             !narrow && "md:grid-cols-[210px_1fr_auto] md:items-baseline md:gap-x-5 md:py-4",
           )}
         >
           <span className={cn("text-xl font-extrabold stretch-tight", !narrow && "md:text-[24px]", "leading-none")}>{when}</span>
           <span className="min-w-0 [overflow-wrap:anywhere]">
-            <ShowName show={show} className={cn("text-xl", !narrow && "md:text-[21px]")} />
+            {/* The whole row opens the show, except the venue's name. */}
+            <Link to={showPath(show)} onClick={() => countHumanAction("open_show")} className="group after:absolute after:inset-0">
+              <ShowName show={show} className={cn("text-xl", !narrow && "md:text-[21px]")} />
+            </Link>
             {!hideVenue && (
               <span className="mt-0.5 block">
                 {genre && <b>{genre} · </b>}
-                {show.venues.name}, {placeOf(show)}
+                <VenueLink venue={show.venues} />, {placeOf(show)}
               </span>
             )}
             {hideVenue && genre && <b className="mt-0.5 block">{genre}</b>}
           </span>
           <Price show={show} className="font-bold" />
-        </Link>
+        </div>
         <OtherDates dates={dates} except={show.id} className={cn("-mt-2.5 pb-1", !narrow && "md:-mt-4 md:pl-[230px]")} />
       </div>
       <button

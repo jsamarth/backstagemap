@@ -32,6 +32,7 @@ import { byEvent, repeatsInWords } from "./eventDates.js";
 import { hasEnded, startTimes } from "./nights.js";
 import { SIGN_IN_ON } from "./signInOn.js";
 import { addDays } from "./scrapeRules.js";
+import { VENUES_TITLE, venuesByArea, type ListedVenue } from "./venueList.js";
 
 /** A page stops adding days once it has this many shows, but always finishes the day. */
 const ENOUGH_SHOWS = 80;
@@ -205,6 +206,7 @@ const NAV = [
   ["/tonight", "Tonight"],
   ["/week", "This week"],
   ["/open-mics-and-jams/nyc", "Open mics and jams"],
+  ["/venues", "Venues"],
 ];
 
 function page(content: string, mapHref = "/"): string {
@@ -220,7 +222,7 @@ function page(content: string, mapHref = "/"): string {
     `<main class="max-w-[1240px] px-4 pb-12 pt-6 md:px-7 md:pt-8">${content}</main>` +
     `<footer class="space-y-3 bg-muted px-4 py-6 text-sm text-muted-foreground md:px-7">` +
     `<p class="max-w-[680px]">${SITE_NAME} is a free map of live music in New York City. Listings come from venues' own websites and are rechecked regularly, but they can change. Check with the venue before you go.</p>` +
-    `<p><a class="${LINK}" href="/live-music/nyc">All live music</a> · <a class="${LINK}" href="/?contact=listing">Correct or remove a listing</a> · <a class="${LINK}" href="/privacy">Privacy</a></p>` +
+    `<p><a class="${LINK}" href="/live-music/nyc">All live music</a> · <a class="${LINK}" href="/venues">All venues</a> · <a class="${LINK}" href="/?contact=listing">Correct or remove a listing</a> · <a class="${LINK}" href="/privacy">Privacy</a></p>` +
     // The same credit as in the map's About box, which these pages don't have.
     `<p>Venue locations from <a class="${LINK}" href="https://docs.overturemaps.org/attribution">Overture Maps</a>, © 2024 Foursquare Labs, Inc., and NYC Open Data</p>` +
     `</footer></div>`
@@ -458,6 +460,55 @@ export function buildVenuePage({ venue, upcoming, past, city, tonight, now }: Ve
     canonical: venueUrl(venue),
     jsonLd: buildVenueLd(venue, shows),
     body,
+  };
+}
+
+// ── All venues ───────────────────────────────────────────────────────────────
+
+export function buildVenuesPage(venues: ListedVenue[], tonight: string): PageMeta {
+  const boroughs = venuesByArea(venues);
+  const lead =
+    `${SITE_NAME} lists ${plural(venues.length, "live music venue")} in New York City with shows coming up` +
+    (boroughs.length > 1 ? `: ${joinAnd(boroughs.map(({ borough, count }) => `${count} in ${borough === "Bronx" ? "the Bronx" : borough}`))}.` : ".");
+  const canonical = `${SITE_URL}/venues`;
+  const nextShow = (date: string) => (date === tonight ? "Tonight" : `Next: ${shortDate(date)}`);
+  return {
+    title: `${VENUES_TITLE} | ${SITE_NAME}`,
+    description: truncate(lead, 160),
+    canonical,
+    jsonLd: {
+      "@context": "https://schema.org",
+      "@type": "CollectionPage",
+      name: VENUES_TITLE,
+      url: canonical,
+      mainEntity: {
+        "@type": "ItemList",
+        numberOfItems: venues.length,
+        itemListElement: venues.map((v, i) => ({ "@type": "ListItem", position: i + 1, name: v.name, url: venueUrl(v) })),
+      },
+    },
+    // The app replaces this as soon as it starts.
+    body: page(
+      h1("Venues") +
+        para(lead) +
+        boroughs
+          .map(
+            ({ borough, areas }) =>
+              `<section><h2 class="${H2}">${escapeHtml(borough)}</h2>` +
+              areas
+                .map(
+                  (area) =>
+                    `<h3 class="mt-6 text-xl font-extrabold">${escapeHtml(area.name)}</h3><ul>` +
+                    area.venues
+                      .map((v) => `<li class="border-t py-2.5"><a class="font-bold hover:underline" href="${local(venueUrl(v))}">${escapeHtml(v.name)}</a> ${escapeHtml(nextShow(v.next))}</li>`)
+                      .join("") +
+                    `</ul>`,
+                )
+                .join("") +
+              `</section>`,
+          )
+          .join(""),
+    ),
   };
 }
 

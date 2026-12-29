@@ -111,6 +111,7 @@ The Supabase client is initialized in `src/integrations/supabase/client.ts` usin
 
 - `/`, `/event/...` and `/venue/...?map=1` fill in `app.html`, which then starts the React app.
 - `/venue/...` and topic pages such as `/open-mics/brooklyn` fill in `page.html`: plain HTML with no React, only `src/plainPage.ts` for visit counts.
+- `/venues` fills in `app.html` with every venue that has a show coming up (`api/_lib/venueList.ts`). The app's list and search read the same venues from `/api/listing?venues=1`, on every date for everyone. A new venue joins it and the sitemap by itself with its first show.
 - `api/_lib/topics.ts` decides which topic pages exist and which shows are on them. Free pages stay off until `FREE_IS_RELIABLE` is true.
 - `bun run dev` doesn't run `api/`, so venue links open the app and topic pages aren't there. The same goes for previews with made-up listings.
 - `/venue/...?map=1` ("Open the map" on a venue page) opens the map with that venue picked. The app's own pages, such as `/tonight`, are `noindex` in `vercel.json`: the topic pages are the ones meant for search results.

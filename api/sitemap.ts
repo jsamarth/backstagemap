@@ -33,6 +33,7 @@ export default async function handler(_req: VercelRequest, res: VercelResponse) 
 
     const xml = buildSitemap([
       { loc: `${SITE_URL}/` },
+      { loc: `${SITE_URL}/venues`, lastmod: tonight },
       ...liveTopics(coming, tonight).map(({ topic }) => ({ loc: `${SITE_URL}${topic.path}`, lastmod: tonight })),
       ...venues.filter((v) => withShows.has(v.id)).map((v) => ({ loc: venueUrl(v), lastmod: v.last_scraped_at?.slice(0, 10) })),
       ...listed.map((e) => ({ loc: eventUrl(e), lastmod: e.created_at.slice(0, 10) })),

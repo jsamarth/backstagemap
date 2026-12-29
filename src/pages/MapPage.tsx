@@ -18,7 +18,7 @@ import { addDaysISO } from "@/lib/dates";
 import { countShows, dayLabel, longDay, nightName } from "@/lib/eventFormat";
 import { countHumanAction } from "@/lib/humanVisits";
 import { areaCounts, areaOf, byVenue, filtersInWords, isAt, matches, NO_FILTERS, TIMES_OF_DAY } from "@/lib/shows";
-import { H1, option } from "@/lib/ui";
+import { button, H1, LINK, option } from "@/lib/ui";
 import { cn, venuePath } from "@/lib/utils";
 
 interface MapPageProps {
@@ -186,6 +186,12 @@ export default function MapPage({ openVenueId }: MapPageProps) {
           </div>
         )}
 
+        {isHome && (
+          <Link to="/venues" className={cn(LINK, "mb-3 inline-flex min-h-11 items-center")}>
+            See all venues
+          </Link>
+        )}
+
         {isLoading ? (
           <Skeleton />
         ) : loadFailed ? (
@@ -196,8 +202,8 @@ export default function MapPage({ openVenueId }: MapPageProps) {
           <SignInPrompt night={date} />
         ) : picked ? (
           <>
-            <Link to={venuePath(picked.venue)} className="mb-4 inline-flex min-h-11 items-center font-bold underline underline-offset-[3px]">
-              Everything at {picked.venue.name}
+            <Link to={venuePath(picked.venue)} onClick={() => countHumanAction("open_venue")} className={button("solid", "mb-4 max-md:flex")}>
+              See all shows at this venue
             </Link>
             {picked.shows[0]?.date !== date && (
               <p className="pb-4">
