@@ -183,6 +183,30 @@ test("a stranger can add to the ad totals but not read or change them", async ()
   expect(rows, "unknown names share one row").toEqual([{ campaign: "jams_test_1" }, { campaign: "other" }]);
 });
 
+test("a stranger can report a browser error but not read, change or flood them", async () => {
+  const client = createClient(url, anonKey, options);
+  const report = (p_message: string, p_place = "app.js:1:2") => client.rpc("record_browser_error", { p_message, p_place, p_page: "/event" });
+  const stored = async (message: string) => (await admin.from("browser_errors").select("place, page, times").eq("message", message)).data;
+  const message = `TypeError: ${randomUUID()}`;
+
+  expect((await report(message)).error).toBeNull();
+  expect((await report(message)).error).toBeNull();
+  // The hour can turn between the two.
+  expect((await stored(message))!.reduce((sum, row) => sum + row.times, 0)).toBe(2);
+  expect((await stored(message))![0]).toMatchObject({ place: "app.js:1:2", page: "/event" });
+
+  for (const bad of ["", "x".repeat(201)]) expect((await report(bad)).error?.code).toBe("22023");
+  expect((await report("x", "x".repeat(101))).error?.code).toBe("22023");
+  expect((await client.from("browser_errors").select("*")).error?.code).toBe("42501");
+  expect((await client.from("browser_errors").delete().eq("message", message)).error?.code).toBe("42501");
+
+  await Promise.all(Array.from({ length: 70 }, (_, i) => report(`Flood ${i}`)));
+  const { data: flood } = await admin.from("browser_errors").select("hour").like("message", "Flood %");
+  // Reports that arrive together can each slip in just under the limit.
+  expect(flood!.length).toBeLessThan(70);
+  await admin.from("browser_errors").delete().or(`message.like.Flood *,message.eq.${message}`);
+});
+
 test("nobody can flood feedback, and an ordinary message still sends", async () => {
   const stranger = createClient(url, anonKey, options);
   const message = { name: "Load", email: "load@example.com", thoughts: "Hello" };

@@ -30,8 +30,8 @@ const ACTIONS = {
 
 export type VisitorAction = keyof typeof ACTIONS;
 
-/** Things the site showed the visitor that are places to get stuck. */
-export type Sight = "no_shows" | "no_matches" | "load_error" | "sign_in_needed";
+/** Things that happen to the visitor rather than something they press: places to get stuck, and how a sign-in ended. */
+export type Sight = "no_shows" | "no_matches" | "load_error" | "sign_in_needed" | "finish_sign_in" | "sign_in_failed";
 
 interface Visit {
   /** The last New York day this browser was counted, and what was counted then. */
@@ -75,7 +75,8 @@ function lastVisit(): Visit | null {
   }
 }
 
-function addToTotals(fn: string, body: Record<string, unknown>) {
+/** Calls one of the database functions that only add to our own totals. */
+export function addToTotals(fn: string, body: Record<string, unknown>) {
   const key = import.meta.env.VITE_SUPABASE_ANON_KEY;
   fetch(`${import.meta.env.VITE_SUPABASE_URL}/rest/v1/rpc/${fn}`, {
     method: "POST",
@@ -182,7 +183,7 @@ export function countHumanAction(action: VisitorAction, details?: Record<string,
   }
 }
 
-/** Tells Google Analytics what the site showed. Not proof of a person, so it never adds to our totals. */
+/** Tells Google Analytics what happened to the visitor. Not proof of a person, so it never adds to our totals. */
 export function countSight(sight: Sight) {
   try {
     if (isCounted()) (window as GoogleWindow).gtag?.("event", sight);

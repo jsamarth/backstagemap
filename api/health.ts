@@ -9,13 +9,15 @@ const supabase = listingsClient();
 
 const MAX_HOURS_SINCE_SCRAPE = 48;
 const MIN_UPCOMING_EVENTS = 100;
+// A little over a day, because GitHub starts the daily check late at times.
+const HOURS_OF_ERRORS = 25;
 
 export default async function handler(_req: VercelRequest, res: VercelResponse) {
   res.setHeader("Cache-Control", "no-store");
   const now = new Date();
   const today = nycToday(now);
 
-  const [upcoming, nextWeek, latest, recentVenues] = await Promise.all([
+  const [upcoming, nextWeek, latest, recentVenues, browserErrors] = await Promise.all([
     supabase.from("events").select("id", { count: "exact", head: true }).gte("date", today),
     supabase
       .from("events")
@@ -32,6 +34,10 @@ export default async function handler(_req: VercelRequest, res: VercelResponse) 
       .from("venues")
       .select("id", { count: "exact", head: true })
       .gte("extracted_at", new Date(now.getTime() - MAX_HOURS_SINCE_SCRAPE * 3_600_000).toISOString()),
+    supabase
+      .from("browser_errors")
+      .select("times")
+      .gte("hour", new Date(now.getTime() - HOURS_OF_ERRORS * 3_600_000).toISOString()),
   ]);
 
   const failed = [upcoming, nextWeek, latest, recentVenues].find((r) => r.error);
@@ -59,6 +65,9 @@ export default async function handler(_req: VercelRequest, res: VercelResponse) 
     venuesScrapedLast48h: recentVenues.count ?? 0,
     lastScrapeAt,
     hoursSinceScrape: hoursSinceScrape === null ? null : Math.round(hoursSinceScrape * 10) / 10,
+    // Page loads on which the site broke (src/lib/browserErrors.ts), or null when we can't tell. Only the
+    // number, because anyone can open this address. "healthy" stays about the listings.
+    browserErrorsLastDay: browserErrors.data?.reduce((sum, { times }) => sum + times, 0) ?? null,
   };
   return res.status(body.healthy ? 200 : 503).json(body);
 }
