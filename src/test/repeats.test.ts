@@ -27,6 +27,11 @@ describe("shows listed twice", () => {
     expect(hidden(row("1", "Brass Against"), row("2", "BRASS AGAINST With Special Guest Morgan James", "19:00:00"))).toEqual(["1"]);
   });
 
+  it("knows both names of Idaho's jam", () => {
+    const idaho = { venue_id: "b9926b6e-e91a-42ba-b04c-82e4f7788718" };
+    expect(hidden(row("1", "Open Old-Time Jam Session", "19:00:00", idaho), row("2", "Old-Thyme Jam", "19:00:00", idaho))).toEqual(["1"]);
+  });
+
   it("leaves different shows alone", () => {
     for (const [a, b] of [
       [row("1", "Investigation", "22:00:00"), row("2", "Investigation and Friends", "23:15:00")],

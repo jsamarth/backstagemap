@@ -4,6 +4,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { fetchAll } from "./listings.js";
 import { normalizeName } from "./scrapeRules.js";
+import { scheduleOf } from "./venueRules.js";
 
 /** Starts every reason saved here. */
 const PREFIX = "Repeat: ";
@@ -32,6 +33,8 @@ const TICKET = /\b(?:\d day )?(?:residency |weekend )?(?:pass|tickets?)\b/;
 const FILLER = new Set(["the", "a", "an", "and", "with", "w", "at", "in", "live", "presents", "feat", "ft"]);
 
 const wordsOf = (name: string) => new Set(normalizeName(name).split(" ").filter((w) => w && !FILLER.has(w)));
+/** The one name we give a night that a venue's pages call differently, such as Idaho's Old-Thyme Jam. */
+const nameOf = (r: RepeatRow) => scheduleOf(r.venue_id, r.event_name)?.as ?? r.event_name;
 const minutes = (t: string) => {
   const [h, m] = t.split(":").map(Number);
   return (h < 5 ? h + 24 : h) * 60 + m;
@@ -39,7 +42,7 @@ const minutes = (t: string) => {
 
 /** Whether one listing's name is all in the other's, at about the same time. */
 function isSameShow(a: RepeatRow, b: RepeatRow): boolean {
-  const [short, long] = [wordsOf(a.event_name), wordsOf(b.event_name)].sort((x, y) => x.size - y.size);
+  const [short, long] = [wordsOf(nameOf(a)), wordsOf(nameOf(b))].sort((x, y) => x.size - y.size);
   if (short.size === 0 || ![...short].every((w) => long.has(w))) return false;
   if (!a.time_start || !b.time_start) return true;
   const apart = Math.abs(minutes(a.time_start) - minutes(b.time_start));
@@ -52,6 +55,7 @@ function better(a: RepeatRow, b: RepeatRow): number {
   const isTicket = (r: RepeatRow) => Number(TICKET.test(normalizeName(r.event_name)));
   return (
     isTicket(a) - isTicket(b) ||
+    Number(nameOf(a) !== a.event_name) - Number(nameOf(b) !== b.event_name) ||
     Number(!a.time_start) - Number(!b.time_start) ||
     wordsOf(b.event_name).size - wordsOf(a.event_name).size ||
     a.id.localeCompare(b.id)

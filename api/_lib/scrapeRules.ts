@@ -391,7 +391,8 @@ export function resolveSubUrls(rawUrls: string[], sourceUrl: string, max = 3): s
 }
 
 /** Elsewhere marks its DJ nights only as "club", and the model kept leaving those out as parties without music. */
-export const spellOutClub = (text: string): string => text.replace(/ - club - /gi, " - DJ night - ");
+export const spellOutClub = (text: string): string =>
+  text.replace(/\bclub\b(?=[\s|\u2022-]*(?:full venue|the hall|zone one|(?:the )?rooftop|(?:the )?loft)\b)/gi, "DJ night");
 
 // ── Prompts and tools ──────────────────────────────────────────────────────────
 

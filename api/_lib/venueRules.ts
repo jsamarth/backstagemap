@@ -12,6 +12,8 @@ type VenueRule = {
   onlyAt?: RegExp;
   /** Read only the main page: the pages it links to are about other places. */
   onePage?: true;
+  /** The page with its shows, when the model doesn't always pick the link to it. */
+  calendar?: string;
   /** Shows the venue puts on somewhere we don't list. */
   elsewhere?: RegExp;
   /** Nights that the scraper puts on the wrong day. `as` gives one name to a night that two pages call differently. */
@@ -35,6 +37,11 @@ const RULES: Record<string, VenueRule> = {
   "3389e3d9-94a8-4d43-a487-0d3f52c83c08": { elsewhere: /\bxanadu\b/i },
   // Elsewhere also lists parties it puts on at 99 Scott, a few blocks away. Checked 2026-12-28.
   "aa376d70-3d11-4664-88c6-21b9c8217f6b": { elsewhere: /\bat 99 scott\b/i },
+  // Both use the Bowery Presents calendar, which covers venues as far as Port Chester. Checked 2026-12-29.
+  "648cd017-595d-409e-848d-d9625a9c9d68": { onlyAt: /\bmusic hall of williamsburg\b/i },
+  "fc78c08d-36d5-4d13-a66a-d23961aec7d9": { onlyAt: /\bterminal 5\b/i },
+  // Smoke: its homepage names no shows. Its ticket page does. Checked 2026-12-29.
+  "a24ac54c-8ce7-4270-a835-2527a285ea5e": { calendar: "https://tickets.smokejazz.com/" },
   // Idaho: its homepage says "Monday", the jam's own page says which Mondays. Checked 2026-12-26.
   "b9926b6e-e91a-42ba-b04c-82e4f7788718": { nights: [{ name: /\bold[- ]th?(?:yme|ime) jam\b/i, when: "1st & 3rd Mondays", as: "Old-Thyme Jam" }] },
   // On The 7: its page says "Live Music Wednesdays, Fridays, & Saturdays", without dates. Checked 2026-12-28.
@@ -47,17 +54,23 @@ export const isOutdated = (venueId: string): boolean => RULES[venueId]?.outdated
 
 export const readsOnePage = (venueId: string): boolean => RULES[venueId]?.onePage === true;
 
+/** The links to read after the homepage, with the known calendar first. */
+export const withCalendar = (venueId: string, urls: string[]): string[] => {
+  const calendar = RULES[venueId]?.calendar;
+  return calendar ? [calendar, ...urls] : urls;
+};
+
 /** Before this moment the scraper didn't know these rules, so what it saved then can be wrong. */
-export const RULES_SINCE = "2026-12-29T00:20:00.000Z";
+export const RULES_SINCE = "2026-12-29T14:25:00.000Z";
 
 /**
  * Venues to read once more after RULES_SINCE, ahead of their turn.
  * One that needs Firecrawl is tried again in each run until today's allowance has room.
  */
 export const REREAD = [
-  "a24ac54c-8ce7-4270-a835-2527a285ea5e", // Smoke: only the first nights of its festival were listed
+  "a24ac54c-8ce7-4270-a835-2527a285ea5e", // Smoke: its last read found nothing
   "aa376d70-3d11-4664-88c6-21b9c8217f6b", // Elsewhere: most of its club nights were missing
-  "85a23a9e-cb60-4d6d-bd09-47b3fda41ddf", // Brooklyn Bowl: marked failed since 2026-12-20, when the old reader broke
+  "648cd017-595d-409e-848d-d9625a9c9d68", // Music Hall of Williamsburg: listed shows at other venues
 ];
 
 /** True when finding no shows is a normal answer for this venue, so old ones can go at once. */
