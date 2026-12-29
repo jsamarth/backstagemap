@@ -13,6 +13,9 @@ export type PriceConfidence = "high" | "medium";
 export type Price = {
   price_type: PriceType | null;
   price_amount: number | null;
+  /** A separate mandatory food/drink/item spend, never the admission price. */
+  minimum_spend_required?: boolean;
+  minimum_spend_amount?: number | null;
   /** Null when there is no price, or nothing on the page backs it up. */
   price_confidence: PriceConfidence | null;
   /** When the show's own page or the venue's info pages were last read for a price. */
@@ -38,7 +41,7 @@ export function quoteOnPage(quote: string | null | undefined, page: string): str
  */
 function forEntry(quote: string, page: string): string {
   if (quote === "free") return page.replace(NOT_FREE_ENTRY, " ");
-  return /^\$\s?[\d,.]+$/.test(quote) ? page.replace(PART_OF_PRICE, " ").replace(MENU, " ") : page;
+  return /^\$\s?[\d,.]+$/.test(quote) ? page.replace(PART_OF_PRICE, " ").replace(MENU, " ").replace(MINIMUM, " ").replace(QUALIFIED_MINIMUM, " ") : page;
 }
 
 // ── Price ──────────────────────────────────────────────────────────────────────
@@ -48,7 +51,30 @@ const NOT_FREE_ENTRY =
   /\bfeel free\b|\b(?:smoke|gluten|sugar|fee|commission|hassle)[- ]free\b|\b(?!cover)\w+-free\b|\bfree (?:[a-z]+ ){0,2}(?:parking|wi-?fi|drinks?|food|pizza|shots?|popcorn|snacks|buffet|gifts?|shipping|before|until|till|for members)\b/g;
 // "$20 minimum", but not "$35 plus a two drink minimum", where $35 is the price.
 const MINIMUM =
-  /\$\s?\d+(?:\.\d+)?(?:(?!\b(?:plus|and|with|w\/|cover|entry|admission|tickets?)\b)[^.;,|+&]){0,30}\bmin(?:imum)?\b/g;
+  /\$\s?\d+(?:\.\d+)?(?:(?!\b(?:plus|and(?! drink\b)|with|w\/|cover|entry|admission|tickets?)\b)[^.;,|+&]){0,30}\bmin(?:imum)?\.?\b/g;
+// A minimum may be stated without a dollar amount (two drinks or one item).
+const ITEM_MINIMUM = /\b(?:a|one|two|three|[1-9]x?)\s*(?:food\s*(?:\/|and|&)\s*drink|drinks?|items?|beverages?)\s+min(?:imum)?\b/gi;
+const QUALIFIED_MINIMUM = /\b(?:minimum(?: spend| purchase)?|min\.?)\s*(?:of\s*)?\$\s?(\d+(?:\.\d+)?)/gi;
+
+// Negation belongs to the minimum clause, not a preceding "no cover".
+const NEGATED_MINIMUM = /\b(?:no|without(?: a)?|not a)\s+(?:(?:\$\s?\d+(?:\.\d+)?|a|one|two|three|[1-9])\s*(?:(?:food\s*(?:\/|and|&)\s*drink|drinks?|items?|beverages?|food|purchase|spend)\s+)?)?min(?:imum)?\b(?:\s+(?:spend|purchase)(?:\s+of)?\s*\$\s?\d+(?:\.\d+)?)?|(?:\$\s?\d+(?:\.\d+)?|a|one|two|three|[1-9])\s*(?:(?:food\s*(?:\/|and|&)\s*drink|drinks?|items?|beverages?|food)\s+)?min(?:imum)?\b\s+(?:is\s+)?not required\b/gi;
+const MANDATORY_DONATION = /(?:\b(?:required|mandatory)\s+(?:donation(?:\s+of)?\s*)?\$\s?(\d+(?:\.\d+)?)\s*(?:donation\b)?|\$\s?(\d+(?:\.\d+)?)\s*(?:mandatory|required)\s+donation\b|\$\s?(\d+(?:\.\d+)?)\s*donation\s+(?:is\s+)?(?:required|mandatory)\b)/gi;
+const withoutNegatedMinimums = (s: string) => s.replace(NEGATED_MINIMUM, " ");
+
+/** Recognizes mandatory spend separately from admission; suggested donations are not a minimum. */
+export function minimumSpend(input: string | null): { minimum_spend_required: boolean; minimum_spend_amount: number | null } {
+  const text = withoutNegatedMinimums(quotable(input ?? "")).replace(DONATION, " ");
+  const money = [...text.matchAll(new RegExp(MINIMUM.source, "g")), ...text.matchAll(new RegExp(QUALIFIED_MINIMUM.source, "gi"))]
+    .map((m) => Number(m[0].match(/\$\s?(\d+(?:\.\d+)?)/)?.[1]))
+    .filter((n) => Number.isFinite(n) && n > 0 && n <= 10_000);
+  const minimum_spend_required = money.length > 0 || new RegExp(ITEM_MINIMUM.source, "i").test(text);
+  return { minimum_spend_required, minimum_spend_amount: money.length ? Math.max(...money) : null };
+}
+
+/** Free entry with a mandatory spend is not an actually free night. */
+export function isActuallyFree(show: { price_type: string | null; minimum_spend_required?: boolean | null; minimum_spend_amount?: number | null }): boolean {
+  return show.price_type === "free" && !show.minimum_spend_required && !show.minimum_spend_amount;
+}
 // Parts of a total: "$20.87 ($15.00 Face value + $5.87 Fees)".
 const PART_OF_PRICE = /\$\s?\d+(?:\.\d+)?\s*(?:face value|(?:in |service |booking |ticket )?fees?\b)/g;
 // "A mandatory $25 fixed price menu for people under 21" is dinner, not the price of the show.
@@ -61,16 +87,23 @@ const FREE_ENTRY = /\bfree\b|\b(?:no|never a) cover\b|\$\s?0\b/;
 
 /** Reads a price from the page's own words. No quote, or a quote that names no price, means unknown. */
 export function priceFromQuote(quote: string | null, said: { type?: string | null; amount?: number | null }): Price {
+  quote = quote ? quotable(quote) : null;
   const price = (price_type: PriceType | null, price_amount: number | null = null): Price => ({
     price_type,
     price_amount,
     price_confidence: null,
     price_checked_at: null,
+    ...(minimumSpend(quote).minimum_spend_required ? minimumSpend(quote) : {}),
   });
   if (!quote) return price(null);
-  const entry = quote.replace(MINIMUM, " ").replace(PART_OF_PRICE, " ").replace(MENU, " ").replace(NOT_FREE_ENTRY, " ");
-  const text = FREE_ENTRY.test(entry) ? entry.replace(DONATION, " ") : entry;
-  const amounts = [...text.matchAll(AMOUNT)].map((m) => Number(m[1].replace(/,/g, "") + (m[2] ?? ""))).filter((n) => n > 0 && n <= 10_000);
+  const entry = withoutNegatedMinimums(quote).replace(MINIMUM, " ").replace(QUALIFIED_MINIMUM, " ").replace(ITEM_MINIMUM, " ").replace(PART_OF_PRICE, " ").replace(MENU, " ").replace(NOT_FREE_ENTRY, " ");
+  // Explicitly required donation is a mandatory admission charge, not a suggestion.
+  const mandatoryDonations = [...entry.matchAll(MANDATORY_DONATION)]
+    .filter((m) => /donation/i.test(m[0]))
+    .map((m) => Number(m[1] ?? m[2] ?? m[3]))
+    .filter((n) => Number.isFinite(n) && n > 0 && n <= 10_000);
+  const text = entry.replace(DONATION, " ");
+  const amounts = [...mandatoryDonations, ...[...text.matchAll(AMOUNT)].map((m) => Number(m[1].replace(/,/g, "") + (m[2] ?? ""))).filter((n) => n > 0 && n <= 10_000)];
   if (amounts.length > 0) {
     const amount = said.amount != null && amounts.includes(said.amount) ? said.amount : Math.min(...amounts);
     const cover = said.type === "cover" || /\bcover\b|\bdoor\b/.test(text);
@@ -182,9 +215,14 @@ const NOT_MUSIC = new RegExp(
  * that the model takes for shows, such as "This Week's Lineup". The vetting step (vetting.ts) decides the rest.
  */
 export function isNotAShow(name: string): boolean {
-  if (/\bmusic bingo\b/i.test(name)) return true;
+  // Gallery captions describe a scene, not an event; these already made it through earlier vetting.
+  if (/^\s*(?:a |an |the )?(?:dj|musician|singer|band) (?:performing|playing|standing|spinning|mixing) (?:on|at|in|behind) (?:the |a |an )?(?:stage|restaurant|bar|venue|club|booth|floor)\b/i.test(name)) return true;
+  // Explicit spoken-word nights are not music open mics. Mixed programs with named music can stay.
+  if (/\b(?:poets?|poetry|spoken[- ]word|literary reading)\b/i.test(name) &&
+      !/\b(?:live music|live band|jazz|djs?|concert|karaoke|musical performance|songwriters?|music open mic|orchestra)\b/i.test(name)) return true;
+  if (/\b(?:music bingo|livestream watch party|live stream watch party|livestream screening)\b/i.test(name)) return true;
   if (NOT_MUSIC.test(name) && !SAYS_MUSIC.test(name)) return true;
-  return /^\s*(?:this week['’]?s? line-?up|open for (?:cocktails|drinks|dinner|brunch|lunch)|closed\b.*|family bowl|open for bowling!?|vip bowling lane add[- ]on.*|rehearsal|(?:buy )?tickets?|.*\bwhen scheduled|game day|dj energy|.*\bwatch party)\s*$/i.test(name);
+  return /^\s*(?:this week['’]?s? line-?up|open for (?:cocktails|drinks|dinner|brunch|lunch)|closed\b.*|family bowl|i want to see a show|see a show|open for bowling!?|vip bowling lane add[- ]on.*|rehearsal|(?:buy )?tickets?|.*\bwhen scheduled|game day|dj energy|.*\bwatch party)\s*$/i.test(name);
 }
 
 /** The day of a weekly night that its name gives, such as "Wednesday" for "Latin Wednesdays". */

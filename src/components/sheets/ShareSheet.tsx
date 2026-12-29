@@ -3,7 +3,7 @@ import { Sheet, SheetButtons } from "@/components/sheets/Sheet";
 import { useSite } from "@/hooks/useSite";
 import { dayLabel, formatTime, knownPrice } from "@/lib/eventFormat";
 import { shareOrCopy, shareUrl, type ShareResult } from "@/lib/share";
-import { countHumanAction } from "@/lib/humanVisits";
+import { countHumanAction, screenAnalytics, showAnalytics } from "@/lib/humanVisits";
 import { button } from "@/lib/ui";
 import type { EventWithVenue } from "@/types";
 
@@ -13,8 +13,9 @@ export function ShareSheet({ show }: { show: EventWithVenue }) {
   const canShare = typeof navigator.share === "function";
 
   const share = async () => {
+    const analytics = { ...screenAnalytics(), ...showAnalytics(show) };
     const outcome = await shareOrCopy(shareUrl(show));
-    if (outcome === "shared" || outcome === "copied") countHumanAction("share_show");
+    if (outcome === "shared" || outcome === "copied") countHumanAction("share_show", analytics);
     setResult(outcome);
   };
 

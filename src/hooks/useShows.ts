@@ -6,6 +6,8 @@ import { supabase } from "@/integrations/supabase/client";
 import { SIGN_IN_ON, signOut } from "@/lib/account";
 import { nycTonight } from "@/lib/dates";
 import { hasEnded } from "@api/_lib/nights";
+import { buildPreview, capPreviewRows, EMPTY_PREVIEW, previewLastNight, type PreviewOptions, type PreviewResult } from "@api/_lib/previewShows";
+import { gateVariant } from "@/lib/gateExperiment";
 import { fetchAllPages } from "@/lib/fetchAllPages";
 import { readShows, withGenres } from "@/lib/readShows";
 import { VENUE_COLUMNS, type EventWithVenue, type Venue } from "@/types";
@@ -16,8 +18,8 @@ const FIVE_MINUTES = 5 * 60 * 1000;
 // run api/, and previews with made-up shows have no database behind it, so those ask directly.
 const HAS_SHARED_SHOWS = import.meta.env.PROD && !import.meta.env.VITE_SAMPLE_DATA;
 
-async function readApi<T>(path: string, headers?: HeadersInit): Promise<T> {
-  const res = await fetch(path, { headers });
+async function readApi<T>(path: string, headers?: HeadersInit, init?: RequestInit): Promise<T> {
+  const res = await fetch(path, { ...init, headers });
   // The server no longer accepts this browser's session, so the page goes back to what everyone sees.
   if (res.status === 401) await signOut();
   if (!res.ok) throw new Error(`Shows didn't load: ${res.status}`);
@@ -37,47 +39,69 @@ async function readShared(from: string, to: string | null, full: boolean): Promi
 const isOn = (e: EventWithVenue) =>
   isListed(e) && !hasEnded(e);
 
-/**
- * Shows from one date to another, or every show from a date on when `to` is null. Without an account
- * the list stops at tonight. The server and the database hold to that too.
- */
-export function useShows(from: string, asked: string | null, enabled = true) {
+/** Shows from one date to another, or every show from a date on when `asked` is null.
+ * The server returns filtered preview rows/counts for guests, and the full calendar only with auth. */
+export function useShows(from: string, asked: string | null, enabled = true, options: PreviewOptions = {}) {
   const account = useAccount();
   const tonight = nycTonight();
+  const variant = gateVariant();
   const needsAccount = SIGN_IN_ON && (!asked || asked > tonight);
   const isLimited = needsAccount && account === null;
-  const isLocked = isLimited && from > tonight;
+  const last = previewLastNight(tonight, variant);
+  const isLocked = isLimited && from > last;
+  const isPreview = isLimited && !isLocked;
   const isChecking = needsAccount && account === undefined;
-  const to = isLimited ? tonight : asked;
+  const to = isLimited && (!asked || asked > last) ? last : asked;
   const result = useQuery({
-    queryKey: ["shows", from, to],
+    // Guests and signed-in users must never share a query cache entry, even when the range is identical.
+    queryKey: ["shows", from, to, account?.id ?? null, isPreview ? { ...options, variant } : null],
     enabled: enabled && !isLocked && !isChecking,
     staleTime: FIVE_MINUTES,
-    queryFn: async () => {
-      if (HAS_SHARED_SHOWS) return (await readShared(from, to, needsAccount && !isLimited)).filter(isOn);
-      const rows = await readShows((columns) =>
-        fetchAllPages((first, last) => {
-          let query = supabase
-            .from("shows")
-            .select(columns)
-            .gte("date", from)
-            .order("date", { ascending: true })
-            .order("time_start", { ascending: true, nullsFirst: false })
-            .order("id");
-          if (to) query = query.lte("date", to);
-          return query.range(first, last).returns<EventWithVenue[]>();
-        }),
-      );
-      return rows.filter(isOn);
+    queryFn: async (): Promise<PreviewResult> => {
+      if (isPreview && HAS_SHARED_SHOWS) {
+        const path = `/api/shows?preview=1&from=${from}${to ? `&to=${to}` : ""}`;
+        const wanted = { ...options, variant };
+        const value = options.search === undefined
+          ? await readApi<PreviewResult>(`${path}&options=${encodeURIComponent(JSON.stringify(wanted))}`)
+          : await readApi<PreviewResult>(path, { "Content-Type": "application/json" }, { method: "POST", body: JSON.stringify(wanted) });
+        return { ...value, shows: value.shows.map(withGenres).filter(isOn) };
+      }
+      const rows = HAS_SHARED_SHOWS
+        ? await readShared(from, to, needsAccount && !isLimited)
+        : await readShows((columns) =>
+          fetchAllPages((first, last) => {
+            let query = supabase
+              .from("shows")
+              .select(columns)
+              .gte("date", from)
+              .order("date", { ascending: true })
+              .order("time_start", { ascending: true, nullsFirst: false })
+              .order("id");
+            if (to) query = query.lte("date", to);
+            return query.range(first, last).returns<EventWithVenue[]>();
+          }),
+        );
+      return isPreview
+        ? buildPreview(rows, tonight, from, to, { ...options, variant })
+        : { ...EMPTY_PREVIEW, shows: rows.filter(isOn) };
     },
   });
+  // Disabled queries can have a cached value. Never expose one while auth is being checked or a night is locked.
+  const data = isLocked || isChecking || !enabled ? undefined : result.data;
   return {
-    shows: result.data ?? [],
+    shows: data?.shows ?? [],
     isLoading: (enabled && isChecking) || (result.isLoading && !result.isPaused),
-    /** Later nights were asked for and left out, because the visitor has no account. */
+    /** A full upcoming calendar requires an account. */
     isLimited,
-    /** Every night asked for was left out. */
+    /** The request includes future nights for which only a preview is available. */
+    isPreview,
+    /** The requested day lies beyond the guest preview window, or this is the control cohort. */
     isLocked,
+    matchedCounts: isPreview ? data?.counts : undefined,
+    previewAreas: isPreview ? data?.areaCounts : undefined,
+    availableAreas: isPreview ? data?.areas : undefined,
+    availableStyles: isPreview ? data?.styles : undefined,
+    variant,
     // The database failed, or the visitor is offline. Not the same as no shows.
     loadFailed: result.isLoadingError || (result.isPending && result.isPaused),
     retry: () => void result.refetch(),
@@ -127,25 +151,33 @@ export type EventDate = Pick<EventWithVenue, "id" | "event_name" | "date">;
 
 /** The coming dates of an event that repeats, this one included. Empty until they are known, and for a single show. */
 export function useEventDates(recurringId: string | null | undefined): EventDate[] {
+  const account = useAccount();
+  const variant = gateVariant();
+  const today = nycTonight();
   const { data } = useQuery({
-    queryKey: ["event dates", recurringId],
-    enabled: !!recurringId,
+    queryKey: ["event dates", recurringId, account?.id ?? null, variant],
+    enabled: !!recurringId && account !== undefined,
     staleTime: FIVE_MINUTES,
     queryFn: async () => {
-      if (HAS_SHARED_SHOWS) return (await readApi<EventDate[] | null>(`/api/listing?dates=${encodeURIComponent(recurringId!)}`)) ?? [];
+      if (HAS_SHARED_SHOWS) {
+        const path = `/api/listing?dates=${encodeURIComponent(recurringId!)}`;
+        if (!account) return (await readApi<EventDate[] | null>(`${path}&variant=${variant}`)) ?? [];
+        const { data } = await supabase.auth.getSession();
+        return (await readApi<EventDate[] | null>(`${path}&full=1`, { Authorization: `Bearer ${data.session?.access_token ?? ""}` })) ?? [];
+      }
       const { data, error } = await supabase
         .from("shows")
         .select("id, event_name, date")
         .eq("recurring_id", recurringId!)
-        .gte("date", nycTonight())
+        .gte("date", today)
         .is("hidden_reason", null)
         .order("date")
         .returns<EventDate[]>();
       if (error) throw error;
-      return data ?? [];
+      return SIGN_IN_ON && !account ? capPreviewRows(data ?? [], today, variant) : data ?? [];
     },
   });
-  return data ?? [];
+  return account === undefined ? [] : data ?? [];
 }
 
 /** Every venue with a show coming up on any date, by name. Open to everyone, like the venues' own pages. */
@@ -159,13 +191,20 @@ export function useVenues() {
 
 /** A venue and its coming shows, or null when there is no such venue. */
 export function useVenue(id: string, enabled = true) {
+  const account = useAccount();
+  const variant = gateVariant();
   return useQuery({
-    queryKey: ["venue", id],
-    enabled,
+    queryKey: ["venue", id, account?.id ?? null, variant],
+    enabled: enabled && account !== undefined,
     staleTime: FIVE_MINUTES,
     queryFn: async () => {
       if (HAS_SHARED_SHOWS) {
-        const found = await readApi<{ venue: Venue; shows: EventWithVenue[] } | null>(`/api/listing?venue=${encodeURIComponent(id)}`);
+        const path = `/api/listing?venue=${encodeURIComponent(id)}`;
+        const { data } = account ? await supabase.auth.getSession() : { data: { session: null } };
+        const found = await readApi<{ venue: Venue; shows: EventWithVenue[] } | null>(
+          account ? `${path}&full=1` : `${path}&variant=${variant}`,
+          account ? { Authorization: `Bearer ${data.session?.access_token ?? ""}` } : undefined,
+        );
         return found && { venue: found.venue, shows: found.shows.map(withGenres).filter(isOn) };
       }
       const { data: venue, error } = await supabase.from("venues").select(VENUE_COLUMNS).eq("id", id).maybeSingle();
@@ -184,7 +223,8 @@ export function useVenue(id: string, enabled = true) {
         if (error) throw error;
         return data ?? [];
       });
-      return { venue, shows: shows.filter(isOn) };
+      const on = shows.filter(isOn);
+      return { venue, shows: SIGN_IN_ON && !account ? capPreviewRows(on, nycTonight(), variant) : on };
     },
   });
 }

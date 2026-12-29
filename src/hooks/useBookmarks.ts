@@ -2,6 +2,7 @@ import { useCallback, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAccount } from "@/hooks/useAccount";
 import { toast } from "@/hooks/use-toast";
+import { countHumanAction, screenAnalytics, showAnalytics } from "@/lib/humanVisits";
 import { readAccountShows, saveToAccount, unsaveFromAccount } from "@/lib/accountShows";
 import type { EventWithVenue } from "@/types";
 
@@ -67,7 +68,12 @@ export function useBookmarks() {
     async (show: EventWithVenue) => {
       const remove = saved.some((e) => e.id === show.id);
       const change = (prev: EventWithVenue[]) => (remove ? without(prev, [show.id]) : [...without(prev, [show.id]), show]);
-      if (!userId) return updateDevice(change);
+      const analytics = { ...screenAnalytics(), ...showAnalytics(show), auth_state: userId ? "signed_in" as const : "guest" as const };
+      if (!userId) {
+        updateDevice(change);
+        countHumanAction(remove ? "unsave_show" : "save_show", analytics);
+        return;
+      }
 
       const key = ["saved", userId];
       // An answer already on its way would undo what the visitor just did. The first one still has to come.
@@ -83,6 +89,7 @@ export function useBookmarks() {
       try {
         if (remove) await unsaveFromAccount(userId, show.id);
         else if ((await saveToAccount(userId, [show.id])).length === 0) throw new Error("The show is no longer listed");
+        countHumanAction(remove ? "unsave_show" : "save_show", analytics);
       } catch (err) {
         console.error(err);
         toast({ title: remove ? "The show is still saved" : "The show wasn't saved", description: "Please try again.", variant: "destructive" });

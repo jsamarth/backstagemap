@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { useLocation } from "react-router-dom";
+import { weekend } from "@api/_lib/topics";
 import { Sheet, SheetButtons } from "@/components/sheets/Sheet";
 import { useShows } from "@/hooks/useShows";
 import { useSite } from "@/hooks/useSite";
@@ -29,14 +30,16 @@ function Option({ on, onClick, children }: { on: boolean; onClick: () => void; c
 
 export function FiltersSheet() {
   const { date, tonight, filters, setFilters, time, setTime, closeSheet } = useSite();
-  const { pathname } = useLocation();
+  const { pathname, search } = useLocation();
   const onWeek = pathname === "/week";
   const onMap = pathname === "/";
-  const { shows } = useShows(onWeek ? tonight : date, onWeek ? addDaysISO(tonight, 6) : date);
+  const range = onWeek && new URLSearchParams(search).get("weekend") === "1"
+    ? weekend(tonight) : { start: onWeek ? tonight : date, end: onWeek ? addDaysISO(tonight, 6) : date };
+  const { shows, isLoading, isPreview, matchedCounts, availableStyles, availableAreas } = useShows(range.start, range.end, true, { filters, time: onMap ? time : null });
 
   const inTime = onMap && time ? shows.filter((e) => isAt(e, time)) : shows;
-  const has = new Set<StyleKey>(shows.flatMap(stylesOf));
-  const areas = areaCounts(shows).map(([area]) => area);
+  const has = new Set<StyleKey>(availableStyles ?? shows.flatMap(stylesOf));
+  const areas = availableAreas ?? areaCounts(shows).map(([area]) => area);
   // A picked area stays on offer on a night when it has nothing, so it can be turned off again.
   const allAreas = [...new Set([...areas, ...filters.areas])].sort((a, b) => a.localeCompare(b));
 
@@ -89,7 +92,7 @@ export function FiltersSheet() {
       </Group>
       <SheetButtons stick>
         <button type="button" onClick={closeSheet} className={button("solid")}>
-          Show {countShows(inTime.filter((e) => matches(e, filters)).length)}
+          {isLoading ? "Show matching shows" : `Show ${countShows(isPreview ? Object.values(matchedCounts ?? {}).reduce((sum, n) => sum + n, 0) : inTime.filter((e) => matches(e, filters)).length)}`}
         </button>
         <button
           type="button"

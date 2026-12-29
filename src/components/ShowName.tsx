@@ -1,3 +1,4 @@
+import { isActuallyFree } from "@api/_lib/listingFacts";
 import type { EventWithVenue } from "@/types";
 import { cn } from "@/lib/utils";
 
@@ -7,7 +8,7 @@ export function ShowName({ show, className }: { show: EventWithVenue; className?
     <b
       className={cn(
         "box-decoration-clone font-[750] stretch-snug group-hover:underline",
-        show.price_type === "free" && "-ml-1 bg-accent px-1 py-px text-accent-foreground",
+        isActuallyFree(show) && "-ml-1 bg-accent px-1 py-px text-accent-foreground",
         className,
         // Last, because a font size resets it.
         "leading-[1.22]",

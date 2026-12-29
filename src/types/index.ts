@@ -1,5 +1,5 @@
 import type { Tables } from "@/integrations/supabase/types";
-import { SHOW_FIELDS, VENUE_FIELDS } from "@api/_lib/showFields";
+import { SHOW_FIELDS, SHOW_FIELDS_BEFORE_MINIMUM, VENUE_FIELDS } from "@api/_lib/showFields";
 import { z } from 'zod'
 
 /** What the site reads about a venue. */
@@ -13,10 +13,10 @@ export type Event = Pick<
   Tables<"events">,
   | "id" | "venue_id" | "recurring_id" | "event_name" | "artist_name" | "date" | "time_start" | "time_end"
   | "later_times" | "price_type" | "price_amount" | "price_confidence" | "genres" | "event_type" | "source_url" | "hidden_reason"
->;
+> & { minimum_spend_required?: boolean | null; minimum_spend_amount?: number | null };
 export const EVENT_COLUMNS = SHOW_FIELDS;
 /** The same without the columns that the show_facts and price_confidence migrations add. */
-export const EVENT_COLUMNS_BEFORE_SHOW_FACTS = EVENT_COLUMNS.replace(" later_times,", "").replace(" genres,", "").replace(" price_confidence,", "");
+export const EVENT_COLUMNS_BEFORE_SHOW_FACTS = SHOW_FIELDS_BEFORE_MINIMUM.replace(" later_times,", "").replace(" genres,", "").replace(" price_confidence,", "");
 export type Bookmark = Tables<"bookmarks">;
 
 export type EventWithVenue = Event & {
@@ -26,21 +26,7 @@ export type EventWithVenue = Event & {
 export type EventTypeKey = "live_band" | "dj" | "open_mic" | "jam_session";
 export type PriceTypeKey = "free" | "cover" | "ticketed";
 
-/** The genres the scraper can store in events.genres (api/_lib/listingFacts.ts), and their names. */
-export const GENRE_LABELS: Record<string, string> = {
-  jazz: "Jazz",
-  blues: "Blues",
-  rock: "Rock",
-  metal: "Metal",
-  pop: "Pop",
-  electronic: "Electronic",
-  hip_hop: "Hip-hop",
-  rnb_soul: "R&B / soul",
-  latin: "Latin",
-  folk_country: "Folk / country",
-  classical: "Classical",
-  global: "Global",
-};
+export { GENRE_LABELS } from "@api/_lib/discoveryFilters";
 
 // Shape of data returned by GPT-4o before upsert into `events`
 export type ExtractedEvent = {

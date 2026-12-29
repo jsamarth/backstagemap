@@ -5,7 +5,7 @@ import { useOpened } from "@/hooks/useOpened";
 import { SiteContext, type Sheet, type Site } from "@/hooks/useSite";
 import { nycTonight } from "@/lib/dates";
 import { cameBackWith } from "@/lib/account";
-import { countHumanAction, type VisitorAction } from "@/lib/humanVisits";
+import { countHumanAction, dayAnalytics, filterAnalytics, type AnalyticsDetails, type VisitorAction } from "@/lib/humanVisits";
 import { NO_FILTERS, type Filters, type TimeOfDay } from "@/lib/shows";
 
 export function SiteProvider({ children }: { children: ReactNode }) {
@@ -14,7 +14,7 @@ export function SiteProvider({ children }: { children: ReactNode }) {
   const opened = useOpened();
   const [picked, setPicked] = useState(cameBackWith?.date ?? tonight);
   const [pickedFilters, setFilters] = useState<Filters>(cameBackWith?.filters ?? NO_FILTERS);
-  const [time, setTime] = useState<TimeOfDay | null>(null);
+  const [time, setTime] = useState<TimeOfDay | null>(cameBackWith?.time ?? null);
   const [sheet, setSheet] = useState<Sheet | null>(null);
   const { view, isLooking, note, leave } = useLinkedView();
   const filters = view?.filters ?? pickedFilters;
@@ -30,32 +30,28 @@ export function SiteProvider({ children }: { children: ReactNode }) {
       leave();
     };
     const counted =
-      <T,>(action: VisitorAction, set: (value: T) => void) =>
+      <T,>(action: VisitorAction, set: (value: T) => void, details: (value: T) => AnalyticsDetails) =>
       (value: T) => {
-        countHumanAction(action);
+        countHumanAction(action, details(value));
         keepView();
         set(value);
       };
     return {
       ...bookmarks,
       ...opened,
-      toggleSaved: (show) => {
-        if (!bookmarks.isSaved(show.id)) countHumanAction("save_show");
-        return bookmarks.toggleSaved(show);
-      },
       tonight,
       date,
       isLooking,
       linkNote: note,
-      setDate: counted("change_date", setPicked),
+      setDate: counted<string>("change_date", setPicked, (next) => ({ ...dayAnalytics(next), ...filterAnalytics(filters) })),
       filters,
       setFilters: (next) => {
-        countHumanAction(next.areas === filters.areas ? "change_filters" : "pick_area");
+        countHumanAction(next.areas === filters.areas ? "change_filters" : "pick_area", { ...dayAnalytics(date), ...filterAnalytics(next) });
         keepView();
         setFilters(next);
       },
       time,
-      setTime: counted("change_time", setTime),
+      setTime: counted<TimeOfDay | null>("change_time", setTime, () => ({ ...dayAnalytics(date), ...filterAnalytics(filters), filter_category: "time" })),
       sheet,
       openSheet: setSheet,
       closeSheet: () => setSheet(null),

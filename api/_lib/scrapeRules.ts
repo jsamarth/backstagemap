@@ -8,6 +8,7 @@ import {
   eventTypeFrom,
   genresIn,
   isNotAShow,
+  minimumSpend,
   isWrongNight,
   weeklyDay,
   isSettled,
@@ -116,6 +117,8 @@ export function htmlToText(html: string, baseUrl: string): string {
   let s = html
     .replace(/<!--[\s\S]*?-->/g, " ")
     .replace(/<(script|style|noscript|svg|iframe|template)\b[\s\S]*?<\/\1>/gi, " ")
+    .replace(/<a\b[^>]*href\s*=\s*["'][^"']+\.(?:jpe?g|png|webp|gif|svg)(?:[?#][^"']*)?["'][^>]*>[\s\S]*?<\/a>/gi, " ")
+    .replace(/<figcaption\b[^>]*>[\s\S]*?<\/figcaption>/gi, (caption) => /\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\s+\d{1,2}\b|\b(?:today|tonight|every [a-z]+day)\b/i.test(caption) ? caption : " ")
     .replace(/<head\b[\s\S]*?<\/head>/gi, (head) => {
       const title = head.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
       return title ? `\n${title[1]}\n` : " ";
@@ -369,6 +372,12 @@ function normalizeUrl(u: string): string {
 /** Resolves model-suggested calendar links to absolute, unique URLs, excluding the page itself. */
 // Pages the model sometimes picks that never list shows. Reading them can cost a Firecrawl call.
 const NOT_CALENDAR_HOST = /(^|\.)(resy|opentable|instagram|facebook|substack|grubbio)\.com$/;
+/** Removes generated image descriptions; markdown labels inside ordinary links still remain. */
+export function stripImageCaptions(text: string): string {
+  return text.replace(/!?\[!\[[^\]]*\]\([^)]*\)\]\([^)]*\)/g, " ")
+    .replace(/!\[[^\]]*\]\([^)]*\)/g, " ");
+}
+
 const NOT_CALENDAR_PATH =
   /\/(food-?menu|menu|store|shop|cart|faqs?|private-events?(-\d+)?|private-parties|contact(-\d+)?|gallery|about(-us)?|newsletter|venue-info|visit)\/?$/i;
 const CALENDAR_PATH = /calendar|event|show|schedule|program|music|concert|line-?up|whats-on|ticket/i;
@@ -384,7 +393,8 @@ export function resolveSubUrls(rawUrls: string[], sourceUrl: string, max = 3): s
     if (norm === sourceNorm || seen.has(norm)) continue;
     seen.add(norm);
     const { hostname, pathname } = new URL(url);
-    if (NOT_CALENDAR_HOST.test(hostname) || NOT_CALENDAR_PATH.test(pathname)) continue;
+    if (NOT_CALENDAR_HOST.test(hostname) || NOT_CALENDAR_PATH.test(pathname) ||
+        /(?:^|[/_-])(?:private[-_ ]?(?:events?|dining|part(?:y|ies))|(?:events?[-_ ]and[-_ ]private)|gallery|photos?|weddings?|catering|event[-_ ]rentals?)(?:$|[/_-])/i.test(pathname)) continue;
     out.push(url);
   }
   // Pages that look like a calendar go first, because a second look only reads the first one.
@@ -434,13 +444,13 @@ const classificationRules = `
 Event type rules:
 - If the name or description mentions "jam", "open jam" or "live jam", use "jam_session", never "live_band".
 - Use "live_band" only when a specific band or artist plays a set.
-- Use "open_mic" only when performers sign up to play short sets. Comedy or stand-up open mics are not music events: exclude them.
+- Use "open_mic" only when performers sign up to play short sets. Comedy, stand-up, poetry, spoken word and literary open mics are not music events: exclude them unless the event expressly features musical performances.
 - Use "dj" only when a DJ is spinning or mixing. A calendar entry marked "club" at a music venue is a DJ night, so include it.
 - Use "live_band" for karaoke.`;
 
 const quoteRules = `
 Price and genre rules:
-- price_text: copy the exact words from the page that state this show's price or entry, such as "Free", "No cover", "$20", "$15 adv / $20 door", "price: 25" or "Buy tickets". Prefer words with an amount. Food, menu and drink prices are not the price of a show. A statement that covers every show, such as "never a cover", counts. Use null when the page says nothing about the price. Never write a price the page doesn't show.
+- price_text: copy the exact words from the page that state this show's price or entry, such as "Free", "No cover", "$20", "$15 adv / $20 door", "price: 25" or "Buy tickets". Prefer words with an amount. Food, menu and drink prices are not the admission price. Copy the entire statement including any mandatory food/drink minimum or item minimum, even if admission is free. A statement that covers every show, such as "never a cover", counts. Use null when the page says nothing about the price. Never write a price the page doesn't show.
 - genre_text: copy the exact words from the page that say what kind of music this show is, such as "jazz trio" or "house and techno". Use null when the page doesn't say. Never use what you know about the artist.
 - If a show has several sets on one day, return one event for each start time, with the same name.`;
 
@@ -449,7 +459,7 @@ Place rule:
 - place_text: copy the exact words from the page that say where this show is, such as the name of a venue, church or room next to it. Use null when the page doesn't say.`;
 
 const groundingRule = `
-CRITICAL: Only extract events that are explicitly listed in the text, with the name as written there. Never invent, guess or fill in example events. A night that the text says repeats on a named weekday, such as "Live jazz every Sunday, 6 to 9 PM" or "DJs Fridays & Saturdays", counts as listed: return one event for each weekday it names. If the text lists neither dated events nor such nights, return an empty events array.`;
+CRITICAL: Only extract events that are explicitly listed in the text, with the name as written there. Ignore image alt text, gallery captions, past photos, descriptions of facilities, private-event packages and business hours. A date or weekly schedule must belong to this individual performance, not a neighboring event or the venue itself. Never invent, guess or fill in example events. A night that the text says repeats on a named weekday, such as "Live jazz every Sunday, 6 to 9 PM" or "DJs Fridays & Saturdays", counts as listed: return one event for each weekday it names. If the text lists neither dated events nor such nights, return an empty events array.`;
 
 const musicOnlyRule = `
 CRITICAL: Only extract MUSIC events. Exclude food and drink specials, happy hours without music, comedy, stand-up, theater, musicals and Broadway shows, spoken word, poetry, trivia, bingo, sports, film screenings, classes, family days, private events, and holidays and parties with no named music. Karaoke and DJ nights count as music. When unsure, exclude the event.`;
@@ -529,7 +539,7 @@ export const identifyCalendarUrlsTool = {
 
 const time = z
   .string()
-  .regex(/^\d{1,2}:\d{2}(:\d{2})?$/)
+  .regex(/^(?:[01]?\d|2[0-3]):[0-5]\d(?::[0-5]\d)?$/)
   .transform((t) => {
     const [h, m] = t.split(":");
     return `${h.padStart(2, "0")}:${m}`;
@@ -538,7 +548,7 @@ const time = z
 const ModelEventSchema = z.object({
   event_name: z.string().trim().min(1).max(200),
   artist_name: z.string().trim().max(200).nullish(),
-  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine((s) => { try { return addDays(s, 0) === s; } catch { return false; } }),
   time_start: time.nullish(),
   time_end: time.nullish(),
   price_text: z.string().nullish().catch(null),
@@ -557,6 +567,7 @@ type ModelEvent = z.infer<typeof ModelEventSchema>;
 /** A show ready to save: its price, genres and type are backed by words on the page. */
 export type ExtractedEvent = Omit<ModelEvent, "price_text" | "price_type" | "price_amount" | "genre_text" | "place_text" | "when_text"> & Price & {
   genres: Genre[];
+  source_url_hint?: string;
   /** The page's own words for the kind of music. Not saved: genres.ts reads them. */
   genre_words?: string | null;
   /** Later sets of the same show that day, as HH:MM. */
@@ -594,6 +605,7 @@ export function mergeShows(events: ExtractedEvent[]): ExtractedEvent[] {
       price_amount: better.price_amount,
       price_confidence: better.price_confidence,
       price_checked_at: better.price_checked_at,
+      ...((first.minimum_spend_required || e.minimum_spend_required) ? { minimum_spend_required: true, minimum_spend_amount: first.minimum_spend_amount ?? e.minimum_spend_amount ?? null } : {}),
       genres: first.genres.length > 0 ? first.genres : e.genres,
       genre_words: first.genre_words ?? e.genre_words,
     });
@@ -750,6 +762,81 @@ function isOneNight(run: string[], e: Pick<ExtractedEvent, "event_name" | "time_
   return endsNextDay || e.event_type === "dj" || (e.time_start ?? "") >= "21:00" || /\bnye\b|\bnew year['\u2019]?s eve\b/i.test(e.event_name);
 }
 
+/** Text immediately following a named listing, stopping at another extracted title or business hours. */
+type ListingContext = { after: string; before: string; nextTitle: boolean };
+function listingContexts(name: string, names: string[], source: string): ListingContext[] {
+  const lower = source.toLowerCase();
+  const title = name.toLowerCase();
+  if (!title) return [];
+  const others = [...new Set(names.map((n) => n.toLowerCase()))].filter((n) => n.length >= 3 && n !== title && !title.includes(n) && !n.includes(title));
+  const snippets: ListingContext[] = [];
+  for (let i = lower.indexOf(title); i >= 0; i = lower.indexOf(title, i + title.length)) {
+    const from = i + title.length;
+    let end = Math.min(source.length, from + 300);
+    let nextTitle = false;
+    for (const other of others) {
+      const next = lower.indexOf(other, from);
+      if (next >= 0 && next < end) { end = next; nextTitle = true; }
+    }
+    const after = source.slice(from, end).split(/\n\s*(?:## Source:|---|hours\b|opening hours\b|business hours\b|contact us\b|location\b|host your (?:public|private) event\b)/i)[0];
+    // A calendar often places the date heading immediately before the title, rather than after it.
+    // Read only the adjacent heading (not arbitrary preceding description or another event).
+    const previousLines = source.slice(Math.max(0, i - 150), i).trimEnd().split(/\n/);
+    const before = previousLines[previousLines.length - 1] ?? "";
+    snippets.push({ after, before, nextTitle });
+
+  }
+  return snippets;
+}
+
+export function eventContext(name: string, names: string[], source: string): string[] {
+  return listingContexts(name, names, source).map((c) => c.after);
+}
+
+// An explicit weekday + calendar date after a title is stronger evidence than a weekday copied
+// from another event. Never extend beyond the explicitly listed occurrence.
+function explicitDatesNearTitle(contexts: ListingContext[], today: string): { dates: string[]; seen: boolean } {
+  const dates = new Set<string>();
+  let seen = false;
+  const exact = /\b(sun|mon|tue|wed|thu|fri|sat)[a-z]*,?\s+(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+(\d{1,2})(?:st|nd|rd|th)?(?:,?\s+(20\d{2}))?\b/gi;
+  // Only accept a date adjacent to the title. A show description or time followed by another
+  // date is not evidence of this show's day. Formatting and a title's own hyperlink are safe.
+  const decoration = (s: string) => s.replace(/\(https?:\/\/[^)]*\)/gi, "").replace(/\b(?:weekly|monthly|recurring)\b/gi, "").replace(/[\s#*|:()[\]\-–—.,]/g, "") === "";
+  const adjacent = (text: string, before: boolean) => {
+    const match = [...text.slice(0, 100).matchAll(exact)][0];
+    if (!match) return null;
+    const prefix = text.slice(0, match.index);
+    const suffix = text.slice(match.index + match[0].length);
+    return decoration(prefix) && (!before || decoration(suffix)) ? { match, suffix } : null;
+  };
+  for (const { before, after, nextTitle } of contexts) {
+    const heading = adjacent(before, true);
+    const following = adjacent(after, false);
+    // A bare date between two titles with a date heading already above ours likely heads
+    // the next title. Do not use it to rewrite the earlier show's verified heading.
+    const matches = [
+      ...(heading ? [heading.match] : []),
+      ...(following && !(heading && nextTitle && decoration(following.suffix)) ? [following.match] : []),
+    ];
+    for (const m of matches) {
+      seen = true;
+      const month = MONTHS.findIndex((n) => n.toLowerCase().startsWith(m[2].toLowerCase())) + 1;
+      const day = m[3], year = m[4];
+      const guessedYear = Number(today.slice(0, 4));
+      const iso = (y: number) => `${y}-${String(month).padStart(2, "0")}-${day.padStart(2, "0")}`;
+      let date = iso(year ? Number(year) : guessedYear);
+      if (!year && date < today) {
+        const next = iso(guessedYear + 1);
+        if (next <= addDays(today, MAX_DAYS_AHEAD)) date = next;
+      }
+      const valid = month > 0 && addDays(date, 0) === date;
+      if (!valid || weekdayOf(date) !== WEEKDAYS.indexOf(m[1].toLowerCase())) continue;
+      if (date >= today && date <= addDays(today, MAX_DAYS_AHEAD)) dates.add(date);
+    }
+  }
+  return { dates: [...dates].sort(), seen };
+}
+
 /**
  * The dates to list a show on. The model sometimes makes one up for a weekly night: a bar that
  * wrote "Monday: Old-Thyme Jam" got it on the Saturday we read the page. When the page never
@@ -833,6 +920,7 @@ export function cleanEvents(
   sourceText?: string,
   { isHere, scheduleOf }: VenueCheck = {},
 ): ExtractedEvent[] {
+  if (sourceText !== undefined) sourceText = stripImageCaptions(sourceText);
   const last = addDays(today, MAX_DAYS_AHEAD);
   const normalizedSource = sourceText === undefined ? null : normalizeName(sourceText);
   const page = quotable(sourceText ?? "");
@@ -848,16 +936,34 @@ export function cleanEvents(
     // A show whose page gives no time often comes back as midnight. No time is better than a wrong one.
     if (e.time_start === "00:00" && !/\b(?:midnight|12(?::00)? ?a\.?m)\b/i.test(`${e.event_name} ${quoteOnPage(when_text, page) ?? ""}`)) e.time_start = null;
     const schedule = scheduleOf?.(e.event_name);
-    const dates = schedule?.when.split("|").flatMap((when) => repeatingDates(when, today) ?? []) ?? datesFor(e, quoteOnPage(when_text, page), today, normalizedSource);
+    const when = quoteOnPage(when_text, page);
+    const listing = sourceText === undefined ? [] : listingContexts(e.event_name, names, sourceText);
+    const contexts = listing.map((c) => c.after);
+    const localDates = explicitDatesNearTitle(listing, today);
+    // A real range has its own expansion rule. Otherwise correct a wrong model date from a unique,
+    // explicit weekday/date on the same listing, and drop an ambiguous date rather than guessing.
+    const range = when ? runDates(when, e.date) : null;
+    const namedWeekly = weeklyDay(e.event_name);
+    if (!schedule && !range && !namedWeekly && localDates.seen && localDates.dates.length === 0) continue;
+    const ownDates = !schedule && !range && !namedWeekly && localDates.dates.length ? localDates.dates : null;
+    const dates = schedule?.when.split("|").flatMap((when) => repeatingDates(when, today) ?? []) ??
+      (ownDates ? (ownDates.includes(e.date) ? [e.date] : ownDates.length === 1 ? ownDates : []) : datesFor(e, when, today, normalizedSource));
     if (normalizedSource !== null && !isGrounded(e, normalizedSource)) continue;
     if (isOldPhoto(e.event_name, page, today)) continue;
-    if (!schedule && normalizedSource !== null && isGuessedDay(e.event_name, e.date, quoteOnPage(when_text, page), normalizedSource)) continue;
+    if (!schedule && !ownDates && normalizedSource !== null && isGuessedDay(e.event_name, e.date, quoteOnPage(when_text, page), normalizedSource)) continue;
     if (isHere && !isHere({ event_name: e.event_name, place: quoteOnPage(place_text, page) })) continue;
     const quote = quoteOnPage(price_text, page);
+    // If the model copied only “Free entry”, the adjacent minimum still belongs to this listing.
+    // Only inspect local spans; never take a neighboring event's minimum as this show's price.
+    const ownMinimums = contexts.map(minimumSpend).filter((m) => m.minimum_spend_required);
+    const localMinimum = ownMinimums.length && ownMinimums.every((m) => m.minimum_spend_amount === ownMinimums[0].minimum_spend_amount) ? ownMinimums[0] : null;
+    // These statuses apply only when directly alongside the title (not a venue-wide policy).
+    if (contexts.length && contexts.every((s) => /^\s*(?:[|:–-]\s*)?(?:event\s+)?(?:cancelled|canceled|postponed)\b/i.test(s))) continue;
     const genre_words = quoteOnPage(genre_text, page);
     for (const date of dates) {
       if (date < today || date > last || isWrongNight(e.event_name, date)) continue;
       const price = priceFromQuote(quote, { type: price_type, amount: price_amount });
+      if (localMinimum && !price.minimum_spend_required) Object.assign(price, localMinimum);
       if (quote && isSettled(price)) {
         price.price_confidence = sureness(price, date, belongsToShow(quote, e.event_name, names, page));
       }

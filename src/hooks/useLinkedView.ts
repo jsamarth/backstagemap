@@ -17,12 +17,13 @@ export function useLinkedView() {
   const asked = link?.night && link.night > tonight ? link.night : tonight;
   const fits = (e: Parameters<typeof matches>[0]) => !!link && matches(e, link.filters);
 
-  const first = useShows(asked, asked, !!link);
+  const first = useShows(asked, asked, !!link, { filters: link?.filters });
   const isEmpty = !!link && !first.isLoading && !first.loadFailed && !first.isLocked && !first.shows.some(fits);
-  const later = useShows(addDaysISO(asked, 1), addDaysISO(asked, DAYS_AHEAD), isEmpty);
+  const later = useShows(addDaysISO(asked, 1), addDaysISO(asked, DAYS_AHEAD), isEmpty, { filters: link?.filters });
   const isLooking = isEmpty && later.isLoading;
   const next = isEmpty ? later.shows.find(fits)?.date : undefined;
-  const nothingFits = isEmpty && !isLooking && !later.loadFailed && !next;
+  // Do not silently discard an area from a future link merely because the preview is bounded.
+  const nothingFits = isEmpty && !isLooking && !later.loadFailed && !next && !first.isLimited && !later.isLimited;
 
   return {
     view: link && { night: next ?? asked, filters: nothingFits ? NO_FILTERS : link.filters },

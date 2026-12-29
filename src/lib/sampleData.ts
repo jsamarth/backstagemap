@@ -149,6 +149,32 @@ export function makeSample(tonight = nycTonight()): { venues: Venue[]; shows: Ev
         });
       }
     });
+    // Show required minimums explicitly in the demo, independent of the night's random mix.
+    // Reserved slot +2 keeps stable IDs and cannot collide with the normal +0/+1 or recurring +3.
+    [20, null, 15].forEach((minimum, v) => {
+      const venue = venues[v];
+      shows.push({
+        id: id(2, (day + night) * 1000 + v * 4 + 2),
+        venue_id: venue.id,
+        recurring_id: null,
+        event_name: ["Late Jazz Trio", "Open Stage Jam", "After Dark Blues"][v],
+        artist_name: null,
+        date: addDaysISO(tonight, night),
+        time_start: ["21:00:00", "20:00:00", "22:00:00"][v],
+        time_end: null,
+        later_times: null,
+        price_type: "free",
+        price_amount: null,
+        minimum_spend_required: true,
+        minimum_spend_amount: minimum,
+        price_confidence: "high",
+        genres: [v === 2 ? "blues" : "jazz"],
+        event_type: v === 1 ? "jam_session" : "live_band",
+        source_url: "https://example.com",
+        hidden_reason: null,
+        venues: venue,
+      });
+    });
   }
   const order = (e: EventWithVenue) => `${e.date} ${e.time_start ?? "99"} ${e.id}`;
   return { venues, shows: shows.sort((a, b) => (order(a) < order(b) ? -1 : 1)) };

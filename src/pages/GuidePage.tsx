@@ -19,7 +19,8 @@ export default function GuidePage() {
   const guide = GUIDES.find((g) => g.path === pathname) ?? GUIDES[0];
   const { tonight } = useSite();
   const last = guide.when === "week" ? addDaysISO(tonight, 6) : tonight;
-  const { shows, isLoading, isLimited, loadFailed, retry } = useShows(tonight, last);
+  const { shows, isLoading, isLimited, loadFailed, retry } = useShows(tonight, last, true,
+    guide.when === "week" ? { filters: { styles: ["jam"], prices: [], areas: [] } } : {});
   const list = useMemo(() => shows.filter(guide.matches), [shows, guide]);
   usePageTitle(guide.title);
 
@@ -29,10 +30,12 @@ export default function GuidePage() {
     : loadFailed
       ? undefined
       : list.length === 0
-        ? [`Nothing listed ${guide.when === "week" && !isLimited ? "this week" : "tonight"}.`, !isLimited && "Venues often post theirs late."]
+        ? [`Nothing listed ${guide.when === "week" ? (isLimited ? "in this preview" : "this week") : "tonight"}.`, !isLimited && "Venues often post theirs late."]
         : guide.when === "week" && !isLimited
           ? [`${list.length} listed, ${monthDay(tonight)} to ${monthDay(last)}.`, BARS_KEY]
-          : [`${list.length} listed on ${longDay(tonight)}.`, first && `The first starts at ${first}.`, BARS_KEY];
+          : guide.when === "week"
+            ? [`${list.length} in this preview. Sign in for the full calendar.`, BARS_KEY]
+            : [`${list.length} listed on ${longDay(tonight)}.`, first && `The first starts at ${first}.`, BARS_KEY];
 
   return (
     <>

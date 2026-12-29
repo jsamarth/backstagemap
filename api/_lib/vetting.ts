@@ -201,6 +201,7 @@ export async function vetShows(
       },
       { timeout: 30_000, maxRetries: 1 },
     );
+    console.info(JSON.stringify({ workflow: "scrape", stage: "vet_model", venue: venueName, model: MODEL, candidates: chunk.length, usage: completion.usage }));
     const call = completion.choices[0]?.message?.tool_calls?.[0];
     let said: unknown = null;
     try {
@@ -260,7 +261,7 @@ type SavedShow = Candidate & {
 
 const LOG_DAYS = 40;
 /** Move this up after changing the prompt or the rules, to vet every venue again. */
-const RULES_SINCE = "2026-12-28T21:12:00.000Z";
+const RULES_SINCE = "2026-12-29T22:30:00.000Z";
 
 /**
  * Vets the shows of venues whose last scrape wasn't fully vetted: those scraped before this step
@@ -350,8 +351,10 @@ export async function vetBacklog(
             if (error) throw new Error(error.message);
           }
         }
-        await recordVetting(supabase, venue.id, new Date(began).toISOString());
-        summary.vetted++;
+        if (rows.every((r) => reasons.has(r.event_name))) {
+          await recordVetting(supabase, venue.id, new Date(began).toISOString());
+          summary.vetted++;
+        } else summary.failed++;
       } catch (err) {
         summary.failed++;
         console.warn(`[vetting] ${venue.name}: ${(err as Error).message}`);

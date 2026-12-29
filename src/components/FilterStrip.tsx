@@ -25,13 +25,14 @@ export function FiltersButton({ className }: { className?: string }) {
 interface FilterStripProps {
   /** The shows being filtered, so only styles that lead somewhere are offered. */
   shows: EventWithVenue[];
+  availableStyles?: StyleKey[];
   children?: ReactNode;
 }
 
 /** The black strip that stays under the header: one-tap filters, and whatever a page adds below them. */
-export function FilterStrip({ shows, children }: FilterStripProps) {
+export function FilterStrip({ shows, availableStyles, children }: FilterStripProps) {
   const { filters, setFilters } = useSite();
-  const has = new Set<StyleKey>(shows.flatMap(stylesOf));
+  const has = new Set<StyleKey>(availableStyles ?? shows.flatMap(stylesOf));
   const none = filterCount(filters) === 0;
   return (
     <nav

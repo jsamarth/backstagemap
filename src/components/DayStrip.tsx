@@ -1,6 +1,7 @@
-import { Lock } from "lucide-react";
+import { Eye, Lock } from "lucide-react";
 import { useAccount } from "@/hooks/useAccount";
 import { useSite } from "@/hooks/useSite";
+import { gateVariant } from "@/lib/gateExperiment";
 import { SIGN_IN_ON } from "@/lib/account";
 import { addDaysISO } from "@/lib/dates";
 import { shortDay } from "@/lib/eventFormat";
@@ -13,6 +14,7 @@ export function DayStrip({ className }: { className?: string }) {
   const isLimited = SIGN_IN_ON && account === null;
   const nights = Array.from({ length: 7 }, (_, i) => addDaysISO(tonight, i));
   const later = !nights.includes(date);
+  const preview = gateVariant() === "preview";
   const cell = (on: boolean) =>
     cn(
       "min-h-[52px] flex-none whitespace-nowrap border-r px-3.5 font-bold last:border-r-0",
@@ -24,7 +26,9 @@ export function DayStrip({ className }: { className?: string }) {
       {nights.map((night) => (
         <button key={night} type="button" aria-pressed={night === date} onClick={() => setDate(night)} className={cell(night === date)}>
           {night === tonight ? "Tonight" : shortDay(night)}
-          {isLimited && night > tonight && <Lock className="ml-1.5 inline size-3.5 align-[-1px]" role="img" aria-label="Needs an account" />}
+          {isLimited && night > tonight && (preview
+            ? <Eye className="ml-1.5 inline size-3.5 align-[-1px]" role="img" aria-label="Preview available" />
+            : <Lock className="ml-1.5 inline size-3.5 align-[-1px]" role="img" aria-label="Needs an account" />)}
         </button>
       ))}
       <button type="button" aria-pressed={later} onClick={() => openSheet({ name: "date" })} className={cell(later)}>

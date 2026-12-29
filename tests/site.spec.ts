@@ -403,7 +403,8 @@ test("tells Google Analytics where visitors go and get stuck", async ({ page }) 
   await signIn(page);
   await watchCounter(page);
   await choose(page, true, false);
-  const events = async () => (await toldGoogle(page)).filter(([kind]) => kind === "event");
+  const events = async () => (await toldGoogle(page)).filter(([kind, name]) => kind === "event" &&
+    ["change_date", "open_show", "save_show", "unsave_show", "meaningful_action", "activated", "search_empty"].includes(String(name)));
   await page.goto("/");
   await night(page, 1).click();
   await list(page).getByText("Tomorrow Session").click();
@@ -411,11 +412,16 @@ test("tells Google Analytics where visitors go and get stuck", async ({ page }) 
   await page.getByRole("button", { name: "Saved", exact: true }).first().click();
   await expect
     .poll(async () => (await events()).map(([, name]) => name))
-    .toEqual(["change_date", "open_show", "save_show"]);
+    .toEqual(["change_date", "open_show", "save_show", "meaningful_action", "activated", "unsave_show"]);
 
   await page.getByRole("link", { name: "Search" }).first().click();
-  await page.getByRole("searchbox").pressSequentially("Zzzz", { delay: 30 });
-  await expect.poll(async () => (await events()).slice(3), "once, after the typing stops").toEqual([["event", "search_empty", { search_term: "zzzz" }]]);
+  await page.getByRole("searchbox").pressSequentially("private@example.com", { delay: 30 });
+  await expect.poll(async () => (await events()).slice(6), "once, after the typing stops").toMatchObject([
+    ["event", "search_empty", { origin_screen: "search", result_count: 0, query_length: 19 }],
+  ]);
+  expect(JSON.stringify(await toldGoogle(page))).not.toContain("private@example.com");
+  const pageViews = (await toldGoogle(page)).filter(([kind, name]) => kind === "event" && name === "page_view");
+  expect(pageViews.map((view) => (view[2] as {origin_screen: string}).origin_screen)).toEqual(["map", "event", "search"]);
 });
 
 test("counts moving the map, but not opening it", async ({ page }) => {
@@ -498,9 +504,10 @@ test("accepting all starts both, and choices can be changed later", async ({ pag
   expect((await toldGoogle(page)).find(([kind]) => kind === "config")).toEqual([
     "config",
     "G-V19YG451YT",
-    { campaign_source: "google", campaign_medium: "cpc", campaign_name: "test", campaign_term: "jazz" },
+    expect.objectContaining({ campaign_source: "google", campaign_medium: "cpc", campaign_name: "other", send_page_view: false }),
   ]);
 
+  expect(JSON.stringify(await toldGoogle(page))).not.toContain("campaign_term");
   await page.goto("/privacy");
   await page.context().addCookies([{ name: "_ga", value: "x", url: page.url() }]);
   await expect.poll(() => tags.length, "both start again on a new page").toBe(4);
@@ -614,15 +621,15 @@ test("search keeps its words through going back, but out of the address", async 
 
 test("counts an ad's arrival on the app's own pages, and nothing the visitor didn't do", async ({ page }) => {
   const sent = await watchCounter(page);
-  const steps: string[] = [];
+  const steps: Array<{ p_step: string; p_campaign: string }> = [];
   await page.route("**/rpc/record_ad_visit", (route) => {
-    steps.push(route.request().postDataJSON().p_step);
+    steps.push(route.request().postDataJSON());
     return route.fulfill({ status: 204 });
   });
   for (const path of ["/", "/week", "/tonight"]) {
-    await page.goto(`${path}?utm_medium=cpc&utm_campaign=jams_test_1`);
+    await page.goto(`${path}?utm_source=producthunt&utm_medium=referral&utm_campaign=launch`);
     await expect(page.getByRole("link", { name: /Sample Quartet/ }).first()).toBeVisible();
-    expect(steps, path).toEqual(["arrived"]);
+    expect(steps, path).toEqual([{ p_step: "arrived", p_campaign: "producthunt_launch" }]);
     await page.evaluate(() => sessionStorage.clear());
     steps.length = 0;
   }

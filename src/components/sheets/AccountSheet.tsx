@@ -34,7 +34,7 @@ export function AccountSheet() {
     return (
       <Sheet
         title="Sign in to see every night"
-        lead="Tonight is open to everyone. A free account opens every other night, and keeps your saved shows on every device."
+        lead="Tonight is open to everyone. A free account unlocks every full lineup, keeps your saved shows on every device, and gives you picks for the week."
         onClose={closeSheet}
       >
         <SignInButton />
