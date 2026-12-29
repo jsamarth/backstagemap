@@ -57,6 +57,7 @@ import {
   type ShowPage,
 } from "./showPrices.js";
 import { serviceClient } from "./supabase.js";
+import { readGoogleCalendars } from "./googleCalendars.js";
 import { jamNames, saveJams } from "./jams.js";
 import { ALL_ITS_OWN, foldRecurring, setGenres } from "./recurring.js";
 import { fetchAll } from "./listings.js";
@@ -78,6 +79,8 @@ const MODEL = "gpt-4o-mini";
 export const USER_AGENT = "Mozilla/5.0 (compatible; BackstageMapBot/1.0; +https://www.backstagemap.com)";
 const MIN_PAGE_CHARS = 1200; // Shorter plain-fetch pages are usually JavaScript shells.
 const MAX_MODEL_CHARS = 60_000;
+// Some calendars ask another site for their shows after the page has loaded.
+const RENDER_WAIT_MS = 5_000;
 const VENUE_TIMEOUT_MS = 150_000;
 // Reading more pages for prices starts only this early into a venue, and stops in time for the rest.
 const PRICES_START_BY_MS = 90_000;
@@ -141,7 +144,7 @@ async function renderPage(supabase: SupabaseClient, url: string, likely = true):
     {
       method: "POST",
       headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ url, formats: ["markdown"], onlyMainContent: false }),
+      body: JSON.stringify({ url, formats: ["markdown"], onlyMainContent: false, waitFor: RENDER_WAIT_MS }),
     },
     60_000,
   );
@@ -173,9 +176,10 @@ export async function getPageText(supabase: SupabaseClient, url: string, likely 
     const type = res.headers.get("content-type") ?? "";
     if (res.ok && type.includes("html")) {
       const html = await res.text();
-      const text = pageToText(html, res.url || url);
+      const calendar = await readGoogleCalendars(html);
+      const text = [calendar, pageToText(html, res.url || url)].filter(Boolean).join("\n\n");
       about = pageAbout(html);
-      if (text.length >= MIN_PAGE_CHARS) return { text, about, provider: "fetch" };
+      if (calendar || text.length >= MIN_PAGE_CHARS) return { text, about, provider: "fetch" };
       thinText = text;
       fetchProblem = `thin page (${text.length} chars)`;
     } else {

@@ -26,7 +26,7 @@ const MUSIC_VENUES = [
   "The Gutter", "The Iridium", "The Jazz Club at Aman New York", "The Jazz Gallery", "The Lot Radio",
   "The Mercury Lounge", "The Pocket Jazz Club", "The Red Lion NYC", "The Rep Music Cafe",
   "The Rooftop at Pier 17", "The Shed", "The Stone", "The Studio at Webster Hall", "The Sultan Room",
-  "The Town Hall", "Sunny's Bar", "Tomi Jazz", "Trans-Pecos", "Troost", "TV Eye", "Union Pool", "Village Vanguard",
+  "The Town Hall", "Hart Bar", "Sunny's Bar", "Tomi Jazz", "Trans-Pecos", "Troost", "TV Eye", "Union Pool", "Village Vanguard",
   "Warsaw Concerts", "Webster Hall", "Williamsburg Music Center", "Winnie's Jazz Club", "Zinc Bar",
 ];
 

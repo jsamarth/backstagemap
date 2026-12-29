@@ -42,6 +42,8 @@ const RULES: Record<string, VenueRule> = {
   "fc78c08d-36d5-4d13-a66a-d23961aec7d9": { onlyAt: /\bterminal 5\b/i },
   // Smoke: its homepage names no shows and needs Firecrawl. Its ticket page does. Checked 2026-12-29.
   "a24ac54c-8ce7-4270-a835-2527a285ea5e": { calendar: "https://tickets.smokejazz.com/" },
+  // Close Up: its own calendar page now lists nothing, and its site sends visitors here. Checked 2026-12-29.
+  "f486174f-20e9-4565-ad41-9daf1cd759f8": { calendar: "https://tickets.closeupnyc.com/" },
   // Threes Brewing Gowanus: this page is the Gowanus part of a calendar shared with Greenpoint. Checked 2026-12-29.
   "c7899c28-7231-4371-b9ae-44f1661cb2b3": { onePage: true },
   // Bronx Music Hall: its homepage dates its shows, and its other pages describe series without dates. Checked 2026-12-29.
@@ -71,7 +73,7 @@ export const isUnplaced = (venueId: string, parsedAt: string | null): boolean =>
   venueId === "648cd017-595d-409e-848d-d9625a9c9d68" && (parsedAt ?? "") < "2026-12-29T14:05";
 
 /** Before this moment the scraper didn't know these rules, so what it saved then can be wrong. */
-export const RULES_SINCE = "2026-12-29T19:50:00.000Z";
+export const RULES_SINCE = "2026-12-29T20:05:00.000Z";
 
 /**
  * Venues to read once more after RULES_SINCE, ahead of their turn.
@@ -83,6 +85,9 @@ export const REREAD = [
   "648cd017-595d-409e-848d-d9625a9c9d68", // Music Hall of Williamsburg: listed shows at other venues
   "996b5fb1-4d96-418c-b852-f3b7613cf5d3", // Bronx Music Hall: seven series got a made-up date
   "72e92ea4-0cd8-4f2d-974a-325ebe688d40", // Jalopy: its Wednesday open mic was also listed on Saturdays
+  "f486174f-20e9-4565-ad41-9daf1cd759f8", // Close Up: its shows moved to its ticket page
+  "07f95147-eda1-49fd-89df-1af98ac2038d", // Trans-Pecos: read before its calendar had loaded, we think
+  "17b2cad3-41bf-4386-9da8-fc8db28d4377", // Hart Bar: keeps its shows in a Google Calendar
   "c80da687-048d-4085-a3fe-f1d2cba9b24c", // Radegast: "five days a week" became a show on the day we read it
   "3c840538-3f6d-4474-98d3-7149061ea2cb", // RT60: has DJs Wednesday to Saturday, listed on one night
   "40b47bcc-e74c-4dc9-8f85-4a79c23706fe", // Tomi Jazz: has music every night, listed on two
