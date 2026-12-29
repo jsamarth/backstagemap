@@ -72,7 +72,7 @@ describe("shows at another place", () => {
 
   it("knows the venues that need their own rule", () => {
     const candlelight = placeCheck({ id: CANDLELIGHT, name: "Candlelight Concerts" }, known);
-    const page = "Candlelight: Vivaldi St. Ann & the Holy Trinity Church 4.8\nCandlelight: ABBA Sony Hall 4.8\nCandlelight: Queen";
+    const page = "Candlelight: Vivaldi St. Ann & the Holy Trinity Church 4.8\nCandlelight: ABBA Sony Hall 4.8\nCandlelight: Queen\nTonight";
     const raw = [
       show("Candlelight: Vivaldi", { place_text: "St. Ann & the Holy Trinity Church" }),
       show("Candlelight: ABBA", { place_text: "Sony Hall" }),
@@ -103,6 +103,8 @@ describe("listings that aren't shows", () => {
     expect(isWrongNight("Latin Wednesdays", "2026-12-28")).toBe(true);
     expect(isWrongNight("Latin Wednesdays", "2026-12-30")).toBe(false);
     expect(isWrongNight("Happy Mondays", "2026-12-30")).toBe(false);
+    expect(isWrongNight("LoFi Jazz Remix Night – Every Monday", "2027-01-02")).toBe(true);
+    expect(isWrongNight("WEDNESDAY OPEN DECKS", "2027-01-04")).toBe(true);
   });
 });
 
@@ -113,10 +115,13 @@ describe("nights that repeat", () => {
     expect(repeatingDates("last Friday of the month", TODAY)).toEqual(["2027-01-29"]);
     expect(repeatingDates("Mondays, 7 PM", TODAY)).toEqual(["2026-12-28"]);
     expect(repeatingDates("saturday", TODAY)).toEqual([TODAY]);
+    expect(repeatingDates("every Wednesday - Saturday", TODAY)).toEqual([TODAY, "2026-12-30", "2026-12-31", "2027-01-01"]);
+    expect(repeatingDates("Fri & Sat, 9 PM", TODAY)).toEqual([TODAY, "2027-01-01"]);
+    expect(repeatingDates("Sun-Thu", TODAY)).toHaveLength(5);
   });
 
   it("leaves real dates alone", () => {
-    for (const when of ["Mon, Jan 4", "Mon 1/4", "Monday 4", "Mondays in January", "Monday to Friday", "nightly"]) {
+    for (const when of ["Mon, Jan 4", "Mon 1/4", "Monday 4", "Mondays in January", "nightly", "Sun Mon Tue Wed", "Fri: 9 PM, Sat"]) {
       expect(repeatingDates(when, TODAY)).toBeNull();
     }
   });
@@ -142,7 +147,24 @@ describe("nights that repeat", () => {
   it("puts Desert 5 Spot's Sunday classes on Sunday", () => {
     const desert = "ca06d06b-c170-44c0-98ee-64325a64a48d";
     expect(dates(show("BUCKAROO", { date: "2026-12-31" }), "SUNDAYS\nBUCKAROO", desert)).toEqual(["2026-12-27"]);
-    expect(dates(show("BABY BUCK LINE DANCING", { date: "2026-12-30" }), "BABY BUCK LINE DANCING", desert)).toEqual(["2026-12-30"]);
+    expect(dates(show("BABY BUCK LINE DANCING", { date: "2026-12-30" }), "Dec 30\nBABY BUCK LINE DANCING", desert)).toEqual(["2026-12-30"]);
+  });
+
+  it("lists no music on a day that the page doesn't name", () => {
+    const night = (name: string, more = {}) => show(name, { date: "2026-12-29", ...more });
+    // Radegast got a show on whichever day we read its page.
+    const radegast = "LIVE MUSIC FIVE DAYS A WEEK. NO COVER.\nFor Saturday Reservations";
+    expect(dates(night("LIVE MUSIC", { when_text: "FIVE DAYS A WEEK" }), radegast)).toEqual([]);
+    expect(dates(night("LIVE MUSIC", { date: TODAY }), radegast)).toEqual([]);
+    expect(dates(night("DJs"), "Cocktails and DJs")).toEqual([]);
+    expect(dates(night("DJs"), "Dec 29\nDJs")).toEqual(["2026-12-29"]);
+    expect(dates(night("DJs"), "29\nDJs")).toEqual(["2026-12-29"]);
+    expect(dates(night("Live Jazz", { when_text: "nightly" }), "Live Jazz nightly")).toEqual(["2026-12-29"]);
+    expect(dates(night("Rock the Bronx"), "Rock the Bronx\nThe Word: January 14, 2027")).toEqual([]);
+    expect(dates(night("Trio"), "Trio\nJan 8 Quartet 29 Main St")).toEqual([]);
+    expect(dates(night("Trio"), "28 Quartet\n29 Trio")).toEqual(["2026-12-29"]);
+    expect(dates(night("Trio", { when_text: "after Christmas" }), "Trio after Christmas")).toEqual(["2026-12-29"]);
+    expect(dates(night("DJs", { when_text: "every Wednesday - Saturday" }), "DJs every Wednesday - Saturday")).toHaveLength(4);
   });
 
   it("moves a night whose name gives its day", () => {
@@ -162,7 +184,7 @@ describe("nights that repeat", () => {
     expect(dates(trio, "Friday\n12/30\nTrio")).toEqual(["2026-12-30"]);
     expect(dates({ ...trio, when_text: "Wednesdays" }, "Wednesdays\nTrio")).toEqual(["2026-12-30"]);
     expect(dates({ ...trio, date: "2027-01-06", when_text: "Wednesdays" }, "Wednesdays\nTrio")).toEqual(["2027-01-06"]);
-    expect(dates({ ...trio, when_text: "Monday" }, "Trio")).toEqual(["2026-12-30"]);
+    expect(dates({ ...trio, when_text: "Monday" }, "Dec 30\nTrio")).toEqual(["2026-12-30"]);
   });
 });
 

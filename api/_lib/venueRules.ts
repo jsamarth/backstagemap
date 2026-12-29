@@ -44,6 +44,8 @@ const RULES: Record<string, VenueRule> = {
   "a24ac54c-8ce7-4270-a835-2527a285ea5e": { calendar: "https://tickets.smokejazz.com/" },
   // Threes Brewing Gowanus: this page is the Gowanus part of a calendar shared with Greenpoint. Checked 2026-12-29.
   "c7899c28-7231-4371-b9ae-44f1661cb2b3": { onePage: true },
+  // Bronx Music Hall: its homepage dates its shows, and its other pages describe series without dates. Checked 2026-12-29.
+  "996b5fb1-4d96-418c-b852-f3b7613cf5d3": { onePage: true },
   // pinkFROG: its homepage doesn't name its Sunday jam, and its menu calls the page "Current Events". Checked 2026-12-29.
   "2b45c36b-6761-463f-9e09-114443f73291": { calendar: "https://pinkfrogcafe.com/?page_id=135" },
   // Idaho: its homepage says "Monday", the jam's own page says which Mondays. Checked 2026-12-26.
@@ -69,7 +71,7 @@ export const isUnplaced = (venueId: string, parsedAt: string | null): boolean =>
   venueId === "648cd017-595d-409e-848d-d9625a9c9d68" && (parsedAt ?? "") < "2026-12-29T14:05";
 
 /** Before this moment the scraper didn't know these rules, so what it saved then can be wrong. */
-export const RULES_SINCE = "2026-12-29T15:35:00.000Z";
+export const RULES_SINCE = "2026-12-29T19:50:00.000Z";
 
 /**
  * Venues to read once more after RULES_SINCE, ahead of their turn.
@@ -79,6 +81,14 @@ export const REREAD = [
   "a24ac54c-8ce7-4270-a835-2527a285ea5e", // Smoke: its last read found nothing
   "aa376d70-3d11-4664-88c6-21b9c8217f6b", // Elsewhere: two parties at 99 Scott got through
   "648cd017-595d-409e-848d-d9625a9c9d68", // Music Hall of Williamsburg: listed shows at other venues
+  "996b5fb1-4d96-418c-b852-f3b7613cf5d3", // Bronx Music Hall: seven series got a made-up date
+  "72e92ea4-0cd8-4f2d-974a-325ebe688d40", // Jalopy: its Wednesday open mic was also listed on Saturdays
+  "c80da687-048d-4085-a3fe-f1d2cba9b24c", // Radegast: "five days a week" became a show on the day we read it
+  "3c840538-3f6d-4474-98d3-7149061ea2cb", // RT60: has DJs Wednesday to Saturday, listed on one night
+  "40b47bcc-e74c-4dc9-8f85-4a79c23706fe", // Tomi Jazz: has music every night, listed on two
+  "75eedd5d-2136-4902-8089-d8ab341d78fe", // Flairmaison: a Monday night on Saturday
+  "fcaff807-6668-498c-bd37-76e65c710518", // Keybar: Wednesday's open decks on Monday
+  "6d108a72-1d71-4849-8090-85547eb423d6", // Porchlight: "Live Music Fridays" on a Wednesday
 ];
 
 /** True when finding no shows is a normal answer for this venue, so old ones can go at once. */
