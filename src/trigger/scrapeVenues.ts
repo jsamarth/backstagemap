@@ -1,6 +1,7 @@
 import { queue, schedules, schemaTask } from "@trigger.dev/sdk";
 import { z } from "zod";
 import { coverageReport, robotsReport } from "../../api/_lib/coverage";
+import { findVenues as findNewVenues } from "../../api/_lib/findVenues";
 import { genreBacklog } from "../../api/_lib/genres";
 import { openaiClient, previewVenue, runScrapeBatch } from "../../api/_lib/pipeline";
 import { noteGenres } from "../../api/_lib/performers";
@@ -35,7 +36,7 @@ export const scrapeVenues = schedules.task({
   queue: scraper,
   maxDuration: MAX_SECONDS,
   retry: { maxAttempts: 1 },
-  run: () => scrape({ limit: 6 }),
+  run: () => scrape({ limit: 9 }),
 });
 
 /**
@@ -77,6 +78,23 @@ export const findGenres = schedules.task({
     });
     const summary = { acts: acts.length, ...(await genreBacklog(supabase, openaiClient(), nycToday(), { budgetMs: 200_000 })) };
     console.log("[find-genres]", summary);
+    return summary;
+  },
+});
+
+/**
+ * Looks for places with music that we don't list yet, and adds them. It has a queue of its own because it
+ * never uses Firecrawl or reads a venue that scrape-venues reads. Once through the list, it rests for a month.
+ */
+export const findVenues = schedules.task({
+  id: "find-venues",
+  cron: { pattern: "10,40 * * * *", timezone: "America/New_York", environments: ["PRODUCTION"] },
+  queue: { concurrencyLimit: 1 },
+  maxDuration: MAX_SECONDS,
+  retry: { maxAttempts: 1 },
+  run: async () => {
+    const summary = await findNewVenues({ budgetMs: 240_000, concurrency: 8 });
+    console.log("[find-venues]", summary);
     return summary;
   },
 });

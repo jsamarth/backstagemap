@@ -36,7 +36,7 @@ export function addDays(date: string, days: number): string {
 // ── Refresh rules ──────────────────────────────────────────────────────────────
 
 /** Days to wait before scraping a venue again, by its last outcome. */
-export const REFRESH_DAYS = { active: 2, noEvents: 7, failed: 30 } as const;
+export const REFRESH_DAYS = { active: 2, noEvents: 4, failed: 30 } as const;
 
 /** Events further out than this are almost always wrong-year parses. */
 export const MAX_DAYS_AHEAD = 120;
@@ -60,7 +60,8 @@ export function deferredScrapedAt(status: string, now: Date): string {
 
 /**
  * PostgREST `or` filter selecting venues that are due for a scrape:
- * active venues after 2 days, venues with no events after 7, failed venues after 30.
+ * active venues after 2 days, venues with no events after 4, failed venues after 30. Venues that failed
+ * only because the old scraper (Apify) stopped working are due now.
  */
 export function dueVenuesFilter(now: Date): string {
   const ago = (days: number) => new Date(now.getTime() - days * 86_400_000).toISOString();
@@ -69,6 +70,7 @@ export function dueVenuesFilter(now: Date): string {
     `and(scrape_status.in.(not_started,html_scraped,extracted),${due(ago(REFRESH_DAYS.active))})`,
     `and(scrape_status.eq.no_events,${due(ago(REFRESH_DAYS.noEvents))})`,
     `and(scrape_status.eq.failed,${due(ago(REFRESH_DAYS.failed))})`,
+    "and(scrape_status.eq.failed,scrape_error.like.*Apify*)",
   ].join(",");
 }
 
@@ -390,6 +392,32 @@ export function resolveSubUrls(rawUrls: string[], sourceUrl: string, max = 3): s
   return out.sort((a, b) => rank(a) - rank(b)).slice(0, max);
 }
 
+/** A page's own name, such as "live-music" or "upcoming-events", that says it lists shows. */
+const LISTS_SHOWS =
+  /\b(?:events?|calendar|shows?|schedule|music|concerts?|gigs?|jazz|djs?|karaoke|performances?|line ?up|happenings?|programming|entertainment|nightlife|weekly|whats on)\b/i;
+const LISTS_NO_SHOWS =
+  /\b(?:private|part(?:y|ies)|catering|weddings?|corporate|book(?:ings?)?|rentals?|rent|request|inquir(?:y|ies)|host|past|archives?|gallery|photos?|menus?|policy|press|tickets? policy|showroom|space|spaces|plan(?:ning|ner)?)\b/i;
+
+/** Pages on the same site, among these addresses, whose own name says they list shows. */
+export function showListPages(urls: string[], sourceUrl: string): string[] {
+  const host = (u: string) => new URL(u).hostname.toLowerCase().replace(/^www\./, "");
+  const fits = urls.filter((u) => {
+    if (!URL.canParse(u) || host(u) !== host(sourceUrl)) return false;
+    const parts = new URL(u).pathname.split("/").filter(Boolean);
+    const name = (parts[parts.length - 1] ?? "").replace(/[-_+]|%20/g, " ");
+    // Deeper pages, and long names, are mostly about a single show or are blog posts.
+    return parts.length > 0 && parts.length <= 2 && name.length <= 40 && !name.includes(".") && LISTS_SHOWS.test(name) && !LISTS_NO_SHOWS.test(name);
+  });
+  return resolveSubUrls(fits, sourceUrl);
+}
+
+/** The addresses in a page's text, as htmlToText writes them. */
+export const linksIn = (text: string): string[] => [...text.matchAll(/\((https?:\/\/[^\s)]+)\)/g)].map((m) => m[1]);
+
+/** The addresses in a sitemap. */
+export const sitemapUrls = (xml: string): string[] =>
+  [...xml.matchAll(/<loc>\s*(?:<!\[CDATA\[)?\s*([^<\]\s]+)/gi)].map((m) => decodeEntities(m[1]));
+
 /** Elsewhere marks its DJ nights only as "club", and the model kept leaving those out as parties without music. */
 export const spellOutClub = (text: string): string =>
   text.replace(/\bclub\b(?=[\s|\u2022-]*(?:full venue|the hall|zone one|(?:the )?rooftop|(?:the )?loft)\b)/gi, "DJ night");
@@ -421,7 +449,7 @@ Place rule:
 - place_text: copy the exact words from the page that say where this show is, such as the name of a venue, church or room next to it. Use null when the page doesn't say.`;
 
 const groundingRule = `
-CRITICAL: Only extract events that are explicitly listed in the text, with the name as written there. Never invent, guess or fill in example events. If the text lists no specific dated events, return an empty events array.`;
+CRITICAL: Only extract events that are explicitly listed in the text, with the name as written there. Never invent, guess or fill in example events. A night that the text says repeats on a named weekday, such as "Live jazz every Sunday, 6 to 9 PM" or "DJs Fridays & Saturdays", counts as listed: return one event for each weekday it names. If the text lists neither dated events nor such nights, return an empty events array.`;
 
 const musicOnlyRule = `
 CRITICAL: Only extract MUSIC events. Exclude food and drink specials, happy hours without music, comedy, stand-up, theater, musicals and Broadway shows, spoken word, poetry, trivia, bingo, sports, film screenings, classes, family days, private events, and holidays and parties with no named music. Karaoke and DJ nights count as music. When unsure, exclude the event.`;
