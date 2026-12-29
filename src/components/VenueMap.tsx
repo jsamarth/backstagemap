@@ -46,6 +46,8 @@ export function VenueMap({ venue, color, on, className }: VenueMapProps) {
             mapStyle={style}
             interactive={false}
             attributionControl={false}
+            // MapLibre ignores the first size change after it starts, which is when "Next at" can appear.
+            onLoad={(e) => e.target.resize()}
           >
             <Marker longitude={longitude} latitude={latitude} anchor="bottom">
               <svg width="44" height="56" viewBox="0 0 44 56" aria-hidden className="block">
