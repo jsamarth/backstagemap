@@ -33,6 +33,8 @@ const RULES: Record<string, VenueRule> = {
   "1153c123-200f-4c50-a699-3b6d5f780a95": { onlyAt: /\bst\.? ann\b|\b157 montague\b/i, onePage: true },
   // The Sultan Room sells tickets for parties at Xanadu, a roller rink nearby.
   "3389e3d9-94a8-4d43-a487-0d3f52c83c08": { elsewhere: /\bxanadu\b/i },
+  // Elsewhere also lists parties it puts on at 99 Scott, a few blocks away. Checked 2026-12-28.
+  "aa376d70-3d11-4664-88c6-21b9c8217f6b": { elsewhere: /\bat 99 scott\b/i },
   // Idaho: its homepage says "Monday", the jam's own page says which Mondays. Checked 2026-12-26.
   "b9926b6e-e91a-42ba-b04c-82e4f7788718": { nights: [{ name: /\bold[- ]th?(?:yme|ime) jam\b/i, when: "1st & 3rd Mondays", as: "Old-Thyme Jam" }] },
   // On The 7: its page says "Live Music Wednesdays, Fridays, & Saturdays", without dates. Checked 2026-12-28.
@@ -46,19 +48,16 @@ export const isOutdated = (venueId: string): boolean => RULES[venueId]?.outdated
 export const readsOnePage = (venueId: string): boolean => RULES[venueId]?.onePage === true;
 
 /** Before this moment the scraper didn't know these rules, so what it saved then can be wrong. */
-export const RULES_SINCE = "2026-12-28T23:10:00.000Z";
+export const RULES_SINCE = "2026-12-29T00:20:00.000Z";
 
 /**
  * Venues to read once more after RULES_SINCE, ahead of their turn.
  * One that needs Firecrawl is tried again in each run until today's allowance has room.
  */
 export const REREAD = [
-  // These listed only the first night of a week-long run, or none.
-  "065b1acb-d7a3-4a24-a246-f690292b902f", // Village Vanguard
-  "0b067c83-ec2b-404c-bcb1-a425d4b36bdf", // Blue Note
-  "94d02416-4710-4acb-bfed-0d48d9987505", // Birdland Jazz Club
-  "a24ac54c-8ce7-4270-a835-2527a285ea5e", // Smoke Jazz & Supper Club
-  "aa376d70-3d11-4664-88c6-21b9c8217f6b", // Elsewhere: its club nights were missing
+  "a24ac54c-8ce7-4270-a835-2527a285ea5e", // Smoke: only the first nights of its festival were listed
+  "aa376d70-3d11-4664-88c6-21b9c8217f6b", // Elsewhere: most of its club nights were missing
+  "85a23a9e-cb60-4d6d-bd09-47b3fda41ddf", // Brooklyn Bowl: marked failed since 2026-12-20, when the old reader broke
 ];
 
 /** True when finding no shows is a normal answer for this venue, so old ones can go at once. */
