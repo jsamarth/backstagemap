@@ -30,7 +30,8 @@ jobs:
 
   browser:
     name: Browser and security tests
-    runs-on: ubuntu-latest
+    # Playwright 1.58 can't install its browser on Ubuntu 26, which is now ubuntu-latest.
+    runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
