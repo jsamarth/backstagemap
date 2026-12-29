@@ -245,7 +245,7 @@ export default function MapPage({ openVenueId }: MapPageProps) {
               onLocationSelect={selectLocation}
             />
             <button type="button" aria-controls="show-results" onClick={() => scrollTo(results.current)} className="absolute top-3 left-3 z-[4] inline-flex min-h-11 items-center gap-2 border border-foreground bg-background px-3.5 text-sm font-bold shadow-sm md:hidden">
-              {isLoading ? "View shows" : `View ${countShows(resultCount)}`} <ArrowDown aria-hidden className="size-4" />
+              {isLoading || loadFailed || isLocked ? "View shows" : `View ${countShows(resultCount)}`} <ArrowDown aria-hidden className="size-4" />
             </button>
           </div>
         </div>

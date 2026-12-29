@@ -110,14 +110,19 @@ test("without an account tonight is open and later nights show previews", async 
   await expect(main(page).getByRole("link", { name: "Sample Open Mic" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "See the rest of the week" })).toBeVisible();
   await page.goto("/worth-going-out");
-  await expect(page.getByRole("heading", { name: "Get picks from the whole week" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "See a pick for every night" })).toBeVisible();
 });
 
-test("a link to a later night asks too, and one with filters opens on tonight", async ({ page }) => {
+test("a link to a later night previews it, and a filtered link preserves its filters", async ({ page }) => {
   await page.goto(`/tonight?night=${day(1)}`);
   await expect(page.getByRole("heading", { name: "Unlock the full lineup for tomorrow" })).toBeVisible();
-  await page.goto("/week?styles=classical");
+  await page.goto("/week?styles=jazz");
   await expect(main(page).getByText("Sample Quartet")).toBeVisible();
+  await expect(main(page).getByText("Showing: Jazz.")).toBeVisible();
+  await page.goto("/week?styles=classical");
+  await expect(main(page).getByText("Showing: Classical.")).toBeVisible();
+  await expect(main(page).getByText("Sample Quartet")).toHaveCount(0);
+  await expect(main(page).getByRole("button", { name: /Sign in to see them|Unlock full lineup/ })).toHaveCount(6);
 });
 
 test("a show or venue page opens for everyone on any date", async ({ page }) => {
@@ -144,7 +149,7 @@ async function playGoogle(page: Page, answer: (asked: URLSearchParams) => Record
 /** What the site told Google Analytics about signing in. Call countAsPerson first. */
 const signInEvents = (page: Page) =>
   page.evaluate(() =>
-    ((window as unknown as { dataLayer?: IArguments[] }).dataLayer ?? []).filter((a) => a[0] === "event" && /sign_in/.test(a[1])).map((a) => a[1]),
+    ((window as unknown as { dataLayer?: IArguments[] }).dataLayer ?? []).filter((a) => a[0] === "event" && /^(finish_sign_in|sign_in_cancelled|sign_in_failed)$/.test(a[1])).map((a) => a[1]),
   );
 const countAsPerson = (page: Page) =>
   page.addInitScript(() => {
