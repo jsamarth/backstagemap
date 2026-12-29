@@ -36,7 +36,8 @@ export const scrapeVenues = schedules.task({
   queue: scraper,
   maxDuration: MAX_SECONDS,
   retry: { maxAttempts: 1 },
-  run: () => scrape({ limit: 9 }),
+  // More than fit in the time. The ones not reached stay first in line.
+  run: () => scrape({ limit: 24 }),
 });
 
 /**

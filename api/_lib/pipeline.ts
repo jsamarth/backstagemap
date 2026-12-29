@@ -954,7 +954,10 @@ export async function runScrapeBatch({ limit, concurrency, budgetMs, venueId }: 
   if (due.error) throw new Error(`Venue query failed: ${due.error.message}`);
   const rereads = (v: DueVenue) => REREAD.includes(v.id) && v.last_scraped_at !== null && v.last_scraped_at < RULES_SINCE;
   const byTurn = prioritizeVenues((due.data ?? []) as DueVenue[]);
-  const venues = [...byTurn.filter(rereads), ...byTurn.filter((v) => !rereads(v))].slice(0, limit);
+  // New music venues first: until their first read they have no shows at all.
+  const isNew = (v: DueVenue) => v.last_scraped_at === null && isMusicVenue(v.name);
+  const place = (v: DueVenue) => (isNew(v) ? 0 : rereads(v) ? 1 : 2);
+  const venues = [...byTurn].sort((a, b) => place(a) - place(b)).slice(0, limit);
 
   // Claim the batch first so an overlapping run picks different venues.
   if (venues.length > 0) {

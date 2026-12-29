@@ -40,6 +40,8 @@ const RULES: Record<string, VenueRule> = {
   // Both use the Bowery Presents calendar, which covers venues as far as Port Chester. Checked 2026-12-29.
   "648cd017-595d-409e-848d-d9625a9c9d68": { onlyAt: /\bmusic hall of williamsburg\b/i },
   "fc78c08d-36d5-4d13-a66a-d23961aec7d9": { onlyAt: /\bterminal 5\b/i },
+  // Crown Club: a members' lounge in Barclays Center, whose site lists the whole arena. Checked 2026-12-29.
+  "d73fa16f-f355-4453-a45c-04be346fe099": { onlyAt: /\bcrown club\b/i },
   // Smoke: its homepage names no shows and needs Firecrawl. Its ticket page does. Checked 2026-12-29.
   "a24ac54c-8ce7-4270-a835-2527a285ea5e": { calendar: "https://tickets.smokejazz.com/" },
   // Close Up: its own calendar page now lists nothing, and its site sends visitors here. Checked 2026-12-29.
