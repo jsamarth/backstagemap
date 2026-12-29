@@ -1,4 +1,5 @@
 import { Link } from "react-router-dom";
+import { GenreSwatch } from "@/components/GenreSwatch";
 import { Price } from "@/components/Price";
 import { ShowName } from "@/components/ShowName";
 import { useSite } from "@/hooks/useSite";
@@ -16,12 +17,15 @@ interface ShowRowProps {
   narrow?: boolean;
   /** Leaves out the venue, for lists that already name it. */
   hideVenue?: boolean;
+  /** Puts the genre's color beside its name. */
+  colored?: boolean;
 }
 
-export function ShowRow({ show, dated, narrow, hideVenue }: ShowRowProps) {
+export function ShowRow({ show, dated, narrow, hideVenue, colored }: ShowRowProps) {
   const { isSaved, toggleSaved, tonight } = useSite();
   const saved = isSaved(show.id);
   const genre = genreLabel(show);
+  const swatch = colored && <GenreSwatch show={show} className="mr-1.5" />;
   const time = timesLabel(show) ?? "Time not listed";
   const when = dated ? `${show.date === tonight ? "Tonight" : dayLabel(show.date)}, ${time}` : time;
 
@@ -40,11 +44,11 @@ export function ShowRow({ show, dated, narrow, hideVenue }: ShowRowProps) {
           <ShowName show={show} className={cn("text-xl", !narrow && "md:text-[21px]")} />
           {!hideVenue && (
             <span className="mt-0.5 block">
-              {genre && <b>{genre} · </b>}
+              {genre && <b>{swatch}{genre} · </b>}
               {show.venues.name}, {placeOf(show)}
             </span>
           )}
-          {hideVenue && genre && <b className="mt-0.5 block">{genre}</b>}
+          {hideVenue && genre && <b className="mt-0.5 block">{swatch}{genre}</b>}
         </span>
         <Price show={show} className="font-bold" />
       </Link>

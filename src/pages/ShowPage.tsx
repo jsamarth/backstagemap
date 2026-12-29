@@ -1,22 +1,27 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type CSSProperties } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
+import spotifyGreen from "@/assets/spotify-green.svg";
+import spotifyWhite from "@/assets/spotify-white.svg";
+import { GenreSwatch } from "@/components/GenreSwatch";
 import { Highlight } from "@/components/Highlight";
 import { LoadError } from "@/components/LoadError";
 import { ConfidenceBars } from "@/components/Price";
 import { ShowRow } from "@/components/ShowRow";
 import { Skeleton } from "@/components/Skeleton";
+import { VenueMap } from "@/components/VenueMap";
 import { useEventAnalytics } from "@/hooks/useEventAnalytics";
 import { eventTitle } from "@api/_lib/seo";
 import { usePageTitle } from "@/hooks/usePageTitle";
 import { performerLinks, usePerformers } from "@/hooks/usePerformers";
-import { useShow, useShows } from "@/hooks/useShows";
+import { useShow, useShows, useVenue } from "@/hooks/useShows";
 import { useSite } from "@/hooks/useSite";
 import { useToast } from "@/hooks/use-toast";
 import { dayLabel, formatTime, knownPrice, longDay, priceConfidence, priceLabel, timesLabel, type Confidence } from "@/lib/eventFormat";
+import { genreLook } from "@/lib/genreLook";
 import { countHumanAction } from "@/lib/humanVisits";
 import { areaOf, genreLabel, placeOf, typeLabel } from "@/lib/shows";
 import { button, H1, H2, LINK } from "@/lib/ui";
-import { directionsUrl, venuePath } from "@/lib/utils";
+import { cn, directionsUrl, venuePath } from "@/lib/utils";
 import type { EventWithVenue } from "@/types";
 
 const WHY: Record<Confidence, string> = {
@@ -53,30 +58,86 @@ function PriceDetails({ show }: { show: EventWithVenue }) {
   );
 }
 
-function Listen({ showId }: { showId: string }) {
-  const { data: performers = [] } = usePerformers(showId);
-  if (!performers.length) return null;
+/** Spotify's rules: its full logo, green only on plain white, and room around it. */
+function SpotifyLink({ name, url, isSearch }: { name: string; url: string; isSearch: boolean }) {
   return (
-    <>
-      <dt className="text-muted-foreground">Listen</dt>
-      <dd className="space-y-2">
-        {performers.map((p) => (
-          <p key={p.id}>
-            {p.name}:{" "}
-            {performerLinks(p).map(({ label, url }, i) => (
-              <span key={label}>
-                {i > 0 && ", "}
-                <a href={url} target="_blank" rel="noopener noreferrer" onClick={() => countHumanAction("listen")} className={LINK}>
-                  {label}
-                </a>
-              </span>
-            ))}
-          </p>
-        ))}
-      </dd>
-    </>
+    <a
+      href={url}
+      target="_blank"
+      rel="noopener noreferrer"
+      aria-label={isSearch ? `Search for ${name} on Spotify` : `${name} on Spotify`}
+      onClick={() => countHumanAction("listen")}
+      className="flex-none border-[1.5px] border-foreground p-[18px]"
+    >
+      <img src={spotifyGreen} alt="" width={112} height={35} className="block dark:hidden" />
+      <img src={spotifyWhite} alt="" width={112} height={35} className="hidden dark:block" />
+    </a>
   );
 }
+
+function Listen({ showId, className }: { showId: string; className?: string }) {
+  const { data: performers = [] } = usePerformers(showId);
+  if (!performers.length) return null;
+  const acts = performers.map((p) => {
+    const links = performerLinks(p);
+    return { ...p, spotify: links.find((l) => l.label.endsWith("Spotify")), others: links.filter((l) => !l.label.endsWith("Spotify")) };
+  });
+  return (
+    <section className={className}>
+      <h2 className={H2}>Listen first</h2>
+      {acts.some((a) => a.spotify?.label === "Search Spotify") && (
+        <p className="pt-1.5 text-base text-muted-foreground">
+          {acts.every((a) => a.spotify?.label === "Search Spotify")
+            ? "The Spotify buttons search for that name."
+            : "Some Spotify buttons search for the name, because we don't know the act's page."}
+        </p>
+      )}
+      <ul className="pt-3.5">
+        {acts.map(({ id, name, spotify, others }) => (
+          <li key={id} className="flex items-center justify-between gap-4 border-t py-3">
+            <div className="min-w-0 [overflow-wrap:anywhere]">
+              <b className="block text-[22px] font-[750] leading-[1.15] stretch-tight">{name}</b>
+              {others.length > 0 && (
+                <span className="flex flex-wrap gap-x-3.5">
+                  {others.map(({ label, url }) => (
+                    <a key={label} href={url} target="_blank" rel="noopener noreferrer" onClick={() => countHumanAction("listen")} className={`${LINK} py-1.5 text-base`}>
+                      {label}
+                    </a>
+                  ))}
+                </span>
+              )}
+            </div>
+            {spotify && <SpotifyLink name={name} url={spotify.url} isSearch={spotify.label === "Search Spotify"} />}
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+function NextAtVenue({ show }: { show: EventWithVenue }) {
+  const { data } = useVenue(show.venue_id);
+  const next = (data?.shows ?? []).filter((e) => e.date > show.date).slice(0, 4);
+  if (!next.length) return null;
+  return (
+    <section className="max-w-[1240px] px-4 pt-9 md:px-7">
+      <div className="flex items-baseline justify-between gap-4 pb-4">
+        <h2 className={H2}>Next at {show.venues.name}</h2>
+        <Link to={venuePath(show.venues)} onClick={() => countHumanAction("open_venue")} className={`${LINK} flex-none`}>
+          All shows
+        </Link>
+      </div>
+      <ul>
+        {next.map((e) => (
+          <ShowRow key={e.id} show={e} dated hideVenue colored />
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+/** Roughly how wide the giant time is, in its own font size, so that every time fills its column. */
+const widthInEm = (text: string) => [...text].reduce((sum, c) => sum + (c === "M" ? 0.6 : c === ":" || c === " " ? 0.2 : 0.45), 0);
 
 function Vote({ showId }: { showId: string }) {
   const { getRating, submitVote } = useEventAnalytics();
@@ -113,7 +174,7 @@ function LaterThatNight({ show }: { show: EventWithVenue }) {
       <h2 className={`${H2} pb-4`}>Later that night{area && ` in ${area}`}</h2>
       <ul>
         {list.map((e) => (
-          <ShowRow key={e.id} show={e} />
+          <ShowRow key={e.id} show={e} colored />
         ))}
       </ul>
     </section>
@@ -153,7 +214,8 @@ export default function ShowPage() {
     );
   }
 
-  const [clock, half] = (formatTime(show.time_start) ?? "").split(" ");
+  const bigTime = formatTime(show.time_start) ?? dayLabel(show.date).slice(5);
+  const look = genreLook(show);
   const time = timesLabel(show);
   const until = formatTime(show.time_end);
   const saved = isSaved(show.id);
@@ -164,20 +226,32 @@ export default function ShowPage() {
 
   return (
     <>
-      <article className="px-4 pb-7 pt-[18px] md:grid md:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] md:gap-7 md:px-7 md:pb-10 md:pt-8 xl:gap-12">
-        <p
-          aria-hidden
-          className="mb-[22px] flex items-baseline gap-2.5 text-[112px] font-extrabold leading-[.8] tracking-[-.02em] stretch-narrow md:mb-0 md:block md:text-[clamp(120px,21vw,310px)]"
-        >
-          {clock || dayLabel(show.date).slice(0, 3)}
-          <span className="text-[34px] tracking-normal md:mt-[.25em] md:block md:text-[.26em] md:leading-none">
-            {half ?? dayLabel(show.date).slice(5)}
-          </span>
-        </p>
-        <div className="min-w-0">
-          <h1 className={H1}>
-            {show.price_type === "free" ? <mark className="box-decoration-clone bg-accent px-[.08em] text-accent-foreground">{show.event_name}</mark> : show.event_name}
-          </h1>
+      {/* On a computer the time and the map share the left column. On a phone everything is one column, in this order. */}
+      <article className="grid gap-7 px-4 pb-7 pt-[18px] md:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] md:grid-rows-[auto_1fr_auto_auto] md:gap-x-7 md:px-7 md:pb-10 md:pt-8 xl:gap-x-14">
+        <div aria-hidden className="flex items-center gap-3.5">
+          <p className="min-w-0 flex-1 [container-type:inline-size]">
+            <span
+              className="block whitespace-nowrap font-extrabold leading-[.8] tracking-[-.02em] text-[--genre] stretch-narrow dark:text-[--genre-dark]"
+              style={
+                {
+                  "--genre": look.text[0],
+                  "--genre-dark": look.text[1],
+                  fontSize: `min(${(96 / widthInEm(bigTime)).toFixed(1)}cqw, 290px)`,
+                } as CSSProperties
+              }
+            >
+              {bigTime}
+            </span>
+          </p>
+          <img src={look.picture} alt="" className="h-28 w-[118px] flex-none object-cover object-top md:hidden" />
+        </div>
+        <div className="min-w-0 md:col-start-2 md:row-span-2 md:row-start-1">
+          <div className="flex items-start gap-7">
+            <h1 className={cn(H1, "min-w-0 flex-1 [overflow-wrap:anywhere] md:text-[clamp(44px,4.8vw,72px)]")}>
+              {show.price_type === "free" ? <mark className="box-decoration-clone bg-accent px-[.08em] text-accent-foreground">{show.event_name}</mark> : show.event_name}
+            </h1>
+            <img src={look.picture} alt="" className="hidden h-[246px] w-[200px] flex-none object-cover lg:block" />
+          </div>
           {show.artist_name && show.artist_name !== show.event_name && <p className="pt-3 text-xl font-bold">{show.artist_name}</p>}
           <dl className="grid grid-cols-[78px_1fr] gap-x-3 gap-y-2.5 py-[26px] text-[17px] md:grid-cols-[110px_1fr] md:gap-x-4 md:gap-y-3 md:text-lg">
             <dt className={term}>When</dt>
@@ -201,7 +275,10 @@ export default function ShowPage() {
             {genre && (
               <>
                 <dt className={term}>Genre</dt>
-                <dd>{genre}</dd>
+                <dd>
+                  <GenreSwatch show={show} className="mr-2" />
+                  {genre}
+                </dd>
               </>
             )}
             {type && (
@@ -210,9 +287,8 @@ export default function ShowPage() {
                 <dd>{type}</dd>
               </>
             )}
-            <Listen showId={show.id} />
           </dl>
-          <div className="flex flex-wrap gap-2">
+          <div className="grid grid-cols-2 gap-2 md:flex md:flex-wrap">
             {listing && (
               <a
                 href={listing}
@@ -243,18 +319,21 @@ export default function ShowPage() {
               Directions
             </a>
           </div>
-          <div className="flex flex-wrap items-center gap-2 pt-[22px]">
-            <Vote key={show.id} showId={show.id} />
-            <button
-              type="button"
-              onClick={() => openSheet({ name: "listing", about: `${show.event_name} at ${show.venues.name}, ${show.date}` })}
-              className={`${LINK} min-h-11`}
-            >
-              Correct or remove this listing
-            </button>
-          </div>
+        </div>
+        <VenueMap venue={show.venues} color={look.color} on={look.on} className="md:col-start-1 md:row-span-3 md:row-start-2" />
+        <Listen showId={show.id} className="min-w-0 md:col-start-2" />
+        <div className="flex flex-wrap items-center gap-2 md:col-start-2">
+          <Vote key={show.id} showId={show.id} />
+          <button
+            type="button"
+            onClick={() => openSheet({ name: "listing", about: `${show.event_name} at ${show.venues.name}, ${show.date}` })}
+            className={`${LINK} min-h-11`}
+          >
+            Correct or remove this listing
+          </button>
         </div>
       </article>
+      <NextAtVenue show={show} />
       <LaterThatNight show={show} />
     </>
   );

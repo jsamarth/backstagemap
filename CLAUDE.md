@@ -68,6 +68,12 @@ DJ nights and karaoke count as music. Before a scrape saves its shows, `api/_lib
 
 `api/_lib/repeats.ts` hides the second copy of a show, with a `hidden_reason` that starts with "Repeat: ". It covers venues that share a calendar (`SHARED`, such as Elsewhere and its room Zone One) and two names for one show on one night. It runs after `vet-listings`, and shows a copy again once the other one is gone.
 
+### A show's own page
+
+`src/lib/genreLook.ts` gives each genre one color and one picture (`src/assets/genres/`, drawn for this site). A show without a genre gets the gray stage. Yellow stays for free shows and the current choice, so no genre uses it. `VenueMap` shows the street and opens the venue on the map. We never show a venue's logo, flyer or photo.
+
+The Spotify logo follows Spotify's rules: the whole logo, at least 70px wide, never recolored or inside a sentence, green only on pure black or white.
+
 ### One genre per show
 
 `api/_lib/genres.ts` gives each show its one most likely genre, judged per show and never copied from the venue's other nights. After prices, a scrape opens the pages of shows whose listing names no genre, and a model reads the listing, that page, the act's own website when the calendar links to it (`actSites`), what Wikidata and MusicBrainz say the acts play (`noteGenres` in `api/_lib/performers.ts`), and how the venue describes itself. It must copy the words that show the genre, and `holds` checks that they are there. Without evidence `genres` stays empty and the site shows no genre: "Live music" is never one. Open mic, jam and DJ are a show's type, shown apart from its genre. Spotify is not a source: its API lists no genres and its terms forbid it. The `find-genres` task does the shows that no scrape has judged. It doesn't read venue pages, so the next scrape judges those shows again. After changing the prompt or rules, move `GENRES_SINCE` up. To try a change on a preview, open `/api/cron/performers?dryRun=1&genres=Union+Pool`, which saves nothing.

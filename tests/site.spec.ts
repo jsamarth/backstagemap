@@ -4,6 +4,8 @@ import { signIn } from "./signIn";
 // Sample venues and shows come from supabase/seed.sql.
 const QUARTET = "00000000-0000-4000-8000-0000000000e1";
 const OPEN_MIC = "00000000-0000-4000-8000-0000000000e4";
+const HEADLINER = "00000000-0000-4000-8000-0000000000e3";
+const AT_CLUB = "00000000-0000-4000-8000-0000000000e6";
 const HIDDEN = "00000000-0000-4000-8000-0000000000e5";
 const CELLAR = "00000000-0000-4000-8000-0000000000a1";
 
@@ -344,6 +346,20 @@ test("the header fits at every width", async ({ page }) => {
       expect(box.right, `item ${i} at ${width}`).toBeLessThanOrEqual(boxes[i + 1]?.left ?? width - 16);
     }
   }
+});
+
+test("a show's page says its genre, where it is, where to listen and what's next there", async ({ page }) => {
+  await signIn(page);
+  await page.goto(`/event/${HEADLINER}/sample-headliner`);
+  await expect(main(page).getByRole("definition").filter({ hasText: /^Rock$/ })).toBeVisible();
+  await expect(main(page).getByRole("link", { name: "The Samples on Spotify" })).toHaveAttribute("href", "https://open.spotify.com/artist/sample");
+  await expect(main(page).getByRole("heading", { name: /^Next at/ }), "nothing more is listed at this venue").toHaveCount(0);
+  await main(page).getByRole("link", { name: "Open Test Loft on the map" }).click();
+  await expect(page).toHaveURL(/\/venue\/.*\?map=1$/);
+
+  await page.goto(`/event/${AT_CLUB}/wrong-listing`);
+  await expect(main(page).getByRole("heading", { name: "Next at Test Club" })).toBeVisible();
+  await expect(main(page).getByRole("listitem").first()).toContainText("Tomorrow Session");
 });
 
 test("counts a visit once, and only after a real action", async ({ page }) => {
