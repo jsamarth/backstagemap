@@ -70,6 +70,19 @@ describe("shows at another place", () => {
     expect([0, 1, 2].map(at)).toEqual([[true, false, false], [false, true, false], [false, false, true]]);
   });
 
+  it("lists nothing at karaoke by the room", () => {
+    const at = (name: string) => placeCheck({ id: "x", name }, [])({ event_name: "Karaoke", place: null });
+    expect(at("97 Happy KTV")).toBe(false);
+    expect(at("AUX Karaoke Box")).toBe(false);
+    expect(at("Karaoke Cave")).toBe(true);
+  });
+
+  it("gives no time rather than an unlikely midnight", () => {
+    const at = (more: object, page: string) => cleanEvents([show("Trio", { time_start: "00:00", ...more })], TODAY, page)[0].time_start;
+    expect(at({}, "Dec 30\nTrio")).toBeNull();
+    expect(at({ when_text: "Dec 30, 12 AM" }, "Dec 30, 12 AM\nTrio")).toBe("00:00");
+  });
+
   it("knows the venues that need their own rule", () => {
     const candlelight = placeCheck({ id: CANDLELIGHT, name: "Candlelight Concerts" }, known);
     const page = "Candlelight: Vivaldi St. Ann & the Holy Trinity Church 4.8\nCandlelight: ABBA Sony Hall 4.8\nCandlelight: Queen\nTonight";

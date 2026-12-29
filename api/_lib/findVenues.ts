@@ -19,7 +19,7 @@ import { forgetRobots, robotsAllow } from "./robots.js";
 import { cleanEvents, nycToday, pageToText } from "./scrapeRules.js";
 import { serviceClient } from "./supabase.js";
 import { EXCLUDED_VENUES } from "./venueLocations.js";
-import { placeCheck, type KnownVenue } from "./venueRules.js";
+import { isPrivateKaraoke, placeCheck, type KnownVenue } from "./venueRules.js";
 import { vetShows, type Candidate } from "./vetting.js";
 
 const WORKFLOW = "find_venues";
@@ -173,7 +173,9 @@ export async function findVenues({ budgetMs, concurrency }: { budgetMs: number; 
       const listedElsewhere = sites.has(site(place.url)) || excluded.has(place.id) || excluded.has(place.name.toLowerCase());
       // One of ours that had no website may only have a page on a social network, which we can't read.
       const hasSite = withSite.has(place.id) && !/(facebook|instagram)\.com$/.test(site(withSite.get(place.id)!.website_url!));
-      if (listedElsewhere || hasSite) continue;
+      // A few records give an address far outside the city.
+      const outside = !/\b1(?:0[0-4]|1[0-46])\d\d$/.test(place.address);
+      if (listedElsewhere || hasSite || outside || isPrivateKaraoke(place.name)) continue;
       let verdict: Verdict | "error";
       let shows: string[] = [];
       try {

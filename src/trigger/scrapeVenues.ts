@@ -16,7 +16,7 @@ import { vetBacklog } from "../../api/_lib/vetting";
 const scraper = queue({ name: "scraper", concurrencyLimit: 1 });
 
 // A batch stops starting new venues at 200 seconds, and a venue takes at most 150.
-const BATCH = { concurrency: 3, budgetMs: 200_000 };
+const BATCH = { concurrency: 6, budgetMs: 200_000 };
 const MAX_SECONDS = 420;
 
 async function scrape(options: { limit: number; venueId?: string }) {
@@ -37,7 +37,7 @@ export const scrapeVenues = schedules.task({
   maxDuration: MAX_SECONDS,
   retry: { maxAttempts: 1 },
   // More than fit in the time. The ones not reached stay first in line.
-  run: () => scrape({ limit: 24 }),
+  run: () => scrape({ limit: 60 }),
 });
 
 /**
@@ -94,7 +94,7 @@ export const findVenues = schedules.task({
   maxDuration: MAX_SECONDS,
   retry: { maxAttempts: 1 },
   run: async () => {
-    const summary = await findNewVenues({ budgetMs: 240_000, concurrency: 8 });
+    const summary = await findNewVenues({ budgetMs: 240_000, concurrency: 12 });
     console.log("[find-venues]", summary);
     return summary;
   },

@@ -818,6 +818,8 @@ export function cleanEvents(
     if (!e.is_music_event || isNotAShow(e.event_name)) continue;
     // A radio station's round-the-clock program, not something to go to.
     if (e.time_start === "00:00" && e.time_end === "00:00") continue;
+    // A show whose page gives no time often comes back as midnight. No time is better than a wrong one.
+    if (e.time_start === "00:00" && !/\b(?:midnight|12(?::00)? ?a\.?m)\b/i.test(`${e.event_name} ${quoteOnPage(when_text, page) ?? ""}`)) e.time_start = null;
     const schedule = scheduleOf?.(e.event_name);
     const dates = schedule?.when.split("|").flatMap((when) => repeatingDates(when, today) ?? []) ?? datesFor(e, quoteOnPage(when_text, page), today, normalizedSource);
     if (normalizedSource !== null && !isGrounded(e, normalizedSource)) continue;

@@ -57,8 +57,8 @@ const NAME_MATCH = /^Not a music show\. Evidence: /;
 const SURE_MUSIC =
   /\b(?:live (?:music|band|jazz)|karaoke|djs?|open decks|jam session|open jam|piano bar|seisi[uú]n|(?:big |house )?band|trio|quartet|quintet|sextet|nonet|orchestra|philharmonic|album release|record release)\b/i;
 
-/** Performers checked by hand that the model takes for musicians: three comedians and a former CIA officer. */
-const NOT_MUSICIANS = /\b(?:geoffrey asmus|john kiriakou|timmy no brakes|zainab johnson)\b/i;
+/** Performers checked by hand that the model takes for musicians: five comedians and a former CIA officer. */
+const NOT_MUSICIANS = /\b(?:geoffrey asmus|jay jurden|john kiriakou|timmy no brakes|wally baram|zainab johnson)\b/i;
 
 /**
  * Earlier answers that stand. Asked again, the model sometimes takes a comedian it knew for an act.
