@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isMusicVenue, prioritizeVenues } from "../../api/_lib/musicVenues";
+import { isMusicVenue, isQuietArea, prioritizeVenues } from "../../api/_lib/musicVenues";
 
 const venue = (name: string, last_scraped_at: string | null, extracted_at: string | null = null) => ({
   name,
@@ -42,5 +42,13 @@ describe("prioritizeVenues", () => {
       venue("Terminal 5", null),
     ]).map((v) => v.name);
     expect(order).toEqual(["Terminal 5", "The Mercury Lounge", "Baby's All Right"]);
+  });
+});
+
+describe("isQuietArea", () => {
+  it("knows Queens, Staten Island and the Bronx by postal code", () => {
+    const quiet = ["3 Hyatt St, Staten Island, NY 10301", "438 E 163rd St, Bronx, NY 10451", "31-06 Broadway, New York, NY 11106", "85-09 Northern Blvd, Flushing, NY 11370"];
+    expect(quiet.every(isQuietArea)).toBe(true);
+    expect(["261 Driggs Ave, Brooklyn, NY 11222", "11301 Broadway, New York, NY 10002", null].some(isQuietArea)).toBe(false);
   });
 });

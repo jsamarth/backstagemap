@@ -8,7 +8,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import OpenAI from "openai";
 import { FirecrawlBudgetError, reserveFirecrawlCall } from "./firecrawlBudget.js";
 import { aboutAct, aboutShow, actsFrom, around, genreFor, judgeGenres, recordGenres, venueWords, wasJudged, type Act, type Judgment, type Listing } from "./genres.js";
-import { fallbackGenres, isMusicVenue, prioritizeVenues } from "./musicVenues.js";
+import { fallbackGenres, isMusicVenue, isQuietArea, prioritizeVenues } from "./musicVenues.js";
 import { ROBOT_NAME, RobotsBlockedError, forgetRobots, robotsAllow } from "./robots.js";
 import {
   FAIL_THRESHOLD,
@@ -514,6 +514,7 @@ export type DueVenue = {
   scrape_fail_count: number | null;
   last_scraped_at: string | null;
   extracted_at: string | null;
+  address?: string | null;
 };
 
 export type VenueResult = {
@@ -941,7 +942,7 @@ export async function runScrapeBatch({ limit, concurrency, budgetMs, venueId }: 
   // Everything that is due, sorted here because the database can't tell music venues from bars.
   let query = supabase
     .from("venues")
-    .select("id, name, website_url, scrape_status, scrape_fail_count, last_scraped_at, extracted_at")
+    .select("id, name, address, website_url, scrape_status, scrape_fail_count, last_scraped_at, extracted_at")
     .not("website_url", "is", null)
     .not("website_url", "ilike", "%facebook.com%")
     .not("website_url", "ilike", "%instagram.com%")
@@ -954,9 +955,10 @@ export async function runScrapeBatch({ limit, concurrency, budgetMs, venueId }: 
   if (due.error) throw new Error(`Venue query failed: ${due.error.message}`);
   const rereads = (v: DueVenue) => REREAD.includes(v.id) && v.last_scraped_at !== null && v.last_scraped_at < RULES_SINCE;
   const byTurn = prioritizeVenues((due.data ?? []) as DueVenue[]);
-  // New music venues first: until their first read they have no shows at all.
-  const isNew = (v: DueVenue) => v.last_scraped_at === null && isMusicVenue(v.name);
-  const place = (v: DueVenue) => (isNew(v) ? 0 : rereads(v) ? 1 : 2);
+  // New places first, because until their first read they have no shows at all. Then rereads. Where the
+  // map is emptiest goes ahead of the rest.
+  const place = (v: DueVenue) =>
+    v.last_scraped_at === null ? (isMusicVenue(v.name) || isQuietArea(v.address ?? null) ? 0 : 2) : rereads(v) ? 1 : isQuietArea(v.address ?? null) ? 3 : 4;
   const venues = [...byTurn].sort((a, b) => place(a) - place(b)).slice(0, limit);
 
   // Claim the batch first so an overlapping run picks different venues.

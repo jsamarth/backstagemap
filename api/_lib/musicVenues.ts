@@ -26,7 +26,7 @@ const MUSIC_VENUES = [
   "The Gutter", "The Iridium", "The Jazz Club at Aman New York", "The Jazz Gallery", "The Lot Radio",
   "The Mercury Lounge", "The Pocket Jazz Club", "The Red Lion NYC", "The Rep Music Cafe",
   "The Rooftop at Pier 17", "The Shed", "The Stone", "The Studio at Webster Hall", "The Sultan Room",
-  "The Town Hall", "Hart Bar", "Sunny's Bar", "Tomi Jazz", "Trans-Pecos", "Troost", "TV Eye", "Union Hall", "Union Pool", "Village Vanguard",
+  "The Town Hall", "Hart Bar", "Sunny's Bar", "Tomi Jazz", "Trans-Pecos", "Troost", "TV Eye", "Union Pool", "Village Vanguard",
   "Warsaw Concerts", "Webster Hall", "Williamsburg Music Center", "Winnie's Jazz Club", "Zinc Bar",
 ];
 
@@ -49,6 +49,9 @@ export function prioritizeVenues<T extends Prioritized>(venues: T[]): T[] {
   const last = (v: T) => (v.last_scraped_at ? Date.parse(v.last_scraped_at) : 0);
   return [...venues].sort((a, b) => rank(a) - rank(b) || last(a) - last(b));
 }
+
+/** Staten Island, Queens and the Bronx, where we list the least, by postal code. */
+export const isQuietArea = (address: string | null): boolean => /\b(?:10[34]|11[0134]|116)\d\d\b(?!.*\d)/.test(address ?? "");
 
 // Rooms that only book one kind of music, for listings that name no genre themselves.
 const VENUE_GENRES: [string, Genre][] = [

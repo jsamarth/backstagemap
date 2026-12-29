@@ -16,6 +16,8 @@ type VenueRule = {
   calendar?: string;
   /** Shows the venue puts on somewhere we don't list. */
   elsewhere?: RegExp;
+  /** Not a place with shows, so nothing is ever listed. */
+  noShows?: true;
   /** Nights that the scraper puts on the wrong day. `as` gives one name to a night that two pages call differently. */
   nights?: { name: RegExp; when: string; as?: string }[];
 };
@@ -42,6 +44,13 @@ const RULES: Record<string, VenueRule> = {
   "fc78c08d-36d5-4d13-a66a-d23961aec7d9": { onlyAt: /\bterminal 5\b/i },
   // Crown Club: a members' lounge in Barclays Center, whose site lists the whole arena. Checked 2026-12-29.
   "d73fa16f-f355-4453-a45c-04be346fe099": { onlyAt: /\bcrown club\b/i },
+  // A shop that sells karaoke machines, and a bar in East Durham, two hours north of the city. Checked 2026-12-29.
+  "dd0c4e2f-b104-4231-b551-1b01838e9938": { noShows: true },
+  "8309bcba-f238-468f-8753-97e99837b9e6": { noShows: true },
+  // Flairmaison: its page says "Every Monday". Checked 2026-12-29.
+  "75eedd5d-2136-4902-8089-d8ab341d78fe": { nights: [{ name: /\blofi jazz remix\b/i, when: "Mondays", as: "LoFi Jazz Remix Night" }] },
+  // Jalopy: its homepage names no shows and links here for them. Checked 2026-12-29.
+  "72e92ea4-0cd8-4f2d-974a-325ebe688d40": { calendar: "https://jalopytheatre.netlify.app/performances", onePage: true },
   // Smoke: its homepage names no shows and needs Firecrawl. Its ticket page does. Checked 2026-12-29.
   "a24ac54c-8ce7-4270-a835-2527a285ea5e": { calendar: "https://tickets.smokejazz.com/" },
   // Close Up: its own calendar page now lists nothing, and its site sends visitors here. Checked 2026-12-29.
@@ -75,27 +84,27 @@ export const isUnplaced = (venueId: string, parsedAt: string | null): boolean =>
   venueId === "648cd017-595d-409e-848d-d9625a9c9d68" && (parsedAt ?? "") < "2026-12-29T14:05";
 
 /** Before this moment the scraper didn't know these rules, so what it saved then can be wrong. */
-export const RULES_SINCE = "2026-12-29T20:05:00.000Z";
+export const RULES_SINCE = "2026-12-29T20:20:00.000Z";
 
 /**
  * Venues to read once more after RULES_SINCE, ahead of their turn.
  * One that needs Firecrawl is tried again in each run until today's allowance has room.
  */
 export const REREAD = [
-  "a24ac54c-8ce7-4270-a835-2527a285ea5e", // Smoke: its last read found nothing
-  "aa376d70-3d11-4664-88c6-21b9c8217f6b", // Elsewhere: two parties at 99 Scott got through
-  "648cd017-595d-409e-848d-d9625a9c9d68", // Music Hall of Williamsburg: listed shows at other venues
-  "996b5fb1-4d96-418c-b852-f3b7613cf5d3", // Bronx Music Hall: seven series got a made-up date
-  "72e92ea4-0cd8-4f2d-974a-325ebe688d40", // Jalopy: its Wednesday open mic was also listed on Saturdays
-  "f486174f-20e9-4565-ad41-9daf1cd759f8", // Close Up: its shows moved to its ticket page
-  "07f95147-eda1-49fd-89df-1af98ac2038d", // Trans-Pecos: read before its calendar had loaded, we think
-  "17b2cad3-41bf-4386-9da8-fc8db28d4377", // Hart Bar: keeps its shows in a Google Calendar
-  "c80da687-048d-4085-a3fe-f1d2cba9b24c", // Radegast: "five days a week" became a show on the day we read it
-  "3c840538-3f6d-4474-98d3-7149061ea2cb", // RT60: has DJs Wednesday to Saturday, listed on one night
-  "40b47bcc-e74c-4dc9-8f85-4a79c23706fe", // Tomi Jazz: has music every night, listed on two
+  "72e92ea4-0cd8-4f2d-974a-325ebe688d40", // Jalopy: still an open mic on Saturdays, and its calendar is on another site
   "75eedd5d-2136-4902-8089-d8ab341d78fe", // Flairmaison: a Monday night on Saturday
-  "fcaff807-6668-498c-bd37-76e65c710518", // Keybar: Wednesday's open decks on Monday
-  "6d108a72-1d71-4849-8090-85547eb423d6", // Porchlight: "Live Music Fridays" on a Wednesday
+  "c291e499-aa5b-4185-bb9d-74a64c32d800", // Casanara: shows without a time were listed at midnight
+  "e2cec633-19aa-4af6-a840-c56691cba56a", // Union Hall: comedy got through as music
+  // Read before a browser read waited for calendars that load late, and came up empty or failed:
+  "403ff714-549c-4ca8-a50e-7aa7aa1fb9ea", // Warsaw
+  "96135f3a-273b-40ee-b489-e7533e230d69", // Eavesdrop
+  "926703df-4e1b-4f96-9a42-75988aeaf057", // Baker Falls
+  "ba30e7d1-8cb4-4e53-a085-2999f7bd949a", // Cellar Dog
+  "1dd92c58-9a84-4752-951a-7134f3eeb2ae", // Jupiter Disco
+  "038aec3a-dc36-46d3-a107-8db67a7c8ece", // Sid Gold's Request Room
+  "2e96c3a8-0cfa-4d01-93e9-bdf72b4c85c9", // Eris
+  "28ffd4b4-6035-4775-a58a-d4a606f68896", // Puerta Del Alma
+  "648cd017-595d-409e-848d-d9625a9c9d68", // Music Hall of Williamsburg: listed shows at other venues
 ];
 
 /** True when finding no shows is a normal answer for this venue, so old ones can go at once. */
@@ -144,6 +153,9 @@ const shortName = (name: string) =>
     .replace(/^(?:live )?at /, "")
     .replace(/ (?:jazz club|nyc)$/, "");
 
+/** Karaoke by the room is something to book, not a night to go to. */
+export const isPrivateKaraoke = (name: string): boolean => /\bktv\b|\bkaraoke box\b|\bprivate karaoke\b/i.test(name);
+
 /**
  * Tells whether a show is at the venue whose calendar it is on. `place` is what the page says about
  * where it is. A room, such as "Zone One", is fine: a show only goes when the place is another
@@ -160,6 +172,7 @@ export function placeCheck(venue: { id: string; name: string }, known: KnownVenu
   for (const v of known) if (street(v.address) === ownStreet) others.delete(shortName(v.name));
 
   return ({ event_name, place }: { event_name: string; place: string | null }): boolean => {
+    if (rule?.noShows || isPrivateKaraoke(venue.name)) return false;
     if (rule?.onlyAt) return place !== null && rule.onlyAt.test(place);
     if (rule?.elsewhere?.test(`${event_name} | ${place ?? ""}`)) return false;
     if (!place) return true;
