@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { isNotAShow, isWrongNight } from "../../api/_lib/listingFacts";
-import { cleanEvents, repeatingDates, runDates } from "../../api/_lib/scrapeRules";
+import { cleanEvents, repeatingDates, runDates, spellOutClub } from "../../api/_lib/scrapeRules";
 import { entriesIn, placeCheck, scheduleOf, trustedText } from "../../api/_lib/venueRules";
 
 const HI_NOTE = "a76dcff0-b6f3-4e60-a2f0-73caeb768bc4";
@@ -197,5 +197,20 @@ describe("runs of several nights", () => {
     const out = cleanEvents(raw, "2026-12-28", page);
     expect(out.map((e) => e.date)).toEqual(["2026-12-28", "2026-12-29", "2026-12-30", "2026-12-31", "2027-01-01"]);
     expect(out[0].later_times).toEqual(["22:00"]);
+  });
+});
+
+describe("Elsewhere", () => {
+  const ELSEWHERE = { id: "aa376d70-3d11-4664-88c6-21b9c8217f6b", name: "Elsewhere" };
+
+  it("tells the model that a club night is a DJ night", () => {
+    expect(spellOutClub("New Year's Day: Soul Summit - club - Full Venue")).toBe("New Year's Day: Soul Summit - DJ night - Full Venue");
+    expect(spellOutClub("Birdland Jazz Club - Jan 5")).toBe("Birdland Jazz Club - Jan 5");
+  });
+
+  it("leaves out the parties it puts on at 99 Scott", () => {
+    const isHere = placeCheck(ELSEWHERE, []);
+    expect(isHere({ event_name: "Elsewhere Presents New Years Eve at 99 Scott: Tinzo + Jojo, DJ Minx", place: null })).toBe(false);
+    expect(isHere({ event_name: "Elsewhere New Year's Eve: San Pacho", place: "Full Venue" })).toBe(true);
   });
 });

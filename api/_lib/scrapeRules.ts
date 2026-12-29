@@ -390,6 +390,9 @@ export function resolveSubUrls(rawUrls: string[], sourceUrl: string, max = 3): s
   return out.sort((a, b) => rank(a) - rank(b)).slice(0, max);
 }
 
+/** Elsewhere marks its DJ nights only as "club", and the model kept leaving those out as parties without music. */
+export const spellOutClub = (text: string): string => text.replace(/ - club - /gi, " - DJ night - ");
+
 // ── Prompts and tools ──────────────────────────────────────────────────────────
 
 const yearRule = `
