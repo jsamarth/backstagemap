@@ -766,17 +766,25 @@ const NAMELESS = /^\W*(?:(?:live )?(?:music|jazz|blues|bands?|piano|djs?|enterta
 const SAYS_WHEN = /\d|\b(?:tonight|today|tomorrow|daily|nightly|every (?:day|night)|all week)\b/;
 const NIGHTS_A_WEEK = /\b(?:two|three|four|five|six|[2-6]) (?:days|nights) (?:a|per) week\b/;
 
+const FULL_DATE = /\b(?:(?:jan|feb|mar|apr|may|june?|july?|aug|sept?|oct|nov|dec)[a-z]* \d{1,2}|20\d\d \d\d \d\d)\b/;
+
 /**
- * True for a night without a name that no words on the page put on this date. From "Live music five days
- * a week" the model made a show on whichever day we read the page. `source` comes from normalizeName().
+ * True when no words on the page put a show on this date. From "Live music five days a week" the model
+ * made a show on whichever day we read the page, and from a list of concert series one date for each.
+ * `source` comes from normalizeName().
  */
 function isGuessedDay(name: string, date: string, when: string | null, source: string): boolean {
-  if (!NAMELESS.test(name) || isWrittenOut(date, source)) return false;
+  if (isWrittenOut(date, source)) return false;
+  const nameless = NAMELESS.test(name);
   const said = (when ?? "").toLowerCase().replace(NIGHTS_A_WEEK, "");
   if (said.search(WEEKDAY) >= 0 || MONTH.test(said) || SAYS_WHEN.test(said)) return false;
-  if (NIGHTS_A_WEEK.test(source)) return true;
-  const onPage = [...source.matchAll(WEEKDAY)].some((m) => WEEKDAYS.indexOf(m[1].slice(0, 3)) === weekdayOf(date));
-  return !onPage && !new RegExp(`\\b0?${Number(date.slice(8))}(?:st|nd|rd|th)?\\b`).test(source) && !/\b(?:tonight|daily|nightly|every (?:day|night)|(?:7|seven) (?:days|nights))\b/.test(source);
+  // Words such as "New Year's Eve" can give the day of a show that has a name.
+  if (when && !nameless) return false;
+  if (nameless && NIGHTS_A_WEEK.test(source)) return true;
+  if ([...source.matchAll(WEEKDAY)].some((m) => WEEKDAYS.indexOf(m[1].slice(0, 3)) === weekdayOf(date))) return false;
+  if (/\b(?:tonight|daily|nightly|every (?:day|night)|(?:7|seven) (?:days|nights))\b/.test(source)) return false;
+  // The squares of a calendar hold only the day, but a page that writes dates out would do so for this one.
+  return FULL_DATE.test(source) || !new RegExp(`\\b0?${Number(date.slice(8))}(?:st|nd|rd|th)?\\b`).test(source);
 }
 
 /** What we know about a venue that its page doesn't make clear. */

@@ -95,8 +95,8 @@ describe("cleanEvents", () => {
   });
 
   it("fills in what a second listing of the show knows", () => {
-    const [home] = cleanEvents([{ ...music, time_start: null }], "2026-12-20", "Late Set: The Cords");
-    const [calendar] = cleanEvents([{ ...music, price_text: "$10" }], "2026-12-20", "Late Set: The Cords $10");
+    const [home] = cleanEvents([{ ...music, time_start: null }], "2026-12-20", "Dec 21\nLate Set: The Cords");
+    const [calendar] = cleanEvents([{ ...music, price_text: "$10" }], "2026-12-20", "Dec 21\nLate Set: The Cords $10");
     expect(mergeShows([home, calendar])).toEqual([{ ...calendar, price_type: "cover", price_amount: 10 }]);
     expect(mergeShows([home])[0]).toBe(home);
   });
