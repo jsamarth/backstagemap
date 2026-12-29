@@ -95,6 +95,7 @@ createServer(async (req, res) => {
   const response = Object.assign(res, {
     status: (code: number) => ((res.statusCode = code), response),
     send: (body: string) => (res.end(body), response),
+    json: (body: unknown) => (res.setHeader("Content-Type", "application/json"), res.end(JSON.stringify(body)), response),
   });
   let text = "";
   for await (const chunk of req) text += chunk;
