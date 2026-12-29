@@ -16,7 +16,7 @@ describe("the list of places", () => {
       expect(URL.canParse(p.url), p.url).toBe(true);
       expect(p.address, p.name).toMatch(/^\d.*, [^,]+, NY 1\d{4}$/);
       expect(inCity.has(p.neighborhood), p.neighborhood).toBe(true);
-      expect(["bar", "club", "performance_venue"]).toContain(p.type);
+      expect(["bar", "cafe", "club", "performance_venue"]).toContain(p.type);
     }
     for (const p of PLACES.filter((_, i) => i % 50 === 0)) expect(getNeighborhoodFromCoords(p.latitude, p.longitude)).toBe(p.neighborhood);
   });
@@ -24,6 +24,8 @@ describe("the list of places", () => {
   it("starts with Casanara and leaves out venues taken off on purpose", () => {
     expect(PLACES[0]).toMatchObject({ name: "Casanara", address: "983 Fulton St, Brooklyn, NY 11238", neighborhood: "clinton_hill" });
     const names = new Set(PLACES.map((p) => p.name));
+    // The first list was cut off at the harbor and had no Staten Island.
+    expect(PLACES.filter((p) => p.address.includes("Staten Island")).length).toBeGreaterThan(100);
     for (const v of EXCLUDED_VENUES) expect(names.has(v.name)).toBe(false);
   });
 });

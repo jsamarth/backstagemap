@@ -62,7 +62,7 @@ The site shows "Free" or an amount with confidence bars, or "Check venue for pri
 
 ### Finding places we don't list
 
-The `find-venues` task goes through `api/_lib/nycPlaces.json`: every open bar, club and music space in the city that has a website, from Overture Maps (never Google, whose terms don't allow storing it). It adds a place only when its own site lists a coming music show and gives the address we have. `api/_lib/findVenues.ts` explains the rest. What it added, and the "leads" that name music but list nothing we can read, are in `scrape_logs` under `find_venues`. When every place is done it rests for 30 days. After changing the list, change `LIST`. A venue deleted on purpose must go into `EXCLUDED_VENUES`, or it comes back.
+The `find-venues` task goes through `api/_lib/nycPlaces.json`: every open bar, club and music space in the city that has a website, from Overture Maps (never Google, whose terms don't allow storing it). It adds a place only when its own site lists a coming music show and gives the address we have. `api/_lib/findVenues.ts` explains the rest. What it added, and the "leads" that name music but list nothing we can read, are in `scrape_logs` under `find_venues`. When every place is done it rests for 30 days. After changing the list, change `LIST`. A place someone names goes near the top of the list, and into `ADD_ANYWAY` once its music is confirmed by hand on its own site. A venue deleted on purpose must go into `EXCLUDED_VENUES`, or it comes back.
 
 A scrape whose homepage shows no calendar looks for one itself, among the page's links and in the site's sitemap (`findShowPages`).
 

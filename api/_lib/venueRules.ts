@@ -42,6 +42,10 @@ const RULES: Record<string, VenueRule> = {
   "fc78c08d-36d5-4d13-a66a-d23961aec7d9": { onlyAt: /\bterminal 5\b/i },
   // Smoke: its homepage names no shows and needs Firecrawl. Its ticket page does. Checked 2026-12-29.
   "a24ac54c-8ce7-4270-a835-2527a285ea5e": { calendar: "https://tickets.smokejazz.com/" },
+  // Threes Brewing Gowanus: this page is the Gowanus part of a calendar shared with Greenpoint. Checked 2026-12-29.
+  "c7899c28-7231-4371-b9ae-44f1661cb2b3": { onePage: true },
+  // pinkFROG: its homepage doesn't name its Sunday jam, and its menu calls the page "Current Events". Checked 2026-12-29.
+  "2b45c36b-6761-463f-9e09-114443f73291": { calendar: "https://pinkfrogcafe.com/?page_id=135" },
   // Idaho: its homepage says "Monday", the jam's own page says which Mondays. Checked 2026-12-26.
   "b9926b6e-e91a-42ba-b04c-82e4f7788718": { nights: [{ name: /\bold[- ]th?(?:yme|ime) jam\b/i, when: "1st & 3rd Mondays", as: "Old-Thyme Jam" }] },
   // On The 7: its page says "Live Music Wednesdays, Fridays, & Saturdays", without dates. Checked 2026-12-28.

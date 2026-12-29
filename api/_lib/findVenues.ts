@@ -8,6 +8,7 @@
 // type, address, latitude, longitude, neighborhood and website. A few rows carry the id of a venue of
 // ours that had no website. Left out: venues we had, those taken off at the owner's request
 // (EXCLUDED_VENUES), and sites shared by several places, because their shows can't be placed.
+// Restaurants, cafes and shops are only in it when someone named them, such as Guantanamera.
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type OpenAI from "openai";
@@ -23,14 +24,38 @@ import { vetShows, type Candidate } from "./vetting.js";
 
 const WORKFLOW = "find_venues";
 /** Change it when nycPlaces.json changes, and the search starts from the top. */
-export const LIST = "2026-12-29";
+export const LIST = "2026-12-29b";
 /** After the last place, wait this long and go through the list again: a bar can start having music. */
 const AGAIN_AFTER_DAYS = 30;
 const MIN_TEXT = 200;
 const PLACE_TIMEOUT_MS = 100_000;
 
-/** Samarth asked for these by name, and their music was checked by hand on their own sites. */
-const ADD_ANYWAY = new Set(["c291e499-aa5b-4185-bb9d-74a64c32d800"]); // Casanara, 2026-12-29
+/** Samarth asked for these by name, and music was found by hand on their own sites, on 2026-12-29. */
+const ADD_ANYWAY = new Set([
+  "c291e499-aa5b-4185-bb9d-74a64c32d800", // Casanara
+  "2abeebd7-bb73-44e1-904a-18e2d9daa67c", // OneTwoOne Cafe
+  "c7899c28-7231-4371-b9ae-44f1661cb2b3", // Threes Brewing Gowanus
+  "72e92ea4-0cd8-4f2d-974a-325ebe688d40", // Jalopy Theatre
+  "5298d952-42aa-4746-b7b0-8179ba501972", // Bar Tabac
+  "042128e0-7632-400e-a6da-aefbf65c87db", // Downtown Music Gallery
+  "897ca7e8-5966-4999-b7e7-3e057e7ae378", // Red Rooster Harlem
+  "15d32b82-c66c-45e4-b599-fdda34154aa1", // Guantanamera
+  "250e02d0-ef1d-4e1a-b7b4-36f8a944e3b5", // Russian Samovar
+  "ae42817b-232e-4e25-bb03-4ccf2d43b3c6", // Melrose Ballroom
+  "f77ff7c1-ad0b-46dc-9ec7-6e5e04fc7fa9", // Bohemian Hall & Beer Garden
+  "6b4f03ef-6461-4431-83f7-3c8537288f38", // Culture Lab LIC
+  "fd64f7a2-e9ee-451f-9628-b66895c4224b", // Lehman Center for the Performing Arts
+  "d239170b-1fbe-4afd-acca-524ef40021dc", // St. George Theatre
+  "7e7d77d5-bbbc-4fef-9baf-794c4514beb2", // The Silent Sea
+  "93a74d2f-7263-4b5a-b609-dcbc00261117", // Hartley's
+  "69c0f82c-3b13-4175-8615-9da6d3162bac", // Mama Tried
+  "865e9283-0857-4ca2-85a5-99f5c71b2d79", // Roulette
+  "7ba047ea-3a87-427a-840c-17c2204bd479", // Sunny's Bar
+  "32e08978-377c-4105-b350-740b9933ba64", // SEEDS::Brooklyn
+  "6401d4d1-70f0-4cb2-81ff-d5acfc0cec4c", // Parkside Lounge
+  "d5207df6-df2a-44a2-a612-52f143660cbb", // The Rabbit Hole Astoria
+  "996b5fb1-4d96-418c-b852-f3b7613cf5d3", // Bronx Music Hall
+]);
 
 export type Place = { id: string; name: string; type: string; address: string; latitude: number; longitude: number; neighborhood: string; url: string };
 
