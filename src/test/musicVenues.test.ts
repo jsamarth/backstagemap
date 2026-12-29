@@ -17,13 +17,14 @@ describe("isMusicVenue", () => {
 });
 
 describe("prioritizeVenues", () => {
-  it("puts music venues first, then readable venues, then the rest", () => {
+  it("puts music venues first, then new venues, then ones that were read before, then the rest", () => {
     const order = prioritizeVenues([
-      venue("Never Read Bar", null),
+      venue("Unreadable Bar", "2026-01-01T00:00:00Z"),
+      venue("New Bar", null),
       venue("Readable Bar", "2026-01-01T00:00:00Z", "2026-01-01T00:00:00Z"),
       venue("Elsewhere", "2026-12-20T00:00:00Z"),
     ]).map((v) => v.name);
-    expect(order).toEqual(["Elsewhere", "Readable Bar", "Never Read Bar"]);
+    expect(order).toEqual(["Elsewhere", "New Bar", "Readable Bar", "Unreadable Bar"]);
   });
 
   it("puts bars that have shows ahead of bars that had none, even when they waited less", () => {

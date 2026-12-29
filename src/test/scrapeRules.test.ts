@@ -13,6 +13,8 @@ import {
   nycToday,
   pageToText,
   resolveSubUrls,
+  showListPages,
+  sitemapUrls,
   compactViewcy,
   viewcyTimesToNewYork,
 } from "../../api/_lib/scrapeRules";
@@ -125,8 +127,9 @@ describe("dueVenuesFilter", () => {
   it("uses a different wait per venue status, with quoted timestamps", () => {
     const f = dueVenuesFilter(new Date("2026-12-20T12:00:00Z"));
     expect(f).toContain('scrape_status.in.(not_started,html_scraped,extracted),or(last_scraped_at.is.null,last_scraped_at.lt."2026-12-18T12:00:00.000Z")');
-    expect(f).toContain('scrape_status.eq.no_events,or(last_scraped_at.is.null,last_scraped_at.lt."2026-12-13T12:00:00.000Z")');
+    expect(f).toContain('scrape_status.eq.no_events,or(last_scraped_at.is.null,last_scraped_at.lt."2026-12-16T12:00:00.000Z")');
     expect(f).toContain('scrape_status.eq.failed,or(last_scraped_at.is.null,last_scraped_at.lt."2026-11-20T12:00:00.000Z")');
+    expect(f).toContain("and(scrape_status.eq.failed,scrape_error.like.*Apify*)");
   });
 });
 
@@ -276,8 +279,23 @@ describe("deferredScrapedAt", () => {
   it("makes a skipped venue due again in one day, whatever its status", () => {
     const now = new Date("2026-12-24T21:00:00Z");
     expect(deferredScrapedAt("extracted", now)).toBe("2026-12-23T21:00:00.000Z");
-    expect(deferredScrapedAt("no_events", now)).toBe("2026-12-18T21:00:00.000Z");
+    expect(deferredScrapedAt("no_events", now)).toBe("2026-12-21T21:00:00.000Z");
     expect(deferredScrapedAt("failed", now)).toBe("2026-11-25T21:00:00.000Z");
+  });
+});
+
+describe("showListPages", () => {
+  it("picks the pages named after shows, on the same site only", () => {
+    const base = "https://www.casanaranyc.com/";
+    const urls = ["events", "homepage", "gallery", "menu", "music", "private-events", "event-rentals", "blog/2026/live-music-guide", "events/dj-big-vic.html"];
+    expect(showListPages([...urls.map((u) => base + u), "https://other.com/events", "nonsense"], base)).toEqual([`${base}events`, `${base}music`]);
+  });
+
+  it("reads the addresses in a sitemap", () => {
+    expect(sitemapUrls("<urlset><url><loc>https://a.com/events</loc></url><url><loc><![CDATA[https://a.com/x?a=1&amp;b=2]]></loc></url></urlset>")).toEqual([
+      "https://a.com/events",
+      "https://a.com/x?a=1&b=2",
+    ]);
   });
 });
 

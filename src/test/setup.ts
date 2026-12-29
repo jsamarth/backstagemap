@@ -23,3 +23,12 @@ Object.defineProperty(window, "matchMedia", {
     dispatchEvent: () => {},
   }),
 });
+
+// jsdom's URL is older than the one in Node and in browsers.
+URL.canParse ??= (url: string, base?: string) => {
+  try {
+    return Boolean(new URL(url, base));
+  } catch {
+    return false;
+  }
+};
