@@ -222,7 +222,7 @@ test("a shared link opens its show", async ({ page }) => {
   await expect(main(page).getByText("8 PM & 10:30 PM")).toBeVisible();
   // The venue's own description stays off the page.
   await expect(page.getByText("A made-up jazz set.")).toHaveCount(0);
-  await main(page).getByRole("link", { name: "Test Cellar", exact: true }).click();
+  await main(page).getByRole("article").getByRole("link", { name: "Test Cellar", exact: true }).click();
   await expect(page).toHaveURL(new RegExp(`/venue/${CELLAR}/test-cellar`));
   await expect(page.getByText("2 upcoming shows")).toBeVisible();
 });
@@ -311,7 +311,7 @@ test("the Filters button is never cut off", async ({ page }) => {
 test("no page scrolls sideways on a small phone", async ({ page }) => {
   test.skip(!isPhone(page), "phones only");
   await page.setViewportSize({ width: 320, height: 640 });
-  for (const path of ["/", "/tonight", "/week", "/search", "/worth-going-out", "/feedback", `/event/${QUARTET}/x`, `/venue/${CELLAR}/x`]) {
+  for (const path of ["/", "/tonight", "/week", "/search", "/venues", "/worth-going-out", "/feedback", `/event/${QUARTET}/x`, `/venue/${CELLAR}/x`]) {
     await page.goto(path);
     await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth), path).toBeLessThanOrEqual(320);
@@ -334,7 +334,7 @@ async function watchCounter(page: Page, human = true): Promise<Counted[]> {
 test("the header fits at every width", async ({ page }) => {
   await page.goto("/tonight");
   const header = page.getByRole("banner");
-  for (const width of [320, 375, 420, 768, 820, 1023, 1024, 1100, 1280]) {
+  for (const width of [320, 375, 420, 768, 820, 1023, 1024, 1100, 1280, 1400]) {
     await page.setViewportSize({ width, height: 700 });
     const boxes = await header.locator("img, nav a, button, a[href='/search'], a[href='/saved']").evaluateAll((all) =>
       all.map((el) => el.getBoundingClientRect()).filter((box) => box.width > 0).map(({ left, right }) => ({ left, right })),

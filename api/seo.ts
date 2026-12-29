@@ -3,12 +3,13 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { comingShows } from "./_lib/listings.js";
 import { tonightNyc } from "./_lib/nights.js";
-import { buildHomePage, buildTopicPage, buildVenuePage } from "./_lib/pages.js";
+import { buildHomePage, buildTopicPage, buildVenuePage, buildVenuesPage } from "./_lib/pages.js";
 import { SEO_EVENT_FIELDS, SITE_URL, buildEventMeta, eventUrl, renderHtml, type PageMeta, type SeoEvent } from "./_lib/seo.js";
 import { SHARE_TAGS, idsForCode } from "./_lib/shareLinks.js";
 import { VENUE_FIELDS } from "./_lib/showFields.js";
 import { findTopic } from "./_lib/topics.js";
 import { listingsClient } from "./_lib/supabase.js";
+import { comingVenues } from "./_lib/venueList.js";
 
 const supabase = listingsClient();
 
@@ -112,6 +113,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       }
     } else if (type === "home") {
       meta = buildHomePage(await comingShows(supabase, tonight), tonight, now);
+    } else if (type === "venues") {
+      meta = buildVenuesPage(await comingVenues(supabase, tonight, now), tonight);
     } else if (type === "topic") {
       const topic = findTopic(String(req.query.kind ?? ""), String(req.query.place ?? ""));
       meta = topic ? buildTopicPage(topic, await comingShows(supabase, tonight), tonight, now) : null;
@@ -148,15 +151,15 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     );
   }
 
-  // Event pages and the homepage refresh in the background, so nobody waits for the database. The
-  // homepage's app then replaces its list with what is on now. The others are only a list of what is
+  // Event pages, the homepage and the list of venues refresh in the background, so nobody waits for the
+  // database. The app then replaces their lists with what is on now. The others are only a list of what is
   // still on, so they are never served past the next time a show can end.
   const quarter = `public, s-maxage=${secondsToQuarter(now)}`;
   res.setHeader(
     "Cache-Control",
     type === "event"
       ? "public, s-maxage=3600, stale-while-revalidate=86400"
-      : type === "home"
+      : type === "home" || type === "venues"
         ? `${quarter}, stale-while-revalidate=3600, stale-if-error=86400`
         : quarter,
   );

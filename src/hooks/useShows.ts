@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { isListed } from "@api/_lib/listingFacts";
+import { comingVenues, type ListedVenue } from "@api/_lib/venueList";
 import { useAccount } from "@/hooks/useAccount";
 import { supabase } from "@/integrations/supabase/client";
 import { SIGN_IN_ON, signOut } from "@/lib/account";
@@ -145,6 +146,15 @@ export function useEventDates(recurringId: string | null | undefined): EventDate
     },
   });
   return data ?? [];
+}
+
+/** Every venue with a show coming up on any date, by name. Open to everyone, like the venues' own pages. */
+export function useVenues() {
+  return useQuery({
+    queryKey: ["venues"],
+    staleTime: FIVE_MINUTES,
+    queryFn: () => (HAS_SHARED_SHOWS ? readApi<ListedVenue[]>("/api/listing?venues=1") : comingVenues(supabase, nycTonight(), new Date())),
+  });
 }
 
 /** A venue and its coming shows, or null when there is no such venue. */

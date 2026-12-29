@@ -20,6 +20,7 @@ import SearchPage from "@/pages/SearchPage";
 import ShowPage from "@/pages/ShowPage";
 import TonightPage from "@/pages/TonightPage";
 import VenuePage from "@/pages/VenuePage";
+import VenuesPage from "@/pages/VenuesPage";
 import WeekPage from "@/pages/WeekPage";
 import WorthPage from "@/pages/WorthPage";
 
@@ -53,6 +54,7 @@ const App = () => (
                 <Route path="/feedback" element={<FeedbackPage />} />
                 <Route path="/privacy" element={<Privacy />} />
                 <Route path="/event/:eventId/:eventSlug?" element={<ShowPage />} />
+                <Route path="/venues" element={<VenuesPage />} />
                 <Route path="/venue/:venueId/:venueSlug?" element={<VenueRoute />} />
                 {GUIDES.map(({ path }) => (
                   <Route key={path} path={path} element={<GuidePage />} />

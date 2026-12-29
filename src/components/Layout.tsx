@@ -24,7 +24,8 @@ const NAV = [
   { to: "/tonight", label: "Tonight" },
   { to: "/week", label: "This week" },
   { to: JAMS.path, label: "Open mics", more: " and jams" },
-  { to: "/picks", label: "Picks for you" },
+  { to: "/venues", label: "Venues" },
+  { to: "/picks", label: "Picks", more: " for you" },
 ];
 
 const TABS: { to: string; label: string; Icon: LucideIcon }[] = [
@@ -36,6 +37,7 @@ const TABS: { to: string; label: string; Icon: LucideIcon }[] = [
 ];
 
 const FOOTER = [
+  { to: "/venues", label: "All venues" },
   { to: JAMS.path, label: "Open mics and jams" },
   { to: FREE_BROOKLYN.path, label: "Free in Brooklyn tonight" },
   { to: "/worth-going-out", label: "Worth going out for" },
@@ -73,7 +75,7 @@ function Header() {
             }
           >
             {label}
-            {more && <span className="whitespace-pre max-lg:hidden">{more}</span>}
+            {more && <span className="whitespace-pre max-[1399px]:hidden">{more}</span>}
           </NavLink>
         ))}
       </nav>

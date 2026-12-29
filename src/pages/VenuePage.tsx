@@ -1,4 +1,4 @@
-import { useParams } from "react-router-dom";
+import { Link, useParams } from "react-router-dom";
 import { byEvent } from "@api/_lib/eventDates";
 import { LoadError } from "@/components/LoadError";
 import { PageHead } from "@/components/PageHead";
@@ -54,6 +54,9 @@ export default function VenuePage() {
             <ShowRow key={dates[0].id} show={dates[0]} dates={dates} dated hideVenue />
           ))}
         </ul>
+        <Link to="/venues" className={`${LINK} mr-6 mt-6 inline-flex min-h-11 items-center`}>
+          All venues
+        </Link>
         <button type="button" onClick={() => openSheet({ name: "listing", about: venue.name })} className={`${LINK} mt-6 min-h-11`}>
           Correct or remove this listing
         </button>

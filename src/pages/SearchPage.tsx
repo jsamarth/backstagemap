@@ -1,16 +1,17 @@
 import { useDeferredValue, useEffect, useMemo, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { byEvent } from "@api/_lib/eventDates";
+import { findVenues } from "@api/_lib/venueList";
 import { LoadError } from "@/components/LoadError";
 import { ShowRow } from "@/components/ShowRow";
 import { SignInPrompt } from "@/components/SignInPrompt";
 import { Skeleton } from "@/components/Skeleton";
 import { usePageTitle } from "@/hooks/usePageTitle";
-import { useShows } from "@/hooks/useShows";
+import { useShows, useVenues } from "@/hooks/useShows";
 import { useSite } from "@/hooks/useSite";
 import { countHumanAction } from "@/lib/humanVisits";
-import { byVenue, plain, searchShows } from "@/lib/shows";
-import { H1, H2, option } from "@/lib/ui";
+import { byVenue, searchShows } from "@/lib/shows";
+import { H1, H2, LINK, option } from "@/lib/ui";
 import { venuePath } from "@/lib/utils";
 
 const MOST_SHOWS = 40;
@@ -26,15 +27,17 @@ export default function SearchPage() {
   const navigate = useNavigate();
   const [query, setQuery] = useState<string>(state?.query ?? "");
   const asked = useDeferredValue(query);
-  const { shows, isLoading, isLimited, loadFailed, retry } = useShows(tonight, null);
+  const { shows, isLoading: showsLoading, isLimited, loadFailed, retry } = useShows(tonight, null);
+  // Without an account the shows stop at tonight, but a venue can be found on any day.
+  const everyVenue = useVenues();
   usePageTitle("Search live music in NYC");
 
   const found = useMemo(() => byEvent(searchShows(shows, asked)), [shows, asked]);
-  const venues = useMemo(() => {
-    const words = plain(asked);
-    if (!words) return [];
-    return byVenue(shows).filter((v) => plain(v.venue.name).includes(words)).slice(0, MOST_VENUES);
-  }, [shows, asked]);
+  const venues = useMemo(
+    () => findVenues<{ id: string; name: string }>(everyVenue.data ?? byVenue(shows).map((v) => v.venue), asked).slice(0, MOST_VENUES),
+    [everyVenue.data, shows, asked],
+  );
+  const isLoading = showsLoading || everyVenue.isLoading;
   const searching = asked.trim() !== "";
   const ready = searching && !isLoading && !loadFailed;
   const nothing = !found.length && !venues.length;
@@ -63,6 +66,11 @@ export default function SearchPage() {
         }}
         className="w-full rounded-none border-[1.5px] border-foreground bg-background px-3.5 py-[13px] text-2xl font-extrabold stretch-tight placeholder:text-muted-foreground md:text-[32px]"
       />
+      {!searching && (
+        <Link to="/venues" className={`${LINK} mt-4 inline-flex min-h-11 items-center`}>
+          See all venues
+        </Link>
+      )}
       {loadFailed ? (
         <div className="-mx-4 md:-mx-7">
           <LoadError onRetry={retry} />
@@ -79,7 +87,7 @@ export default function SearchPage() {
               <section className="pt-9">
                 <h2 className={`${H2} pb-4`}>Venues</h2>
                 <div className="flex flex-wrap gap-1.5">
-                  {venues.map(({ venue }) => (
+                  {venues.map((venue) => (
                     <Link key={venue.id} to={venuePath(venue)} onClick={() => countHumanAction("open_venue")} className={`${option(false)} inline-flex items-center`}>
                       {venue.name}
                     </Link>

@@ -1,6 +1,7 @@
 import { GENRES, labelFromName } from "@api/_lib/listingFacts";
 import { isMusicVenue } from "@api/_lib/musicVenues";
 import { startTimes } from "@api/_lib/nights";
+import { plain } from "@api/_lib/venueList";
 import { areaName, boroughOf } from "@/lib/areas";
 import type { EventWithVenue } from "@/types";
 import { GENRE_LABELS } from "@/types";
@@ -201,10 +202,6 @@ export function searchShows(shows: EventWithVenue[], query: string): EventWithVe
     return words.every((w) => text.includes(w));
   });
 }
-
-/** Lowercase, without accents or curly quotes, so "barbes" finds "Barbès". */
-export const plain = (s: string) =>
-  s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[‘’]/g, "'").toLowerCase().replace(/\s+/g, " ").trim();
 
 // ── Pages people look for ────────────────────────────────────────────────────
 // Drawn by the app. The ones search engines read, such as /jazz/nyc, come from api/_lib/topics.ts.
