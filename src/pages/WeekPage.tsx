@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { Column, Columns, NothingHere } from "@/components/Columns";
 import { FilterStrip } from "@/components/FilterStrip";
 import { Highlight } from "@/components/Highlight";
+import { ListMap } from "@/components/ListMap";
 import { LoadError } from "@/components/LoadError";
 import { PageHead } from "@/components/PageHead";
 import { BARS_KEY } from "@/components/Price";
@@ -52,6 +53,7 @@ export default function WeekPage() {
         ]}
       />
       <FilterStrip shows={shows} />
+      {!loadFailed && <ListMap shows={shows} isLoading={isLoading} label={isLimited ? "Shows tonight" : "Shows this week"} />}
       {loadFailed ? (
         <LoadError onRetry={retry} />
       ) : (

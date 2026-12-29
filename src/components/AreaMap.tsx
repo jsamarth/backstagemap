@@ -22,10 +22,13 @@ interface AreaMapProps {
   onPickArea: (area: string) => void;
   venueId: string | null;
   onPickVenue: (id: string) => void;
+  /** A short map inside a page that scrolls: it starts further out, and scrolling past it doesn't move it. */
+  inPage?: boolean;
 }
 
 const NYC = { latitude: 40.7235, longitude: -73.965, zoom: 11.6 };
 const PHONE_ZOOM = 10.9;
+const IN_PAGE_ZOOM = 10.9;
 const NYC_LIMITS: [number, number, number, number] = [-74.5, 40.4, -73.5, 41.05];
 /** From this zoom on, every neighborhood shows its venues rather than one number. */
 const VENUE_ZOOM = 13.4;
@@ -48,7 +51,8 @@ function namesThatFit(map: MapRef, venues: { id: string; name: string; lng: numb
   return fits;
 }
 
-export function AreaMap({ shows, quietVenues, areas, onPickArea, venueId, onPickVenue }: AreaMapProps) {
+export function AreaMap({ shows, quietVenues, areas, onPickArea, venueId, onPickVenue, inPage }: AreaMapProps) {
+  const cityZoom = () => (inPage ? IN_PAGE_ZOOM : window.innerWidth < 768 ? PHONE_ZOOM : NYC.zoom);
   const { resolvedTheme } = useTheme();
   const { toast } = useToast();
   const mapRef = useRef<MapRef>(null);
@@ -110,7 +114,7 @@ export function AreaMap({ shows, quietVenues, areas, onPickArea, venueId, onPick
     shownKey.current = pickedKey;
     const box = boundsOf(shapes, areas);
     if (box) map.fitBounds(box, { padding: 48, maxZoom: 15.5, duration: 900 });
-    else map.flyTo({ center: [NYC.longitude, NYC.latitude], zoom: window.innerWidth < 768 ? PHONE_ZOOM : NYC.zoom, duration: 900 });
+    else map.flyTo({ center: [NYC.longitude, NYC.latitude], zoom: cityZoom(), duration: 900 });
     // `areas` is a new array on every change of filters; its contents are what matters.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ready, shapes, pickedKey]);
@@ -160,10 +164,11 @@ export function AreaMap({ shows, quietVenues, areas, onPickArea, venueId, onPick
       {style && (
         <ReactMap
           ref={mapRef}
-          initialViewState={{ ...NYC, zoom: window.innerWidth < 768 ? PHONE_ZOOM : NYC.zoom }}
+          initialViewState={{ ...NYC, zoom: cityZoom() }}
           style={{ position: "absolute", inset: 0, width: "100%", height: "100%" }}
           mapStyle={style}
           attributionControl={false}
+          cooperativeGestures={inPage}
           dragRotate={false}
           pitchWithRotate={false}
           minZoom={9.5}
@@ -202,7 +207,10 @@ export function AreaMap({ shows, quietVenues, areas, onPickArea, venueId, onPick
                     }}
                     className="grid min-h-9 min-w-9 place-items-center md:min-h-11 md:min-w-11"
                   >
-                    <span className="min-w-6 bg-foreground px-1 text-center text-base font-extrabold leading-6 text-background stretch-tight md:min-w-[30px] md:px-1.5 md:text-xl md:leading-[30px]">
+                    <span className={cn(
+                        "min-w-6 bg-foreground px-1 text-center text-base font-extrabold leading-6 text-background stretch-tight",
+                        !inPage && "md:min-w-[30px] md:px-1.5 md:text-xl md:leading-[30px]",
+                      )}>
                       {count}
                     </span>
                   </button>
@@ -303,7 +311,7 @@ export function AreaMap({ shows, quietVenues, areas, onPickArea, venueId, onPick
         </button>
       </div>
       {creditsOpen && (
-        <div className="absolute bottom-3 right-16 z-[5] w-64 space-y-1.5 border-2 border-foreground bg-background p-3.5 text-sm">
+        <div className="absolute bottom-3 right-16 z-[5] max-h-[calc(100%-1.5rem)] w-64 space-y-1.5 overflow-y-auto border-2 border-foreground bg-background p-3.5 text-sm">
           <Credit before="Map data ©" href="https://www.openstreetmap.org/copyright" after="contributors">OpenStreetMap</Credit>
           <Credit before="Map design ©" href="https://www.openmaptiles.org/">OpenMapTiles</Credit>
           <Credit before="Tiles by" href="https://openfreemap.org">OpenFreeMap</Credit>

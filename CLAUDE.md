@@ -28,6 +28,8 @@ Each page in `src/pages/` is a route (see `src/App.tsx`), inside `Layout` (heade
 - `useShows` loads lists through `api/shows.ts`, whose answers Vercel keeps for everyone (10 minutes), so a crowd doesn't reach the database. `bun run dev` and made-up previews ask Supabase directly, because `api/` isn't there. `useShow` / `useVenue` read one show or venue through `api/listing.ts`. `src/lib/shows.ts` filters, groups and searches them, and splits a night into afternoon, evening (6 PM) and late night (11 PM).
 - `useBookmarks` keeps saved shows in the browser, or in the `bookmarks` table for someone signed in. Signing in moves the browser's shows into the account. A show the scraper deletes also leaves the accounts that saved it. `useOpened` keeps opened shows, always in the browser. Picks are based on both.
 
+Tonight and This week show a short map above their lists (`src/components/ListMap.tsx`), whatever the filters. Picking a neighborhood on it filters the list.
+
 "Tonight" lasts until 3 AM in New York (`NIGHT_ENDS_HOUR` in `api/_lib/nights.ts`).
 
 ### Accounts
