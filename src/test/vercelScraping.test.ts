@@ -21,7 +21,7 @@ it("keeps the scraper out of everything Vercel serves, because its policy bans s
   );
   expect(served.length).toBeGreaterThan(3);
   for (const file of served) {
-    for (const scraper of ["pipeline.ts", "coverage.ts", "robots.ts"]) {
+    for (const scraper of ["pipeline.ts", "coverage.ts", "robots.ts", "findVenues.ts"]) {
       expect([...loads(file)], file).not.toContain(join(API, "_lib", scraper));
     }
   }

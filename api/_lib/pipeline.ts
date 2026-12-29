@@ -21,12 +21,15 @@ import {
   homepageSystemPrompt,
   htmlToText,
   identifyCalendarUrlsTool,
+  linksIn,
   mergeShows,
   nycToday,
   pageAbout,
   pageToText,
   resolveSubUrls,
   showKey,
+  showListPages,
+  sitemapUrls,
   spellOutClub,
   subUrlsSystemPrompt,
   viewcyTimesToNewYork,
@@ -56,6 +59,7 @@ import {
 import { serviceClient } from "./supabase.js";
 import { jamNames, saveJams } from "./jams.js";
 import { ALL_ITS_OWN, foldRecurring, setGenres } from "./recurring.js";
+import { fetchAll } from "./listings.js";
 import { mergeReason, recordVetting, vetShows, type Candidate } from "./vetting.js";
 import {
   REREAD,
@@ -90,7 +94,7 @@ export function openaiClient(): OpenAI {
   return new OpenAI({ apiKey });
 }
 
-async function fetchWithTimeout(url: string, init: RequestInit, ms: number): Promise<Response> {
+export async function fetchWithTimeout(url: string, init: RequestInit, ms: number): Promise<Response> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), ms);
   try {
@@ -100,7 +104,7 @@ async function fetchWithTimeout(url: string, init: RequestInit, ms: number): Pro
   }
 }
 
-function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
+export function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error(`${label} timed out after ${ms / 1000}s`)), ms);
     promise.then(
@@ -230,7 +234,7 @@ async function analyzeHomepage(openai: OpenAI, text: string, today: string) {
   return { events, urls };
 }
 
-async function analyzeCalendar(openai: OpenAI, venueName: string, text: string, today: string): Promise<unknown[]> {
+export async function analyzeCalendar(openai: OpenAI, venueName: string, text: string, today: string): Promise<unknown[]> {
   const completion = await openai.chat.completions.create({
     model: MODEL,
     temperature: 0,
@@ -251,11 +255,13 @@ type Clean = (raw: unknown[], text: string) => ExtractedEvent[];
 
 /** Checks what the model found against the page and against what we know about this venue. */
 async function cleanerFor(supabase: SupabaseClient, venue: { id: string; name: string }, today: string): Promise<Clean> {
-  const { data, error } = await supabase.from("venues").select("id, name, address").limit(1000);
-  // Without the list, only shows at another venue we know get through.
-  if (error) console.warn(`[pipeline] venue names failed for ${venue.name}: ${error.message}`);
+  const list = await fetchAll<KnownVenue>((from, to) => supabase.from("venues").select("id, name, address").order("id").range(from, to)).catch((err) => {
+    // Without the list, only shows at another venue we know get through.
+    console.warn(`[pipeline] venue names failed for ${venue.name}: ${(err as Error).message}`);
+    return [];
+  });
   const known = {
-    isHere: placeCheck(venue, (data ?? []) as KnownVenue[]),
+    isHere: placeCheck(venue, list),
     scheduleOf: (eventName: string) => scheduleOf(venue.id, eventName),
   };
   return (raw, text) => cleanEvents(raw, today, trustedText(venue.id, text), known);
@@ -286,6 +292,42 @@ export async function rereadWithBrowser(
     console.warn(`[pipeline] second look failed for ${source}: ${(err as Error).message}`);
     return null;
   }
+}
+
+/**
+ * Pages that list shows, found without the model: among the links of a page, or else in the site's
+ * sitemap. Some sites draw their menu with JavaScript, so their homepage seems to link nowhere.
+ */
+export async function findShowPages(text: string, url: string): Promise<string[]> {
+  let found = showListPages(linksIn(text), url);
+  if (found.length === 0) found = showListPages(await readSitemap(url), url);
+  const allowed = await Promise.all(found.map((u) => robotsAllow(u, USER_AGENT)));
+  return found.filter((_, i) => allowed[i]);
+}
+
+async function readSitemap(url: string): Promise<string[]> {
+  const read = async (address: string): Promise<string[]> => {
+    try {
+      if (!(await robotsAllow(address, USER_AGENT))) return [];
+      const res = await fetchWithTimeout(address, { headers: { "user-agent": USER_AGENT }, redirect: "follow" }, 8_000);
+      return res.ok ? sitemapUrls((await res.text()).slice(0, 2_000_000)) : [];
+    } catch {
+      return [];
+    }
+  };
+  const urls = await read(new URL("/sitemap.xml", url).toString());
+  // Large sites split it. The part about pages is the one with the calendar.
+  const part = urls.length > 0 && urls.every((u) => /\.xml\b/i.test(u)) ? (urls.find((u) => /page/i.test(u)) ?? urls[0]) : null;
+  return part && URL.canParse(part) && new URL(part).hostname.replace(/^www\./, "") === new URL(url).hostname.replace(/^www\./, "")
+    ? read(part)
+    : urls;
+}
+
+/** The pages to read after the homepage. Looks further when the model saw no calendar and the homepage lists no shows. */
+async function calendarPages(picked: string[], homeText: string, url: string, homeHasShows: boolean): Promise<string[]> {
+  const chosen = resolveSubUrls(picked, url);
+  if (homeHasShows || showListPages(chosen, url).length > 0) return chosen;
+  return resolveSubUrls([...(await findShowPages(homeText, url)), ...chosen], url);
 }
 
 /** A page on the venue's own site, by plain fetch only. Null when it can't or shouldn't be read. */
@@ -651,7 +693,7 @@ export async function processVenue(
   await upsertEvents(supabase, venue, homeEvents, venue.website_url, new Date().toISOString(), saved);
 
   // Follow up to 3 calendar pages the model pointed to.
-  const subUrls = readsOnePage(venue.id) ? [] : resolveSubUrls(homeResult.urls, venue.website_url);
+  const subUrls = readsOnePage(venue.id) ? [] : await calendarPages(homeResult.urls, home.text, venue.website_url, homeEvents.length > 0);
   let calendarEvents: ExtractedEvent[] = [];
   let calendarSource = venue.website_url;
   // Why a calendar page went unread, if one did.
@@ -772,11 +814,11 @@ export async function previewVenue(venueId?: string) {
   const check = await cleanerFor(supabase, venue, today);
   const home = await getPageText(supabase, venue.website_url);
   const homeResult = await analyzeHomepage(openai, home.text, today);
-  const subUrls = readsOnePage(venue.id) ? [] : resolveSubUrls(homeResult.urls, venue.website_url);
+  const homepageEvents = check(homeResult.events, home.text);
+  const subUrls = readsOnePage(venue.id) ? [] : await calendarPages(homeResult.urls, home.text, venue.website_url, homepageEvents.length > 0);
   let rawEvents = homeResult.events;
   let calendar: ExtractedEvent[] = [];
   let droppedAsUngrounded = 0;
-  const homepageEvents = check(homeResult.events, home.text);
   const pagesRead: PageRead[] = [{ url: venue.website_url, text: home.text, about: home.about }];
   const readByFetch = new Set(home.provider === "fetch" ? [venue.website_url] : []);
   if (subUrls.length > 0) {
@@ -934,7 +976,8 @@ export async function runScrapeBatch({ limit, concurrency, budgetMs, venueId }: 
         } else if (deferred) {
           await supabase
             .from("venues")
-            .update({ last_scraped_at: deferredScrapedAt(venue.scrape_status, now) })
+            // The note also replaces an old Apify error, which would make the venue due again at once.
+            .update({ last_scraped_at: deferredScrapedAt(venue.scrape_status, now), scrape_error: message.slice(0, 1000) })
             .eq("id", venue.id);
         } else {
           await recordFailure(supabase, venue, message);

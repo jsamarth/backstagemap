@@ -60,6 +60,12 @@ The site shows "Free" or an amount with confidence bars, or "Check venue for pri
 
 `api/_lib/scrapeRules.ts` turns UTC times in page data into New York times, and works out the dates of nights that a page only calls "Mondays" or "1st & 3rd Mondays" (`repeatingDates`). A run such as "Jan 12 - Jan 17" is listed on each night, up to a week; of a longer range only the two days it names (`runDates`). A show that a calendar lists at another venue we know is dropped (`placeCheck`). What we know about single venues, such as a calendar that is years old, is in `api/_lib/venueRules.ts`.
 
+### Finding places we don't list
+
+The `find-venues` task goes through `api/_lib/nycPlaces.json`: every open bar, club and music space in the city that has a website, from Overture Maps (never Google, whose terms don't allow storing it). It adds a place only when its own site lists a coming music show and gives the address we have. `api/_lib/findVenues.ts` explains the rest. What it added, and the "leads" that name music but list nothing we can read, are in `scrape_logs` under `find_venues`. When every place is done it rests for 30 days. After changing the list, change `LIST`. A venue deleted on purpose must go into `EXCLUDED_VENUES`, or it comes back.
+
+A scrape whose homepage shows no calendar looks for one itself, among the page's links and in the site's sitemap (`findShowPages`).
+
 ### Only music is listed
 
 DJ nights and karaoke count as music. Before a scrape saves its shows, `api/_lib/vetting.ts` asks a model, in a call of its own, what kind of event each one is. What isn't music is saved with a `hidden_reason` that starts with "Vetting: ", so it stays off the site and a wrong call can be found and undone. Reasons from the performer check stay. The `vet-listings` task runs twice an hour for venues whose last scrape wasn't vetted. After changing the prompt or rules, move `RULES_SINCE` in that file up, and every venue is vetted again. `isNotAShow` in `api/_lib/listingFacts.ts` holds names that settle it alone, such as "$1 Wing Mondays", and the app uses it too.
