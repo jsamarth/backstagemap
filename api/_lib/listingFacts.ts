@@ -190,13 +190,15 @@ export function isNotAShow(name: string): boolean {
 export function weeklyDay(name: string): string | null {
   // These are bands.
   if (/\bhappy mondays\b|\bthe sundays\b/i.test(name)) return null;
-  const days = new Set([...name.matchAll(/\b((?:mon|tues|wednes|thurs|fri|satur|sun)day)s\b/gi)].map((m) => m[1].toLowerCase()));
+  const days = new Set(
+    [...name.matchAll(/\b((?:mon|tues|wednes|thurs|fri|satur|sun)day)s\b|\bevery ((?:mon|tues|wednes|thurs|fri|satur|sun)day)\b/gi)].map((m) => (m[1] ?? m[2]).toLowerCase()),
+  );
   return days.size === 1 ? [...days][0] : null;
 }
 
 /** A weekly night on the wrong day, such as "Friday Night Live Music" on a Wednesday. */
 export function isWrongNight(name: string, date: string): boolean {
-  const said = name.match(/^\s*(\w+day) (?:night|(?:artist )?showcase)\b/i)?.[1] ?? weeklyDay(name);
+  const said = name.match(/^\s*(\w+day) (?:night|(?:artist )?showcase|open (?:decks|mic|jam))\b/i)?.[1] ?? weeklyDay(name);
   const night = WEEKDAYS.indexOf(said?.toLowerCase() ?? "");
   if (night < 0) return false;
   const day = new Date(`${date}T12:00:00Z`).getUTCDay();

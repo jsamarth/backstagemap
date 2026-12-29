@@ -724,14 +724,17 @@ export async function processVenue(
     }
   }
 
-  if (homeEvents.length + calendarEvents.length === 0 && !calendarSkipped) {
+  // A New Year's party without music, say, is no sign that we could read the venue's calendar.
+  if ([...homeEvents, ...calendarEvents].every((e) => saved.hidden?.get(showKey(e))) && !calendarSkipped) {
     const second = await rereadWithBrowser(supabase, openai, venue, subUrls, readByFetch, today, check);
     if (second) {
-      calendarEvents = second.events.map((e) => withSavedPrice(e, saved.prices.get(showKey(e)), new Date(startedAt)));
+      const known = calendarEvents;
+      const found = second.events.map((e) => withSavedPrice(e, saved.prices.get(showKey(e)), new Date(startedAt)));
       calendarSource = second.source;
       pagesRead.push({ url: second.source, text: second.text });
-      allVetted = (await vet(openai, venue, calendarEvents, second.text, saved)) && allVetted;
-      await upsertEvents(supabase, venue, calendarEvents, second.source, new Date().toISOString(), saved);
+      allVetted = (await vet(openai, venue, found, second.text, saved)) && allVetted;
+      await upsertEvents(supabase, venue, found, second.source, new Date().toISOString(), saved);
+      calendarEvents = mergeShows([...known, ...found]);
     }
   }
 
