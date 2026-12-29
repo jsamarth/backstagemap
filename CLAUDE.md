@@ -15,6 +15,8 @@ bun run test:e2e     # Run the Playwright browser and security tests against tha
 bun tests/load.ts    # Send a crowd, some signing in, at that database (never at the live site: Vercel forbids load tests)
 ```
 
+`.github/workflows/tests.yml` runs the linter, the unit tests, the build and the browser tests on every pull request and on `main`.
+
 ## Architecture
 
 **BackstageMap** is a single-page React app for discovering music events in NYC. The stack is React 18 + TypeScript + Vite, with Supabase as the backend (PostgreSQL + PostGIS), Tailwind CSS + shadcn/ui for styling, react-map-gl + MapLibre for the map, and TanStack React Query for data fetching.
@@ -48,9 +50,13 @@ The Share button gives `backstagemap.com/s/<code>`. The code is the start of the
 
 ### Counting what visitors do
 
-`src/lib/humanVisits.ts` lists every action the site counts. `countHumanAction` sends it to Google Analytics and, for some, adds to our own `daily_usage` totals; `countSight` reports places people get stuck, such as a page with no shows. Add new buttons to that list, and keep `src/pages/Privacy.tsx` accurate when what is sent changes.
+`src/lib/humanVisits.ts` lists every action the site counts. `countHumanAction` sends it to Google Analytics and, for some, adds to our own `daily_usage` totals; `countSight` reports what happens to them: places they get stuck, such as a page with no shows, and how a sign-in ended. Add new buttons to that list, and keep `src/pages/Privacy.tsx` accurate when what is sent changes.
 
 Google Analytics and screen recordings (Microsoft Clarity) load only through `src/lib/consent.ts`, which follows the visitor's country (`api/country.ts`). In the US, Analytics is always on. In Europe, the UK or an unknown country it waits for a yes. Elsewhere it is on until turned off. Recordings always wait for a yes, and Global Privacy Control turns both off. `src/lib/consentPanel.ts` asks on arrival, on the plain pages too, and must never suggest a choice that a visitor doesn't have. Never load either another way. Text people type must stay out of page addresses, because recordings and analytics include them.
+
+### When the site breaks
+
+`src/lib/browserErrors.ts` reports errors in our own scripts, and lists that don't load, to the `browser_errors` table. It leaves out what `isCounted` leaves out, and never says who the visitor was. `api/health.ts` gives only their number, and the daily `health-check.yml` workflow fails when there were any in the last day, so GitHub emails. To see them: `select * from public.browser_errors order by hour desc;`
 
 ### Prices
 

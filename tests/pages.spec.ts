@@ -287,3 +287,16 @@ test("follows a visit from an ad across pages, whatever the cookie answer", asyn
   });
   await expect.poll(() => steps.at(-1)).toBe("stayed_30s");
 });
+
+test("a list that doesn't load is reported, and the health check gives the number", async ({ page, request }) => {
+  const errors = async () => (await (await request.get("/api/health")).json()).browserErrorsLastDay;
+  expect(await errors()).toEqual(expect.any(Number));
+
+  await page.addInitScript(() => Object.defineProperty(navigator, "webdriver", { get: () => false }));
+  await page.route("**/api/shows?**", (route) => route.fulfill({ status: 500, body: "down" }));
+  const report = page.waitForRequest("**/rpc/record_browser_error");
+  await page.goto("/tonight");
+  expect((await report).postDataJSON()).toEqual({ p_message: "The shows didn't load", p_place: "", p_page: "/tonight" });
+  await expect(page.getByRole("heading", { name: "We couldn't load the shows" })).toBeVisible();
+  await expect.poll(errors).toBeGreaterThan(0);
+});

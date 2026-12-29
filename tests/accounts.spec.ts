@@ -122,7 +122,19 @@ async function playGoogle(page: Page, answer: (asked: URLSearchParams) => Record
   return asked;
 }
 
+/** What the site told Google Analytics about signing in. Call countAsPerson first. */
+const signInEvents = (page: Page) =>
+  page.evaluate(() =>
+    ((window as unknown as { dataLayer?: IArguments[] }).dataLayer ?? []).filter((a) => a[0] === "event" && /sign_in/.test(a[1])).map((a) => a[1]),
+  );
+const countAsPerson = (page: Page) =>
+  page.addInitScript(() => {
+    Object.defineProperty(navigator, "webdriver", { get: () => false });
+    localStorage.setItem("backstagemap_choices", JSON.stringify({ analytics: true, recordings: false }));
+  });
+
 test("signing in with Google returns to the same night, now open", async ({ page }) => {
+  await countAsPerson(page);
   const session = await newSession();
   const asked = await playGoogle(page, (p) => ({ code: "one-time", state: p.get("state")! }));
   const traded: Record<string, string>[] = [];
@@ -142,6 +154,7 @@ test("signing in with Google returns to the same night, now open", async ({ page
   await expect(main(page).getByText("Tomorrow Session")).toBeVisible();
   await expect(page).toHaveURL("/tonight");
   await expect(page.getByRole("status").getByText("You're signed in", { exact: true })).toBeVisible();
+  await expect.poll(() => signInEvents(page), "once, and only on the way back").toEqual(["finish_sign_in"]);
 
   const hash = (text: string, as: "hex" | "base64url") => createHash("sha256").update(text).digest(as);
   expect(asked).toHaveLength(1);
@@ -162,6 +175,7 @@ test("signing in with Google returns to the same night, now open", async ({ page
 });
 
 test("changing your mind, or an answer that isn't ours, signs nobody in", async ({ page }) => {
+  await countAsPerson(page);
   let sent = 0;
   await page.route("**/api/google", (route) => (sent++, route.fulfill({ json: { token: "x" } })));
   let answer: Record<string, string> = { error: "access_denied" };
@@ -175,9 +189,11 @@ test("changing your mind, or an answer that isn't ours, signs nobody in", async 
   };
   await start();
   await expect(page.getByText("Sign-in didn't work")).toHaveCount(0);
+  expect(await signInEvents(page), "changing your mind is not a failure").toEqual([]);
   answer = { code: "stolen", state: "someone else's" };
   await start();
   await expect(page.getByRole("status").getByText("Sign-in didn't work", { exact: true })).toBeVisible();
+  await expect.poll(() => signInEvents(page)).toEqual(["sign_in_failed"]);
   // Opened by hand, the address does nothing.
   await page.goto("/signed-in?code=x&state=y");
   await expect(page).toHaveURL("/");

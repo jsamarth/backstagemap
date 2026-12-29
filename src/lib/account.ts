@@ -7,6 +7,8 @@
 import type { Session } from "@supabase/supabase-js";
 import { toast } from "@/hooks/use-toast";
 import { supabase } from "@/integrations/supabase/client";
+import { analyticsRule } from "@/lib/consent";
+import { countSight, type Sight } from "@/lib/humanVisits";
 import type { Filters } from "@/lib/shows";
 
 export interface Account {
@@ -113,6 +115,9 @@ function takeAttempt(): Attempt | null {
   }
 }
 
+/** Waits for the page's own start of Google Analytics, because the visitor has only just come back to the site. */
+const countOutcome = (outcome: Sight) => void analyticsRule().then(() => countSight(outcome));
+
 /** Call once as the app loads. On the way back from Google it returns to the page the visitor left, signed in. */
 export async function finishSignIn() {
   if (window.location.pathname !== "/signed-in") return;
@@ -138,11 +143,13 @@ export async function finishSignIn() {
     const { token } = await res.json();
     const { error } = await supabase.auth.signInWithIdToken({ provider: "google", token, nonce: attempt.nonce });
     if (error) throw error;
+    countOutcome("finish_sign_in");
     toast({ title: "You're signed in", description: "Every coming night is open, and your saved shows follow you." });
   } catch (err) {
     console.error(err);
     const { data } = await supabase.auth.getSession();
     setAccount(data.session && accountOf(data.session));
+    countOutcome("sign_in_failed");
     toast({ title: "Sign-in didn't work", description: "Please try again.", variant: "destructive" });
   } finally {
     isFinishing = false;

@@ -89,9 +89,14 @@ export default function Privacy() {
               open for 30 seconds and for two minutes, and when you open a show, a venue or a source link. Your browser
               keeps track of this until you close the tab. The totals don't say who you are.
             </p>
+            <p>
+              If something on the site breaks in your browser, it sends us the error message, where in our code it
+              happened and which kind of page you were on, such as a show's page. We take web links' details and email
+              addresses out of the message, store nothing about who you are with it, and delete it after 30 days.
+            </p>
             {/* These links load the page afresh, because Google Analytics can't be stopped once it runs. */}
             <p>
-              To leave your browser out of these daily totals, Google Analytics and recordings,{" "}
+              To leave your browser out of these totals, error reports, Google Analytics and recordings,{" "}
               <a href="/?count=off" className="underline">open this link</a>.
             </p>
           </Section>
@@ -118,7 +123,7 @@ export default function Privacy() {
               <External href="https://policies.google.com/technologies/partner-sites">Google Analytics 4</External> tells
               us which pages are visited, roughly where visitors are, how long visits last, which ad or shared link they came from and
               which devices people use. We also send it what people do here, such as opening a show, changing a filter,
-              saving, sharing or starting to sign in, the words typed into search, and when a page has nothing to show or needs an account. We never
+              saving, sharing or signing in and whether that worked, the words typed into search, and when a page has nothing to show or needs an account. We never
               send it your email address or what you write in our forms. It sets cookies to tell visitors and visits apart.
             </p>
             <p>
