@@ -955,10 +955,10 @@ export async function runScrapeBatch({ limit, concurrency, budgetMs, venueId }: 
   if (due.error) throw new Error(`Venue query failed: ${due.error.message}`);
   const rereads = (v: DueVenue) => REREAD.includes(v.id) && v.last_scraped_at !== null && v.last_scraped_at < RULES_SINCE;
   const byTurn = prioritizeVenues((due.data ?? []) as DueVenue[]);
-  // New places first, because until their first read they have no shows at all. Then rereads. Where the
+  // New places go ahead of others, because until their first read they have no shows at all. Where the
   // map is emptiest goes ahead of the rest.
   const place = (v: DueVenue) =>
-    v.last_scraped_at === null ? (isMusicVenue(v.name) || isQuietArea(v.address ?? null) ? 0 : 2) : rereads(v) ? 1 : isQuietArea(v.address ?? null) ? 3 : 4;
+    v.last_scraped_at === null ? (isMusicVenue(v.name) || isQuietArea(v.address ?? null) ? 0 : 3) : rereads(v) ? 1 : isQuietArea(v.address ?? null) ? 2 : 4;
   const venues = [...byTurn].sort((a, b) => place(a) - place(b)).slice(0, limit);
 
   // Claim the batch first so an overlapping run picks different venues.

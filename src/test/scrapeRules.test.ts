@@ -325,3 +325,16 @@ describe("prompts", () => {
     expect(p).toContain("Broadway");
   });
 });
+
+describe("karaoke by the room", () => {
+  const nights = ["2026-12-31", "2027-01-01", "2027-01-02", "2027-01-03", "2027-01-04"].map((date) => ({
+    event_name: "Karaoke", date, event_type: "live_band", is_music_event: true, when_text: "daily",
+  }));
+  const page = "Karaoke daily, December 31, January 1, January 2, January 3, January 4.";
+
+  it("isn't a show when the page rents private rooms every day", () => {
+    expect(cleanEvents(nights, "2026-12-29", `${page} Private karaoke rooms`)).toEqual([]);
+    expect(cleanEvents(nights, "2026-12-29", page)).toHaveLength(5);
+    expect(cleanEvents(nights.slice(0, 2), "2026-12-29", `${page} Private karaoke rooms`)).toHaveLength(2);
+  });
+});

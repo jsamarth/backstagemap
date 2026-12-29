@@ -2,6 +2,7 @@
 // it differently. One copy is hidden, not deleted, with the reason in events.hidden_reason.
 
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { weeklyDay } from "./listingFacts.js";
 import { fetchAll } from "./listings.js";
 import { normalizeName } from "./scrapeRules.js";
 import { isUnplaced, scheduleOf } from "./venueRules.js";
@@ -46,6 +47,8 @@ function isSameShow(a: RepeatRow, b: RepeatRow): boolean {
   const [short, long] = [wordsOf(nameOf(a)), wordsOf(nameOf(b))].sort((x, y) => x.size - y.size);
   if (short.size === 0 || ![...short].every((w) => long.has(w))) return false;
   if (!a.time_start || !b.time_start) return true;
+  // One page says when "Showtime Fridays" opens, another when it fills up.
+  if (short.size >= 2 && weeklyDay(a.event_name) && weeklyDay(a.event_name) === weeklyDay(b.event_name)) return true;
   const apart = Math.abs(minutes(a.time_start) - minutes(b.time_start));
   // Doors and showtime are often listed as two shows. One word, such as "Karaoke", is too little to tell.
   return apart === 0 || (apart <= 60 && short.size >= 2);

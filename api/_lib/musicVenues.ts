@@ -50,8 +50,8 @@ export function prioritizeVenues<T extends Prioritized>(venues: T[]): T[] {
   return [...venues].sort((a, b) => rank(a) - rank(b) || last(a) - last(b));
 }
 
-/** Staten Island, Queens and the Bronx, where we list the least, by postal code. */
-export const isQuietArea = (address: string | null): boolean => /\b(?:10[34]|11[0134]|116)\d\d\b(?!.*\d)/.test(address ?? "");
+/** Staten Island, Queens, the Bronx and Greenpoint, where we list the least, by postal code. */
+export const isQuietArea = (address: string | null): boolean => /\b(?:10[34]\d\d|11[0134]\d\d|116\d\d|11222)\b(?!.*\d)/.test(address ?? "");
 
 // Rooms that only book one kind of music, for listings that name no genre themselves.
 const VENUE_GENRES: [string, Genre][] = [
