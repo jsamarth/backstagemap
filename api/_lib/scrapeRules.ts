@@ -787,6 +787,15 @@ function isGuessedDay(name: string, date: string, when: string | null, source: s
   return FULL_DATE.test(source) || !new RegExp(`\\b0?${Number(date.slice(8))}(?:st|nd|rd|th)?\\b`).test(source);
 }
 
+const PRIVATE_ROOMS = /\bprivate (?:karaoke )?(?:rooms?|suites?)\b/i;
+
+/** Karaoke by the room, open nearly every day, is something to book, not a night to go to. */
+function withoutRoomKaraoke(shows: ExtractedEvent[], source: string): ExtractedEvent[] {
+  const isPlain = (e: ExtractedEvent) => /^\W*(?:private )?karaoke(?: rooms?)?\W*$/i.test(e.event_name);
+  const days = new Set(shows.filter(isPlain).map((e) => weekdayOf(e.date)));
+  return days.size >= 5 && PRIVATE_ROOMS.test(source) ? shows.filter((e) => !isPlain(e)) : shows;
+}
+
 /** What we know about a venue that its page doesn't make clear. */
 export type VenueCheck = {
   /** False for a show that the venue's calendar lists at another place. */
@@ -846,5 +855,5 @@ export function cleanEvents(
       });
     }
   }
-  return mergeShows(out);
+  return withoutRoomKaraoke(mergeShows(out), sourceText ?? "");
 }

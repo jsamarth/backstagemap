@@ -46,9 +46,9 @@ describe("prioritizeVenues", () => {
 });
 
 describe("isQuietArea", () => {
-  it("knows Queens, Staten Island and the Bronx by postal code", () => {
-    const quiet = ["3 Hyatt St, Staten Island, NY 10301", "438 E 163rd St, Bronx, NY 10451", "31-06 Broadway, New York, NY 11106", "85-09 Northern Blvd, Flushing, NY 11370"];
+  it("knows Queens, Staten Island, the Bronx and Greenpoint by postal code", () => {
+    const quiet = ["3 Hyatt St, Staten Island, NY 10301", "438 E 163rd St, Bronx, NY 10451", "31-06 Broadway, New York, NY 11106", "85-09 Northern Blvd, Flushing, NY 11370", "261 Driggs Ave, Brooklyn, NY 11222"];
     expect(quiet.every(isQuietArea)).toBe(true);
-    expect(["261 Driggs Ave, Brooklyn, NY 11222", "11301 Broadway, New York, NY 10002", null].some(isQuietArea)).toBe(false);
+    expect(["66 N 6th St, Brooklyn, NY 11249", "11301 Broadway, New York, NY 10002", null].some(isQuietArea)).toBe(false);
   });
 });

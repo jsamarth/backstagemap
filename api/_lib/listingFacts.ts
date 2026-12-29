@@ -171,7 +171,7 @@ const NOT_MUSIC = new RegExp(
   [
     `\\$\\d+(?:\\.\\d\\d)? ${FOOD}\\b`,
     `\\b${FOOD} (?:mon|tues|wednes|thurs|fri|satur|sun)days?\\b`,
-    "\\b(?:trivia|bingo|spelling bee|watch part(?:y|ies)|puppet show|movie night|film screening|story ?(?:slam|collider)|poetry slam|speed dating|swingers party|stand-?up comedy|comedy (?:night|show|hour|open mic)|(?:chess|video game|smash bros\\.?|ping pong|pool|poker)[^|]{0,20} tournament)\\b",
+    "\\b(?:trivia|bingo|spelling bee|watch part(?:y|ies)|puppet show|movie night|(?:film|movie) screening|story ?(?:slam|collider)|poetry slam|speed dating|swingers party|stand-?up comedy|comedy (?:night|show|hour|open mic)|(?:chess|video game|smash bros\\.?|ping pong|pool|poker)[^|]{0,20} tournament)\\b",
     "^\\s*(?:happy )?(?:valentine['’]?s day|st\\.? patrick['’]?s day|(?:inter)?national [\\w'’ ]+ day|cinco de mayo|(?:mother|father)['’]?s day)\\s*$",
   ].join("|"),
   "i",
@@ -182,8 +182,9 @@ const NOT_MUSIC = new RegExp(
  * that the model takes for shows, such as "This Week's Lineup". The vetting step (vetting.ts) decides the rest.
  */
 export function isNotAShow(name: string): boolean {
+  if (/\bmusic bingo\b/i.test(name)) return true;
   if (NOT_MUSIC.test(name) && !SAYS_MUSIC.test(name)) return true;
-  return /^\s*(?:this week['’]?s? line-?up|open for (?:cocktails|drinks|dinner|brunch|lunch)|closed\b.*|family bowl|open for bowling!?|vip bowling lane add[- ]on.*|rehearsal|.*\bwatch party)\s*$/i.test(name);
+  return /^\s*(?:this week['’]?s? line-?up|open for (?:cocktails|drinks|dinner|brunch|lunch)|closed\b.*|family bowl|open for bowling!?|vip bowling lane add[- ]on.*|rehearsal|game day|dj energy|.*\bwatch party)\s*$/i.test(name);
 }
 
 /** The day of a weekly night that its name gives, such as "Wednesday" for "Latin Wednesdays". */
@@ -191,7 +192,7 @@ export function weeklyDay(name: string): string | null {
   // These are bands.
   if (/\bhappy mondays\b|\bthe sundays\b/i.test(name)) return null;
   const days = new Set(
-    [...name.matchAll(/\b((?:mon|tues|wednes|thurs|fri|satur|sun)day)s\b|\bevery ((?:mon|tues|wednes|thurs|fri|satur|sun)day)\b/gi)].map((m) => (m[1] ?? m[2]).toLowerCase()),
+    [...name.matchAll(/\b((?:mon|tues|wednes|thurs|fri|satur|sun)day)s\b|\b(?:every|karaoke) ((?:mon|tues|wednes|thurs|fri|satur|sun)day)\b/gi)].map((m) => (m[1] ?? m[2]).toLowerCase()),
   );
   return days.size === 1 ? [...days][0] : null;
 }

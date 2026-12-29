@@ -100,7 +100,7 @@ describe("shows at another place", () => {
 
 describe("listings that aren't shows", () => {
   it("spots headings and notices", () => {
-    for (const name of ["This Week’s Lineup", "Open for Cocktails", "Closed", "Superbowl watch party"]) {
+    for (const name of ["This Week’s Lineup", "Open for Cocktails", "Closed", "Superbowl watch party", "Game Day", "Music Bingo Tuesdays", "Frozen Movie Screening & Sing-Along"]) {
       expect(isNotAShow(name)).toBe(true);
     }
     for (const name of ["Live Music", "Open Decks w/ Steen"]) expect(isNotAShow(name)).toBe(false);
@@ -113,6 +113,7 @@ describe("listings that aren't shows", () => {
     expect(isWrongNight("Friday Artist Showcase @ Unveiled", "2027-01-06")).toBe(true);
     expect(isWrongNight("Friday Artist Showcase @ Unveiled", "2027-01-08")).toBe(false);
     expect(isWrongNight("THURSDAY: Full City Devolucion", "2027-01-19")).toBe(false);
+    expect(isWrongNight("Karaoke Wednesday", "2027-01-04")).toBe(true);
     expect(isWrongNight("Latin Wednesdays", "2026-12-28")).toBe(true);
     expect(isWrongNight("Latin Wednesdays", "2026-12-30")).toBe(false);
     expect(isWrongNight("Happy Mondays", "2026-12-30")).toBe(false);

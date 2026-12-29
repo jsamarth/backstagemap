@@ -47,6 +47,11 @@ const RULES: Record<string, VenueRule> = {
   // A shop that sells karaoke machines, and a bar in East Durham, two hours north of the city. Checked 2026-12-29.
   "dd0c4e2f-b104-4231-b551-1b01838e9938": { noShows: true },
   "8309bcba-f238-468f-8753-97e99837b9e6": { noShows: true },
+  // A choir that sings in other halls, and a second pin for LPR. Checked 2026-12-29.
+  "69e0c5ff-66f5-4dd5-b8a5-53e102fb523a": { noShows: true },
+  "eae75b32-9799-463c-8336-67af2a6af2ae": { noShows: true },
+  // Rewind: "Private karaoke rooms", to book. Checked 2026-12-29.
+  "e66cae3b-072b-4fdb-96d6-97d688db5600": { noShows: true },
   // Flairmaison: its page says "Every Monday". Checked 2026-12-29.
   "75eedd5d-2136-4902-8089-d8ab341d78fe": { nights: [{ name: /\blofi jazz remix\b/i, when: "Mondays", as: "LoFi Jazz Remix Night" }] },
   // Jalopy: its homepage names no shows and links here for them. Checked 2026-12-29.
@@ -84,7 +89,7 @@ export const isUnplaced = (venueId: string, parsedAt: string | null): boolean =>
   venueId === "648cd017-595d-409e-848d-d9625a9c9d68" && (parsedAt ?? "") < "2026-12-29T14:05";
 
 /** Before this moment the scraper didn't know these rules, so what it saved then can be wrong. */
-export const RULES_SINCE = "2026-12-29T20:20:00.000Z";
+export const RULES_SINCE = "2026-12-29T21:00:00.000Z";
 
 /**
  * Venues to read once more after RULES_SINCE, ahead of their turn.
@@ -92,23 +97,21 @@ export const RULES_SINCE = "2026-12-29T20:20:00.000Z";
  */
 export const REREAD = [
   "72e92ea4-0cd8-4f2d-974a-325ebe688d40", // Jalopy: still an open mic on Saturdays, and its calendar is on another site
-  "75eedd5d-2136-4902-8089-d8ab341d78fe", // Flairmaison: a Monday night on Saturday
-  "c291e499-aa5b-4185-bb9d-74a64c32d800", // Casanara: shows without a time were listed at midnight
-  "e2cec633-19aa-4af6-a840-c56691cba56a", // Union Hall: comedy got through as music
+  "e66cae3b-072b-4fdb-96d6-97d688db5600", // Rewind: its karaoke is private rooms
+  "69e0c5ff-66f5-4dd5-b8a5-53e102fb523a", // Brooklyn Youth Chorus: listed concerts in other halls
+  "2b45c36b-6761-463f-9e09-114443f73291", // pinkFROG: not read since we know its calendar page
   // Read before a browser read waited for calendars that load late, and came up empty or failed:
   "403ff714-549c-4ca8-a50e-7aa7aa1fb9ea", // Warsaw
   "96135f3a-273b-40ee-b489-e7533e230d69", // Eavesdrop
   "926703df-4e1b-4f96-9a42-75988aeaf057", // Baker Falls
-  "ba30e7d1-8cb4-4e53-a085-2999f7bd949a", // Cellar Dog
   "1dd92c58-9a84-4752-951a-7134f3eeb2ae", // Jupiter Disco
   "038aec3a-dc36-46d3-a107-8db67a7c8ece", // Sid Gold's Request Room
   "2e96c3a8-0cfa-4d01-93e9-bdf72b4c85c9", // Eris
-  "28ffd4b4-6035-4775-a58a-d4a606f68896", // Puerta Del Alma
   "648cd017-595d-409e-848d-d9625a9c9d68", // Music Hall of Williamsburg: listed shows at other venues
 ];
 
 /** True when finding no shows is a normal answer for this venue, so old ones can go at once. */
-export const canBeEmpty = (venueId: string): boolean => RULES[venueId]?.publicRoom !== undefined;
+export const canBeEmpty = (venueId: string): boolean => RULES[venueId]?.publicRoom !== undefined || RULES[venueId]?.noShows === true;
 
 const DAY = /^(?:Sun|Mon|Tue|Wed|Thu|Fri|Sat), [A-Z][a-z]{2} \d{1,2}, \d{4}$/;
 const CLOCK = /^\d{1,2}:\d{2} [AP]M\b/;
