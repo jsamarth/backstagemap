@@ -6,7 +6,7 @@ import { tonightNyc } from "./_lib/nights.js";
 import { buildHomePage, buildTopicPage, buildVenuePage, buildVenuesPage } from "./_lib/pages.js";
 import { SEO_EVENT_FIELDS, SITE_URL, buildEventMeta, eventUrl, renderHtml, type PageMeta, type SeoEvent } from "./_lib/seo.js";
 import { SHARE_TAGS, idsForCode } from "./_lib/shareLinks.js";
-import { VENUE_FIELDS } from "./_lib/showFields.js";
+import { VENUE_FIELDS, withShowFields } from "./_lib/showFields.js";
 import { findTopic } from "./_lib/topics.js";
 import { listingsClient } from "./_lib/supabase.js";
 import { comingVenues } from "./_lib/venueList.js";
@@ -39,13 +39,11 @@ async function loadTemplate(name: Template, req: VercelRequest): Promise<string>
 }
 
 async function eventPage(id: string): Promise<PageMeta | null> {
-  const { data, error } = await supabase
-    .from("shows")
-    .select(`${SEO_EVENT_FIELDS}, venues(${VENUE_FIELDS})`)
-    .eq("id", id)
-    .maybeSingle();
-  if (error) throw error;
-  return data && !data.hidden_reason ? buildEventMeta(data as unknown as SeoEvent) : null;
+  return withShowFields(async (fields) => {
+    const { data, error } = await supabase.from("shows").select(`${fields}, venues(${VENUE_FIELDS})`).eq("id", id).maybeSingle();
+    if (error) throw error;
+    return data && !data.hidden_reason ? buildEventMeta(data as unknown as SeoEvent) : null;
+  }, SEO_EVENT_FIELDS);
 }
 
 /** The full address behind a short link (see shareLinks.ts), or null when its show is gone. */
@@ -68,10 +66,15 @@ async function venuePage(id: string, tonight: string, now: Date): Promise<PageMe
   const { data: venue, error } = await supabase.from("venues").select(VENUE_FIELDS).eq("id", id).maybeSingle();
   if (error) throw error;
   if (!venue) return null;
-  const shows = () => supabase.from("shows").select(SEO_EVENT_FIELDS).eq("venue_id", id).is("hidden_reason", null);
+  const shows = (past: boolean) => withShowFields(async (fields) => {
+    const query = supabase.from("shows").select(fields).eq("venue_id", id).is("hidden_reason", null);
+    const result = await (past ? query.lt("date", tonight).order("date", { ascending: false }).limit(5) : query.gte("date", tonight).order("date").limit(100));
+    if (result.error) throw result.error;
+    return result;
+  }, SEO_EVENT_FIELDS);
   const [upcoming, past, city] = await Promise.all([
-    shows().gte("date", tonight).order("date").limit(100),
-    shows().lt("date", tonight).order("date", { ascending: false }).limit(5),
+    shows(false),
+    shows(true),
     comingShows(supabase, tonight),
   ]);
   if (upcoming.error) throw upcoming.error;
@@ -88,7 +91,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   const now = new Date();
   const tonight = tonightNyc(now);
   // "?map=1" opens a venue on the map instead of its page.
-  const plain = !IS_SAMPLE && (type === "topic" || (type === "venue" && !req.query.map));
+  const plain = !IS_SAMPLE && (type === "topic" || (type === "venue" && !req.query.map && !req.query.calendar));
 
   let template: string;
   try {

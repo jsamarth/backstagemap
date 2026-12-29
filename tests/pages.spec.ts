@@ -279,7 +279,7 @@ test("follows a visit from an ad across pages, whatever the cookie answer", asyn
   await page.getByRole("button", { name: "Reject all" }).click();
   await page.getByRole("link", { name: "Sample Quartet" }).click();
   await page.getByRole("link", { name: "Venue listing" }).click();
-  await expect.poll(() => steps).toEqual(["arrived", "show", "ticket"]);
+  await expect.poll(() => steps).toEqual(["arrived", "show", "ticket", "activated"]);
 
   await page.evaluate(() => {
     const visit = JSON.parse(sessionStorage.getItem("backstagemap_ad_visit")!);

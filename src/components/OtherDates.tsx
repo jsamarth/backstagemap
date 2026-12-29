@@ -2,7 +2,7 @@ import { Link } from "react-router-dom";
 import { repeatsInWords } from "@api/_lib/eventDates";
 import type { EventDate } from "@/hooks/useShows";
 import { dayLabel } from "@/lib/eventFormat";
-import { countHumanAction } from "@/lib/humanVisits";
+import { countHumanAction, dayAnalytics } from "@/lib/humanVisits";
 import { LINK } from "@/lib/ui";
 import { cn, showPath } from "@/lib/utils";
 
@@ -18,7 +18,7 @@ export function OtherDates({ dates, except, className }: { dates: EventDate[]; e
       <ul className="flex flex-wrap gap-x-4 pb-2">
         {others.map((e) => (
           <li key={e.id}>
-            <Link to={showPath(e)} onClick={() => countHumanAction("open_show")} className={cn(LINK, "inline-flex min-h-11 items-center")}>
+            <Link to={showPath(e)} onClick={() => countHumanAction("open_show", { event_id: e.id, ...dayAnalytics(e.date) })} className={cn(LINK, "inline-flex min-h-11 items-center")}>
               {dayLabel(e.date)}
             </Link>
           </li>

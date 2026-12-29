@@ -5,8 +5,8 @@
 // sellers are left alone. Everything here is pure, so it is easy to test; pipeline.ts does the
 // reading and asks the model.
 
-import { isSettled, priceFromQuote, quotable, quoteOnPage, sureness, type Price } from "./listingFacts.js";
-import { isGrounded, normalizeName, priceRank, showKey, type ExtractedEvent } from "./scrapeRules.js";
+import { isSettled, minimumSpend, priceFromQuote, quotable, quoteOnPage, sureness, type Price } from "./listingFacts.js";
+import { eventContext, isGrounded, normalizeName, priceRank, showKey, type ExtractedEvent } from "./scrapeRules.js";
 
 export type PageRead = { url: string; text: string; /** From pageAbout(). */ about?: string };
 
@@ -200,7 +200,7 @@ export function withSavedPrice(e: ExtractedEvent, saved: Price | undefined, now:
   const age = now.getTime() - Date.parse(saved.price_checked_at);
   if (!isSettled(saved) || age > KEEP_PRICE_DAYS * 86_400_000) return { ...e, price_checked_at: isSettled(saved) ? null : saved.price_checked_at };
   const { price_type, price_amount, price_confidence, price_checked_at } = saved;
-  return { ...e, price_type, price_amount, price_confidence, price_checked_at };
+  return { ...e, price_type, price_amount, price_confidence, price_checked_at, minimum_spend_required: e.minimum_spend_required || saved.minimum_spend_required, minimum_spend_amount: e.minimum_spend_amount ?? saved.minimum_spend_amount };
 }
 
 /** Shows whose own page is worth opening now: never looked at first, then longest ago, then soonest. */
@@ -213,7 +213,7 @@ export function showsToCheck(events: ExtractedEvent[], links: Map<string, string
 
 // ── What the model reads ───────────────────────────────────────────────────────
 
-const PRICE_WORDS = /\$\s?\d|\bprice: |\bfree\b|\bcover\b|\badmission\b|\bentry\b/i;
+const PRICE_WORDS = /\$\s?\d|\bprice: |\bfree\b|\bcover\b|\badmission\b|\bentry\b|\bmin(?:imum)?\b/i;
 
 /** The lines of a page that could state a price, each with the line above it for context. */
 export function priceLines(text: string, max = 25): string {
@@ -235,11 +235,11 @@ export function priceLines(text: string, max = 25): string {
     .join("\n");
 }
 
-export type ShowPage = { event: ExtractedEvent; text: string };
+export type ShowPage = { event: ExtractedEvent; text: string; otherNames?: string[] };
 
 export const pricesSystemPrompt = `You read lines from a music venue's website and copy out the words that state what it costs to get in.
-- shows: for each numbered show, price_text is the exact words that state the price of that show, such as "$12 Advance, $15 Day of Show", "General Admission $20" or "Free Event". The lines may also mention other shows: ignore their prices. When there are several kinds of ticket, copy the cheapest one that lets anyone in, such as "Standing Room Only $25" rather than "VIP Seating $50". When a total with fees is shown, copy the total, not the part before fees. Use null when no price is stated for this show.
-- house: exact sentences from the "Venue" lines that state one entry price or cover for every show, or for every show on certain weekdays, such as "Entry is $35 per person Sunday thru Thursday", "There is never a cover" or "All shows are free unless otherwise listed". Copy the whole sentence, with its weekdays. Leave out prices for one special event, for part of a night, for members, for people under 21, drinks, food, menus, minimums, cancellations, private events, and anything true of only some or most shows. Return an empty array if there is none.
+- shows: for each numbered show, price_text is the exact words that state the price of that show, such as "$12 Advance, $15 Day of Show", "General Admission $20" or "Free Event". Include any mandatory food/drink minimum separately in the quote; never treat it as admission. The lines may also mention other shows: ignore their prices. When there are several kinds of ticket, copy the cheapest one that lets anyone in, such as "Standing Room Only $25" rather than "VIP Seating $50". When a total with fees is shown, copy the total, not the part before fees. Use null when no price is stated for this show.
+- house: exact sentences from the "Venue" lines that state one entry price or cover for every show, or for every show on certain weekdays, such as "Entry is $35 per person Sunday thru Thursday", "There is never a cover" or "All shows are free unless otherwise listed". Copy the whole sentence, with its weekdays. Leave out prices for one special event, for part of a night, for members, for people under 21, drinks, food, menus, cancellations, private events, and anything true of only some or most shows. Include separately an explicit mandatory minimum that applies to all shows or specified weekdays, even if it states no admission price. Return an empty array if there is none.
 Copy words exactly. Never write a price that isn't there.`;
 
 export function pricesPrompt(showPages: ShowPage[], venueLines: string): string {
@@ -285,10 +285,25 @@ export function namesDate(text: string, date: string): boolean {
 }
 
 /** The price stated on a show's own page. Sure when the page names both the show and its date. */
-export function priceFromShowPage({ event, text }: ShowPage, quote: unknown): Price | null {
+export function priceFromShowPage({ event, text, otherNames = [] }: ShowPage, quote: unknown): Price | null {
   if (typeof quote !== "string" || !isGrounded(event, normalizeName(text))) return null;
-  const price = priceFromQuote(quoteOnPage(quote, quotable(priceLines(text))), {});
-  if (!isSettled(price)) return null;
+  const verified = quoteOnPage(quote, quotable(priceLines(text)));
+  const price = priceFromQuote(verified, {});
+  // Do not import a different show's minimum simply because it shares the same source page.
+  const contexts = eventContext(event.event_name, otherNames, text);
+  const local = contexts.filter((c) => namesDate(c, event.date) || (contexts.length === 1 && namesDate(text, event.date)));
+  const ownMinimums = local.map(minimumSpend).filter((m) => m.minimum_spend_required);
+  const ownMinimum = ownMinimums.length && ownMinimums.every((m) => m.minimum_spend_amount === ownMinimums[0].minimum_spend_amount) ? ownMinimums[0] : null;
+  if (price.minimum_spend_required && !(verified && local.some((c) => quoteOnPage(verified, quotable(c)))) && !(verified && isGeneral(verified))) {
+    delete price.minimum_spend_required;
+    delete price.minimum_spend_amount;
+  }
+  if (ownMinimum && !price.minimum_spend_required) Object.assign(price, ownMinimum);
+  if (!isSettled(price) && !price.minimum_spend_required) return null;
+  if (!isSettled(price) && price.minimum_spend_required) {
+    // A minimum is not a replacement for already verified admission or its confidence.
+    return { ...price, price_type: event.price_type, price_amount: event.price_amount, price_confidence: event.price_confidence };
+  }
   return { ...price, price_confidence: sureness(price, event.date, namesDate(text, event.date)) };
 }
 
@@ -320,12 +335,20 @@ const isGeneral = (q: string) => !NOT_EVERY_SHOW.test(q) && !ONE_DATE.test(q) &&
 
 export type HouseRule = { price: Price; days: Set<number> | null };
 
+/** Explicit universal minimum rules are safe to recognize without relying on a model answer. */
+export function explicitHouseMinimumLines(text: string): string[] {
+  return text.split("\n").map((s) => s.trim()).filter((s) =>
+    /\b(?:all|every|each)\s+(?:shows?|events?|performances?|guests?|patrons?|customers?)\b/i.test(s) &&
+    isGeneral(s) && minimumSpend(s).minimum_spend_required,
+  );
+}
+
 export function houseRules(quotes: unknown, venueLines: string): HouseRule[] {
   const page = quotable(venueLines);
   return (Array.isArray(quotes) ? quotes : []).flatMap((q) => {
     const quote = typeof q === "string" && isGeneral(q) ? quoteOnPage(q, page) : null;
     const price = priceFromQuote(quote, {});
-    return quote && isSettled(price) ? [{ price: { ...price, price_confidence: "medium" as const }, days: weekdaysIn(quote) }] : [];
+    return quote && (isSettled(price) || price.minimum_spend_required) ? [{ price: { ...price, price_confidence: "medium" as const }, days: weekdaysIn(quote) }] : [];
   });
 }
 
@@ -334,8 +357,16 @@ export function housePrice(e: ExtractedEvent, rules: HouseRule[]): Price | null 
   // New Year's Eve is priced on its own nearly everywhere, and so is a show with its own tickets.
   if (e.price_type === "ticketed" || e.date.endsWith("-12-31")) return null;
   const weekday = new Date(`${e.date}T12:00:00Z`).getUTCDay();
-  const fits = rules.filter((r) => !r.days || r.days.has(weekday));
+  const fits = rules.filter((r) => (!r.days || r.days.has(weekday)) && isSettled(r.price));
   const amounts = new Set(fits.map((r) => r.price.price_amount));
   if (amounts.size !== 1) return null;
   return fits[0].price;
+}
+
+/** A mandatory venue-wide spend is separate from admission, including already priced shows. */
+export function houseMinimum(e: ExtractedEvent, rules: HouseRule[]): Pick<Price, "minimum_spend_required" | "minimum_spend_amount"> | null {
+  const weekday = new Date(`${e.date}T12:00:00Z`).getUTCDay();
+  const fits = rules.filter((r) => (!r.days || r.days.has(weekday)) && r.price.minimum_spend_required);
+  if (!fits.length || !fits.every((r) => r.price.minimum_spend_amount === fits[0].price.minimum_spend_amount)) return null;
+  return { minimum_spend_required: true, minimum_spend_amount: fits[0].price.minimum_spend_amount };
 }

@@ -1,32 +1,15 @@
-import { GENRES, labelFromName } from "@api/_lib/listingFacts";
+import { areaOf, hourOf, isAt, stylesOf, timeOfDay, type StyleKey, type TimeOfDay } from "@api/_lib/discoveryFilters";
+export { areaOf, filterCount, filtersInWords, genreLabel, isAt, matches, NO_FILTERS, placeOf, searchShows, STYLES, styleLabel, stylesOf, TIMES_OF_DAY, type Filters, type StyleKey, type TimeOfDay, typeLabel } from "@api/_lib/discoveryFilters";
+import { isActuallyFree } from "@api/_lib/listingFacts";
+import { hasEnded } from "@api/_lib/nights";
+import { distanceMiles, type Coordinates } from "@/lib/distances";
 import { isMusicVenue } from "@api/_lib/musicVenues";
-import { startTimes } from "@api/_lib/nights";
 import { plain } from "@api/_lib/venueList";
-import { areaName, boroughOf } from "@/lib/areas";
+import { boroughOf } from "@/lib/areas";
 import type { EventWithVenue } from "@/types";
-import { GENRE_LABELS } from "@/types";
+
 
 // ── Times of day ─────────────────────────────────────────────────────────────
-
-export type TimeOfDay = "afternoon" | "evening" | "late_night";
-
-/** Evening starts at 6 PM and late night at 11 PM. Anything earlier in the day counts as afternoon. */
-export const TIMES_OF_DAY: { key: TimeOfDay; label: string }[] = [
-  { key: "afternoon", label: "Afternoon" },
-  { key: "evening", label: "Evening" },
-  { key: "late_night", label: "Late night" },
-];
-
-const hourOf = (time: string) => Number(time.slice(0, 2));
-
-function timeOfDay(hour: number): TimeOfDay {
-  if (hour < 5 || hour >= 23) return "late_night";
-  return hour < 18 ? "afternoon" : "evening";
-}
-
-/** Whether any set of the show starts at that time of day. Shows with no listed time never match. */
-export const isAt = (e: EventWithVenue, time: TimeOfDay) =>
-  startTimes(e).some((t) => timeOfDay(hourOf(t)) === time);
 
 export interface HourColumn {
   /** The time of day this column opens, when it is the first of it. */
@@ -59,113 +42,6 @@ export function hourColumns(shows: EventWithVenue[]): { columns: HourColumn[]; u
 
 // ── Kinds of music ───────────────────────────────────────────────────────────
 
-export type StyleKey = "jazz" | "indie" | "metal" | "pop" | "dj" | "jam" | "roots" | "hiphop" | "world" | "classical" | "live";
-
-const GENRE_STYLE: Record<(typeof GENRES)[number], StyleKey> = {
-  jazz: "jazz",
-  rock: "indie",
-  metal: "metal",
-  pop: "pop",
-  electronic: "dj",
-  blues: "roots",
-  folk_country: "roots",
-  hip_hop: "hiphop",
-  rnb_soul: "hiphop",
-  latin: "world",
-  global: "world",
-  classical: "classical",
-};
-
-/** The keys are in links people already have, so "indie" and "dj" keep theirs. */
-export const STYLES: { key: StyleKey; label: string; /** Also offered as a one-tap filter. */ oneTap?: true }[] = [
-  { key: "jazz", label: "Jazz", oneTap: true },
-  { key: "indie", label: "Rock", oneTap: true },
-  { key: "metal", label: "Metal", oneTap: true },
-  { key: "pop", label: "Pop", oneTap: true },
-  { key: "dj", label: "Electronic / dance", oneTap: true },
-  { key: "jam", label: "Open mics and jams", oneTap: true },
-  { key: "roots", label: "Blues, folk, country" },
-  { key: "hiphop", label: "Hip-hop, soul, funk" },
-  { key: "world", label: "Latin, Afro, Caribbean" },
-  { key: "classical", label: "Classical" },
-  { key: "live", label: "Other live music" },
-];
-
-/** The genre a show most likely is, or null when nothing shows it. */
-const mainGenre = (e: EventWithVenue) => GENRES.find((g) => g === e.genres?.[0]) ?? null;
-
-/**
- * What a show counts as: its one most likely genre, plus open mic or jam. A DJ night is for dancing,
- * so it is always "dj" too. A show nothing is known about is "live".
- */
-export function stylesOf(e: EventWithVenue): StyleKey[] {
-  const genre = mainGenre(e);
-  const styles = new Set<StyleKey>(genre ? [GENRE_STYLE[genre]] : []);
-  if (e.event_type === "open_mic" || e.event_type === "jam_session") styles.add("jam");
-  if (e.event_type === "dj") styles.add("dj");
-  return styles.size ? [...styles] : ["live"];
-}
-
-/** "Metal", or null when the genre isn't known. Nothing else may stand in for a genre. */
-export function genreLabel(e: EventWithVenue): string | null {
-  const genre = mainGenre(e);
-  return genre && GENRE_LABELS[genre];
-}
-
-const TYPE_LABELS: Record<string, string> = {
-  open_mic: "Open mic",
-  jam_session: "Jam session",
-  dj: "DJ",
-};
-
-/** "Open mic", "DJ" or "Karaoke", or null for a show like any other. */
-export function typeLabel(e: EventWithVenue): string | null {
-  return labelFromName(e.event_name) ?? (e.event_type === "live_band" ? null : (TYPE_LABELS[e.event_type] ?? null));
-}
-
-/** For sentences and search: "Jam session, Jazz", or "Live music" when nothing more is known. It isn't a genre. */
-export function styleLabel(e: EventWithVenue): string {
-  return [typeLabel(e), genreLabel(e)].filter(Boolean).join(", ") || "Live music";
-}
-
-// ── Filters ──────────────────────────────────────────────────────────────────
-
-export interface Filters {
-  styles: StyleKey[];
-  prices: ("free" | "paid")[];
-  areas: string[];
-}
-export const NO_FILTERS: Filters = { styles: [], prices: [], areas: [] };
-export const filterCount = (f: Filters) => f.styles.length + f.prices.length + f.areas.length;
-
-/**
- * The filters in words, such as "Showing: Jazz, Free." When most styles are on, it names the ones
- * left out instead: "Hiding: DJs." Empty when nothing is filtered.
- */
-export function filtersInWords({ styles, prices, areas }: Filters): string {
-  const labels = (on: boolean) => STYLES.filter(({ key }) => styles.includes(key) === on).map((s) => s.label);
-  const most = styles.length > STYLES.length / 2;
-  const showing = [...(most ? [] : labels(true)), ...prices.map((p) => (p === "free" ? "Free" : "Paid")), ...areas];
-  const hiding = most ? labels(false) : [];
-  return [showing.length && `Showing: ${showing.join(", ")}.`, hiding.length && `Hiding: ${hiding.join(", ")}.`].filter(Boolean).join(" ");
-}
-
-export const areaOf = (e: EventWithVenue): string | null =>
-  e.venues.neighborhood ? areaName(e.venues.neighborhood) : null;
-
-/** The area shown beside a show, or its borough or city when the neighborhood isn't known. */
-export function placeOf(e: EventWithVenue): string {
-  return areaOf(e) ?? e.venues.address.split(",").at(-2)?.trim() ?? "New York";
-}
-
-export function matches(e: EventWithVenue, f: Filters): boolean {
-  if (f.styles.length && !stylesOf(e).some((s) => f.styles.includes(s))) return false;
-  // Shows with no listed price are neither free nor paid.
-  if (f.prices.length && !f.prices.some((p) => (p === "free" ? e.price_type === "free" : e.price_type && e.price_type !== "free")))
-    return false;
-  return !f.areas.length || f.areas.includes(areaOf(e) ?? "");
-}
-
 /** How many shows each area has, most first. */
 export function areaCounts(shows: EventWithVenue[]): [area: string, count: number][] {
   const counts = new Map<string, number>();
@@ -194,15 +70,6 @@ export function byVenue(shows: EventWithVenue[]): VenueShows[] {
   );
 }
 
-export function searchShows(shows: EventWithVenue[], query: string): EventWithVenue[] {
-  const words = plain(query).split(" ").filter(Boolean);
-  if (!words.length) return [];
-  return shows.filter((e) => {
-    const text = plain([e.event_name, e.artist_name, e.venues.name, areaOf(e), styleLabel(e)].join(" "));
-    return words.every((w) => text.includes(w));
-  });
-}
-
 // ── Pages people look for ────────────────────────────────────────────────────
 // Drawn by the app. The ones search engines read, such as /jazz/nyc, come from api/_lib/topics.ts.
 
@@ -215,7 +82,7 @@ export interface Guide {
 }
 
 const isFreeIn = (borough: string) => (e: EventWithVenue) =>
-  e.price_type === "free" && boroughOf(e.venues.neighborhood) === borough;
+  isActuallyFree(e) && boroughOf(e.venues.neighborhood) === borough;
 
 export const GUIDES: Guide[] = [
   {
@@ -260,6 +127,7 @@ export interface Seed {
   area: string | null;
   styles: StyleKey[];
   free: boolean;
+  location?: Coordinates;
   how: "saved" | "opened";
 }
 
@@ -269,43 +137,69 @@ export const seedFrom = (e: EventWithVenue, how: Seed["how"]): Seed => ({
   venueId: e.venue_id,
   area: areaOf(e),
   styles: stylesOf(e),
-  free: e.price_type === "free",
+  free: isActuallyFree(e),
+  location: { latitude: e.venues.latitude, longitude: e.venues.longitude },
   how,
 });
 
+/** Older local seeds lack coordinates, so neighborhood matching still works. */
 function likeness(e: EventWithVenue, seed: Seed): number {
   const sharesStyle = stylesOf(e).some((s) => s !== "live" && seed.styles.includes(s));
-  return (
-    (sharesStyle ? 2 : 0) +
-    (e.venue_id === seed.venueId ? 2 : 0) +
-    (areaOf(e) && areaOf(e) === seed.area ? 2 : 0) +
-    (seed.free && e.price_type === "free" ? 1 : 0)
-  );
+  const sameVenue = e.venue_id === seed.venueId;
+  const sameArea = !!seed.area && areaOf(e) === seed.area;
+  const miles = seed.location ? distanceMiles(seed.location, e.venues) : Infinity;
+  const nearby = Number.isFinite(miles) && miles <= 2;
+  // A matching genre across the city is not a reason to send a visitor on a long trip when
+  // nothing else connects it to their saved show. Old seeds have no coordinates; keep those.
+  if (!sameVenue && !sameArea && !nearby && (!sharesStyle || (Number.isFinite(miles) && miles > 5))) return 0;
+  return Number(sharesStyle) * 3 + Number(sameVenue) * 5 + Number(sameArea) * 5 + Number(nearby) * 2 +
+    Number(seed.free && isActuallyFree(e)) + Number(!!e.time_start && e.price_confidence === "high");
 }
 
-/** For each of the latest few shows someone saved or opened, up to three coming shows like it. */
-export function picksFor(seeds: Seed[], coming: EventWithVenue[], groups = 3): { seed: Seed; shows: EventWithVenue[] }[] {
+/** Same show on another date. The UI can label this independently of a new discovery. */
+export const isAnotherDate = (e: EventWithVenue, seed: Seed) =>
+  e.venue_id === seed.venueId && plain(e.event_name) === plain(seed.name) && e.id !== seed.id;
+
+/** For each recent seed, suggest up to three genuinely related, still-actionable shows. */
+export function picksFor(seeds: Seed[], coming: EventWithVenue[], groups = 3, now = new Date()): { seed: Seed; shows: EventWithVenue[] }[] {
   const used = new Set(seeds.map((s) => s.id));
-  const usedNames = new Set(seeds.map((s) => plain(s.name)));
+  const usedShows = new Set<string>();
   const picks: { seed: Seed; shows: EventWithVenue[] }[] = [];
   for (const seed of seeds) {
     if (picks.length === groups) break;
     const shows: EventWithVenue[] = [];
     const ranked = coming
+      .filter((e) => !e.hidden_reason && !hasEnded(e, now))
       .map((e) => ({ e, score: likeness(e, seed) }))
       .filter(({ score }) => score > 1)
-      .sort((a, b) => b.score - a.score);
+      .sort((a, b) => b.score - a.score || a.e.date.localeCompare(b.e.date) || a.e.id.localeCompare(b.e.id));
     for (const { e } of ranked) {
       if (shows.length === 3) break;
-      const name = plain(e.event_name);
-      if (used.has(e.id) || usedNames.has(name)) continue;
+      const name = e.venue_id + "|" + plain(e.event_name);
+      if (used.has(e.id) || usedShows.has(name)) continue;
       used.add(e.id);
-      usedNames.add(name);
+      usedShows.add(name);
       shows.push(e);
     }
     if (shows.length) picks.push({ seed, shows });
   }
   return picks;
+}
+
+/** Start with a few concrete options without hiding any of the full list. One per venue. */
+export function featureShows(shows: EventWithVenue[], limit = 4): EventWithVenue[] {
+  const quality = (e: EventWithVenue) =>
+    Number(!!e.time_start) * 3 + Number(e.price_confidence === "high") * 2 +
+    Number(isActuallyFree(e)) * 2 + Number(stylesOf(e)[0] !== "live") + Number(!!e.source_url);
+  const seen = new Set<string>();
+  const featured: EventWithVenue[] = [];
+  for (const e of [...shows].sort((a, b) => quality(b) - quality(a))) {
+    if (featured.length >= limit) break;
+    if (!e.time_start || seen.has(e.venue_id)) continue;
+    seen.add(e.venue_id);
+    featured.push(e);
+  }
+  return featured;
 }
 
 /** One show a night: free ones and known music rooms first, without repeating a venue or, if it can, a style. */
@@ -314,7 +208,7 @@ export function bestOfEachNight(shows: EventWithVenue[], nights: string[]): Even
   const recentStyles: StyleKey[] = [];
   return nights.flatMap((night) => {
     const score = (e: EventWithVenue) =>
-      (e.price_type === "free" ? 2 : 0) +
+      (isActuallyFree(e) ? 2 : 0) +
       (isMusicVenue(e.venues.name) ? 2 : 0) +
       (stylesOf(e)[0] === "live" ? 0 : 1) -
       (recentStyles.includes(stylesOf(e)[0]) ? 3 : 0);

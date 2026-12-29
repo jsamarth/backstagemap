@@ -1,4 +1,4 @@
-import { isCounted } from "@/lib/humanVisits";
+import { campaignFor, isCounted, screenAnalytics, startAnalyticsSession } from "@/lib/humanVisits";
 
 /** What a visitor answered. Visitors in the US are only asked about recordings, so theirs has no analytics. */
 export interface Choices {
@@ -31,7 +31,7 @@ export function analyticsRule() {
 }
 
 const CHOICES_KEY = "backstagemap_choices";
-const GOOGLE_ID = "G-V19YG451YT";
+const GOOGLE_ID = import.meta.env.VITE_GA_MEASUREMENT_ID ?? "G-V19YG451YT";
 // The Microsoft Clarity project that keeps the recordings. The tests use a made-up one.
 const CLARITY_ID = import.meta.env.VITE_CLARITY_PROJECT ?? "zz9mr80oak";
 
@@ -41,6 +41,64 @@ const w = window as TagWindow;
 
 // An ad's tags sit in the address the visitor arrived on, and are gone once they move to another page.
 const arrivedOn = new URLSearchParams(window.location.search);
+const CAMPAIGN_KEY = "backstagemap_analytics_campaign";
+const SAFE_SOURCES = new Set(["google", "producthunt", "share", "instagram", "facebook", "reddit", "newsletter"]);
+const SAFE_MEDIA = new Set(["cpc", "referral", "link", "social", "email", "organic"]);
+
+/** Never forward arbitrary UTM values (including search terms). Preserve known attribution across OAuth. */
+export function campaignParams(tags: URLSearchParams = arrivedOn) {
+  const source = tags.get("utm_source") ?? "";
+  const medium = tags.get("utm_medium") ?? "";
+  const campaign = campaignFor(tags);
+  const filtered: Record<string, string> = {};
+  if (SAFE_SOURCES.has(source)) filtered.campaign_source = source;
+  if (SAFE_MEDIA.has(medium)) filtered.campaign_medium = medium;
+  if (campaign) filtered.campaign_name = campaign === "producthunt_launch" ? "launch" : campaign;
+  return filtered;
+}
+
+function savedCampaign() {
+  try {
+    const current = campaignParams();
+    if (Object.keys(current).length) sessionStorage.setItem(CAMPAIGN_KEY, JSON.stringify(current));
+    const saved = JSON.parse(sessionStorage.getItem(CAMPAIGN_KEY) ?? "{}");
+    // Only known safe fields can be passed to GA even if sessionStorage was edited.
+    return campaignParams(new URLSearchParams({
+      utm_source: saved.campaign_source ?? "",
+      utm_medium: saved.campaign_medium ?? "",
+      utm_campaign: saved.campaign_name ?? "",
+    }));
+  } catch { return campaignParams(); }
+}
+
+let lastPage = "";
+let previousPage = "";
+/** Sanitized, explicit pageview: query-only changes do not count as new screens.
+ * Disable GA4 Enhanced Measurement 'Page changes based on browser history events' in dashboard
+ * before release to avoid double-counting with the explicit SPA pageviews. See launch analytics QA.
+ */
+export function recordPageView() {
+  if (!w.gtag || !canAsk()) return;
+  const path = window.location.pathname;
+  const screen = screenAnalytics(path).origin_screen;
+  // Public route IDs are okay. Strip query/hash (including OAuth codes), and arbitrary paths.
+  const safePath = screen === "other" ? "/other" :
+    ["/event/", "/venue/"].some((prefix) => path.startsWith(prefix))
+      ? /^\/(event|venue)\/[0-9a-f-]{36}(?:\/|$)/i.test(path) ? path.split("/").slice(0, 3).join("/") : "/" + screen
+      : screen === "guide" ? "/" + path.split("/")[1] : "/" + (screen === "map" ? "" : path.split("/")[1]);
+  const location = window.location.origin + safePath;
+  if (location === lastPage) return;
+  let referrer = previousPage;
+  if (!referrer && document.referrer) {
+    try {
+      const ref = new URL(document.referrer);
+      referrer = ref.origin;
+    } catch { /* ignore malformed referrers */ }
+  }
+  lastPage = previousPage = location;
+  w.gtag("event", "page_view", { page_location: location, page_referrer: referrer, page_title: screen, origin_screen: screen });
+  startAnalyticsSession();
+}
 
 /** Browsers that signal "don't share my data" have already answered, so they are never asked. */
 export function canAsk() {
@@ -79,16 +137,14 @@ function startGoogle() {
     // eslint-disable-next-line prefer-rest-params
     w.dataLayer!.push(arguments);
   };
-  const campaign = Object.fromEntries(
-    [
-      ["campaign_source", "utm_source"],
-      ["campaign_medium", "utm_medium"],
-      ["campaign_name", "utm_campaign"],
-      ["campaign_term", "utm_term"],
-    ].flatMap(([field, tag]) => (arrivedOn.has(tag) ? [[field, arrivedOn.get(tag)]] : [])),
-  );
+  // The default page location would include arbitrary query parameters; always send safe paths.
+  const campaign = savedCampaign();
   w.gtag("js", new Date());
-  w.gtag("config", GOOGLE_ID, campaign);
+  w.gtag("config", GOOGLE_ID, {
+    ...campaign, send_page_view: false, page_location: window.location.origin + "/" + (screenAnalytics().origin_screen ?? "other"),
+    page_referrer: "", allow_google_signals: false, allow_ad_personalization_signals: false,
+  });
+  recordPageView();
   load(`https://www.googletagmanager.com/gtag/js?id=${GOOGLE_ID}`);
 }
 
@@ -105,7 +161,7 @@ export function startAllowed(rule: AnalyticsRule) {
   if (!canAsk()) return;
   const choices = savedChoices();
   if (choices?.analytics ?? rule !== "opt-in") startGoogle();
-  if (choices?.recordings) startClarity();
+  if (choices?.recordings) { startClarity(); startAnalyticsSession(); }
 }
 
 export function clearGoogleCookies() {
@@ -120,7 +176,18 @@ export function saveChoices(choices: Choices, rule: AnalyticsRule) {
   // Clears Clarity's cookies. It has to come before the page is loaded again.
   if (!choices.recordings) w.clarity?.("consent", false);
   // Also for browsers that got the cookies before this site asked.
-  if (choices.analytics === false) clearGoogleCookies();
+  if (choices.analytics === false) {
+    clearGoogleCookies();
+    sessionStorage.removeItem(CAMPAIGN_KEY);
+  }
+  if (choices.analytics === false || !choices.recordings) {
+    try {
+      const windows = JSON.parse(sessionStorage.getItem("backstagemap_activation") ?? "{}");
+      if (choices.analytics === false) delete windows.google;
+      if (!choices.recordings) delete windows.clarity;
+      sessionStorage.setItem("backstagemap_activation", JSON.stringify(windows));
+    } catch { /* storage is unavailable */ }
+  }
   // Neither script can be unloaded, so turning one off starts the page afresh without it.
   if ((w.gtag && choices.analytics === false) || (w.clarity && !choices.recordings)) window.location.reload();
   else startAllowed(rule);

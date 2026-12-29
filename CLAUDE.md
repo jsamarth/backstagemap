@@ -32,17 +32,17 @@ Each page in `src/pages/` is a route (see `src/App.tsx`), inside `Layout` (heade
 
 ### Accounts
 
-Two levels: without an account, visitors see all of tonight; signing in with Google (free) opens every date. `SIGN_IN_ON` turns this on when `VITE_GOOGLE_CLIENT_ID` is set, for the app (`src/lib/account.ts`) and the server (`api/_lib/signInOn.ts`). Without it every night is open.
+Two levels: without an account, visitors see all of tonight and up to three matching shows per night for the next six nights. Signing in with Google (free) opens every date. `SIGN_IN_ON` turns this on when `VITE_GOOGLE_CLIENT_ID` is set, for the app (`src/lib/account.ts`) and the server (`api/_lib/signInOn.ts`). Without it every night is open.
 
-- The limit is enforced three times: `useShows` stops at tonight and reports `isLimited` / `isLocked`, `api/shows.ts` gives later dates only for `full=1` with a valid token (never in the shared cache), and row-level security stops the public key at tonight. So the functions in `api/` read with `listingsClient`, which uses the service role: name the columns, and leave out hidden shows.
-- Single shows and venues (`api/listing.ts`) and the plain pages stay open on every date, because people share them and search engines read them.
+- `api/shows.ts?preview=1` applies date, style, price, area, time and search filters before sampling, returns real matching counts separately, and never returns more than three shows per future night or any beyond six nights. Free-text search uses a private POST body. `full=1` requires a valid token (never shared in the cache). Row-level security still stops the public key at tonight; the server functions use the service role and explicit fields.
+- Individual event details, the sitemap and venue metadata stay open because people share them and search engines read them. Bulk venue, recurring dates and SEO listings are capped. This is a discovery/conversion gate, not a mechanism to make public event information secret: a different filter may reveal a different sample. `VITE_GATE_EXPERIMENT=1` enables persistent device-randomized control (tonight only) versus preview; otherwise preview is the default.
 - Sign-in goes to Google and back to `/signed-in`, then through `api/google.ts` to Supabase. We ask only for the email address. `api/account.ts` deletes an account.
 - `bun run dev` asks Supabase directly, so without signing in, a link to a later show says it's gone there. In previews with made-up shows the button signs in at once, without Google.
 - Tests sign in with `tests/signIn.ts`.
 
 ### Links that open with filters on
 
-`/`, `/tonight` and `/week` read `styles`, `prices`, `areas` and `night` from the address when the site loads (`src/lib/siteLinks.ts`), as in `/week?styles=jam`. Our ads use these links, so don't rename them. A linked night with nothing that fits moves to the next one that has something (`useLinkedView`). Filters set by a link are not counted as something the visitor did.
+`/`, `/tonight` and `/week` read `styles`, `prices`, `areas` and `night` from the address when the site loads (`src/lib/siteLinks.ts`), as in `/week?styles=jam`. Our ads use these links, so don't rename them. A linked night with nothing that fits moves to the next one that has something (`useLinkedView`); a guest preview does not discard the requested filters or imply absence beyond its window. Filters set by a link are not counted as something the visitor did.
 
 ### Short links people share
 

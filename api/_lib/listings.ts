@@ -1,7 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { addDays } from "./scrapeRules.js";
 import { SEO_EVENT_FIELDS, type SeoEvent } from "./seo.js";
-import { VENUE_FIELDS } from "./showFields.js";
+import { VENUE_FIELDS, withShowFields } from "./showFields.js";
 import { MAX_TOPIC_WEEKS } from "./topics.js";
 
 const PAGE = 1000; // Supabase's default max rows per request
@@ -29,10 +29,10 @@ let kept: { tonight: string; until: number; events: Promise<SeoEvent[]> } | null
  */
 export function comingShows(supabase: SupabaseClient, tonight: string): Promise<SeoEvent[]> {
   if (kept && kept.tonight === tonight && kept.until > Date.now()) return kept.events;
-  const events = fetchAll<SeoEvent>((from, to) =>
+  const events = withShowFields((fields) => fetchAll<SeoEvent>((from, to) =>
     supabase
       .from("shows")
-      .select(`${SEO_EVENT_FIELDS}, venues(${VENUE_FIELDS})`)
+      .select(`${fields}, venues(${VENUE_FIELDS})`)
       .gte("date", tonight)
       .lt("date", addDays(tonight, MAX_TOPIC_WEEKS * 7))
       .is("hidden_reason", null)
@@ -40,7 +40,7 @@ export function comingShows(supabase: SupabaseClient, tonight: string): Promise<
       .order("id")
       .range(from, to)
       .returns<SeoEvent[]>(),
-  );
+  ), SEO_EVENT_FIELDS);
   const entry = { tonight, until: Date.now() + KEEP_MS, events };
   kept = entry;
   // A failed load must not be remembered.

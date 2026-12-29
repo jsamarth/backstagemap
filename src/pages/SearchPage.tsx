@@ -6,6 +6,7 @@ import { LoadError } from "@/components/LoadError";
 import { ShowRow } from "@/components/ShowRow";
 import { SignInPrompt } from "@/components/SignInPrompt";
 import { Skeleton } from "@/components/Skeleton";
+import { cameBackWith } from "@/lib/account";
 import { usePageTitle } from "@/hooks/usePageTitle";
 import { useShows, useVenues } from "@/hooks/useShows";
 import { useSite } from "@/hooks/useSite";
@@ -25,10 +26,26 @@ export default function SearchPage() {
   // address: analytics tools read that, and would take every letter typed for another page.
   const { state } = useLocation();
   const navigate = useNavigate();
-  const [query, setQuery] = useState<string>(state?.query ?? "");
+  const [query, setQuery] = useState<string>(state?.query ?? cameBackWith?.searchQuery ?? "");
+  useEffect(() => {
+    if (cameBackWith?.searchQuery !== undefined) {
+      delete cameBackWith.searchQuery;
+      navigate(".", { replace: true, state: { query } });
+    }
+  // Restore once, on the OAuth return.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const asked = useDeferredValue(query);
-  const { shows, isLoading: showsLoading, isLimited, loadFailed, retry } = useShows(tonight, null);
-  // Without an account the shows stop at tonight, but a venue can be found on any day.
+  const searching = asked.trim() !== "";
+  // A guest search sends the actual question in a body, so a matching event is selected before
+  // sampling. The full search still stays on the signed-in device.
+  const [wanted, setWanted] = useState(asked);
+  useEffect(() => {
+    const timer = setTimeout(() => setWanted(asked), 250);
+    return () => clearTimeout(timer);
+  }, [asked]);
+  const { shows, isLoading: showsLoading, isLimited, matchedCounts, loadFailed, retry } = useShows(tonight, null, searching, { search: wanted });
+  // A venue can be found on any day, even when the calendar is previewed.
   const everyVenue = useVenues();
   usePageTitle("Search live music in NYC");
 
@@ -37,19 +54,18 @@ export default function SearchPage() {
     () => findVenues<{ id: string; name: string }>(everyVenue.data ?? byVenue(shows).map((v) => v.venue), asked).slice(0, MOST_VENUES),
     [everyVenue.data, shows, asked],
   );
-  const isLoading = showsLoading || everyVenue.isLoading;
-  const searching = asked.trim() !== "";
+  const isLoading = showsLoading || everyVenue.isLoading || (isLimited && asked !== wanted);
   const ready = searching && !isLoading && !loadFailed;
   const nothing = !found.length && !venues.length;
 
   useEffect(() => {
     if (!ready) return;
     const done = setTimeout(
-      () => countHumanAction(nothing ? "search_empty" : "search", { search_term: asked.trim().toLowerCase().slice(0, 100) }),
+      () => countHumanAction(nothing ? "search_empty" : "search", { result_count: found.length + venues.length, query_length: Math.min(asked.trim().length, 1000) }),
       TYPED_MS,
     );
     return () => clearTimeout(done);
-  }, [ready, nothing, asked]);
+  }, [ready, nothing, asked, found.length, venues.length]);
 
   return (
     <div className="max-w-[1240px] px-4 pb-9 pt-7 md:px-7 md:pb-12">
@@ -58,6 +74,7 @@ export default function SearchPage() {
         type="search"
         autoFocus
         aria-label="Search artists, venues and neighborhoods"
+        data-clarity-mask="true"
         placeholder="Artist, venue or area"
         value={query}
         onChange={(e) => {
@@ -88,7 +105,7 @@ export default function SearchPage() {
                 <h2 className={`${H2} pb-4`}>Venues</h2>
                 <div className="flex flex-wrap gap-1.5">
                   {venues.map((venue) => (
-                    <Link key={venue.id} to={venuePath(venue)} onClick={() => countHumanAction("open_venue")} className={`${option(false)} inline-flex items-center`}>
+                    <Link key={venue.id} to={venuePath(venue)} onClick={() => countHumanAction("open_venue", { venue_id: venue.id })} className={`${option(false)} inline-flex items-center`}>
                       {venue.name}
                     </Link>
                   ))}
@@ -98,10 +115,11 @@ export default function SearchPage() {
             {found.length > 0 && (
               <section aria-label="Shows" className="pt-9">
                 <h2 className={`${H2} pb-4`}>
-                  {found.length} {isLimited ? "" : "upcoming "}
-                  {found.length === 1 ? "show" : "shows"}
-                  {isLimited && " tonight"}
+                  {found.length} {isLimited ? "" : "upcoming "}{found.length === 1 ? "show" : "shows"}{isLimited ? " in this preview" : ""}
                 </h2>
+                {isLimited && matchedCounts && <p className="pb-3 text-sm text-muted-foreground">
+                  {Object.values(matchedCounts).reduce((sum, n) => sum + n, 0)} matching occurrences across preview nights.
+                </p>}
                 <ul>
                   {found.slice(0, MOST_SHOWS).map((dates) => (
                     <ShowRow key={dates[0].id} show={dates[0]} dates={dates} dated />
@@ -112,7 +130,7 @@ export default function SearchPage() {
             )}
             {nothing && (
               <p className="max-w-[700px] pt-9 text-lg">
-                Nothing {isLimited ? "on tonight" : "coming up"} matches that. Try a venue name, an artist or a neighborhood.
+                Nothing {isLimited ? "in this preview" : "coming up"} matches that. Try a venue name, an artist or a neighborhood.
               </p>
             )}
             {isLimited && (

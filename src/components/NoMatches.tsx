@@ -2,7 +2,7 @@ import { useEffect } from "react";
 import { Link } from "react-router-dom";
 import { useSite } from "@/hooks/useSite";
 import { longDay } from "@/lib/eventFormat";
-import { countSight } from "@/lib/humanVisits";
+import { countSight, dayAnalytics, filterAnalytics } from "@/lib/humanVisits";
 import { filterCount, NO_FILTERS } from "@/lib/shows";
 import { button, H2 } from "@/lib/ui";
 
@@ -10,7 +10,7 @@ import { button, H2 } from "@/lib/ui";
 export function NoMatches() {
   const { date, filters, setFilters, time, setTime } = useSite();
   const filtered = filterCount(filters) > 0 || time !== null;
-  useEffect(() => countSight(filtered ? "no_matches" : "no_shows"), [filtered, date]);
+  useEffect(() => countSight(filtered ? "no_matches" : "no_shows", { ...dayAnalytics(date), ...filterAnalytics(filters), result_count: 0 }), [filtered, date, filters]);
   return (
     <div className="grid max-w-[700px] gap-[18px] px-4 pb-16 pt-8 md:px-7 md:pb-20 md:pt-12">
       <h2 className={H2}>{filtered ? "Nothing matches all of that" : "Nothing listed yet"}</h2>

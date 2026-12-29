@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useEffect, useMemo } from "react";
 import { Column, Columns, NothingHere } from "@/components/Columns";
 import { DayStrip } from "@/components/DayStrip";
 import { FilterStrip } from "@/components/FilterStrip";
@@ -15,6 +15,7 @@ import { usePageTitle } from "@/hooks/usePageTitle";
 import { useShows } from "@/hooks/useShows";
 import { useSite } from "@/hooks/useSite";
 import { countShows, longDay, nightName } from "@/lib/eventFormat";
+import { countSight, dayAnalytics, filterAnalytics } from "@/lib/humanVisits";
 import { filtersInWords, hourColumns, matches, TIMES_OF_DAY } from "@/lib/shows";
 import { H2 } from "@/lib/ui";
 
@@ -22,10 +23,13 @@ const LOADING_HOURS = [12, 18, 19, 20, 21, 22, 23];
 
 export default function TonightPage() {
   const { date, tonight, filters, isLooking, linkNote } = useSite();
-  const { shows, isLoading: isFetching, isLocked, loadFailed, retry } = useShows(date, date);
+  const { shows, isLoading: isFetching, isLocked, isPreview, matchedCounts, availableStyles, loadFailed, retry } = useShows(date, date, true, { filters });
   const isLoading = isFetching || isLooking;
   const matching = useMemo(() => shows.filter((e) => matches(e, filters)), [shows, filters]);
   const { columns, untimed } = useMemo(() => hourColumns(matching), [matching]);
+  useEffect(() => {
+    if (!isLoading && !isLocked && !loadFailed) countSight("results_presented", { ...dayAnalytics(date), ...filterAnalytics(filters), result_count: matching.length });
+  }, [date, filters, isLoading, isLocked, loadFailed, matching.length]);
   const night = nightName(date, tonight);
   usePageTitle(date === tonight ? "Live music tonight in NYC" : `Live music on ${longDay(date)}`);
 
@@ -40,7 +44,7 @@ export default function TonightPage() {
               ? [`${longDay(date)}.`]
               : [
                   linkNote,
-                  `${countShows(matching.length)} on ${longDay(date)}.`,
+                  isPreview ? `${countShows(matchedCounts?.[date] ?? 0)} matching on ${longDay(date)}. Showing ${matching.length} in this preview.` : `${countShows(matching.length)} on ${longDay(date)}.`,
                   filtersInWords(filters),
                   <>
                     <Highlight>Highlighted</Highlight> means free.
@@ -51,7 +55,7 @@ export default function TonightPage() {
       >
         <DayStrip className="md:max-w-full max-md:-mx-4 max-md:mt-3.5 max-md:border-x-0" />
       </PageHead>
-      <FilterStrip shows={shows}>
+      <FilterStrip shows={shows} availableStyles={availableStyles}>
         <div role="group" aria-label="Jump to a time of day" className="grid grid-cols-3 pr-4 md:hidden">
           {TIMES_OF_DAY.map(({ key, label }) => (
             <button
@@ -78,6 +82,11 @@ export default function TonightPage() {
       ) : isLocked ? (
         <div className="px-4 pb-16 pt-8 md:px-7 md:pb-20 md:pt-12">
           <SignInPrompt night={date} />
+        </div>
+      ) : matching.length === 0 && isPreview ? (
+        <div className="px-4 pb-16 pt-8 md:px-7">
+          <p className="pb-5">Nothing matches in this preview. Try changing the filters.</p>
+          <SignInPrompt night={date} count={matchedCounts?.[date] ?? 0} shown={0} />
         </div>
       ) : matching.length === 0 ? (
         <NoMatches />
@@ -109,6 +118,9 @@ export default function TonightPage() {
               </ul>
             </section>
           )}
+          {isPreview && <div className="border-t px-4 py-8 md:px-7">
+            <SignInPrompt night={date} count={matchedCounts?.[date] ?? 0} shown={matching.length} />
+          </div>}
         </>
       )}
     </>

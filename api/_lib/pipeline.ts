@@ -31,6 +31,9 @@ import {
   showListPages,
   sitemapUrls,
   spellOutClub,
+  stripImageCaptions,
+  isGrounded,
+  normalizeName,
   subUrlsSystemPrompt,
   viewcyTimesToNewYork,
   type ExtractedEvent,
@@ -41,8 +44,11 @@ import {
   actSites,
   canBeActsSite,
   housePrice,
+  houseMinimum,
+  explicitHouseMinimumLines,
   houseRules,
   infoPages,
+  namesDate,
   onOwnSite,
   priceFromShowPage,
   priceLines,
@@ -215,17 +221,18 @@ function argsOf(call: OpenAI.Chat.Completions.ChatCompletionMessageFunctionToolC
   }
 }
 
-async function analyzeHomepage(openai: OpenAI, text: string, today: string) {
+async function analyzeHomepage(openai: OpenAI, text: string, today: string, trace?: string) {
   const completion = await openai.chat.completions.create({
     model: MODEL,
     temperature: 0,
     messages: [
       { role: "system", content: homepageSystemPrompt(today) },
-      { role: "user", content: spellOutClub(text).slice(0, MAX_MODEL_CHARS) },
+      { role: "user", content: spellOutClub(stripImageCaptions(text)).slice(0, MAX_MODEL_CHARS) },
     ],
     tools: [extractEventsTool, identifyCalendarUrlsTool],
     tool_choice: "auto",
   });
+  console.info(JSON.stringify({ workflow: "scrape", stage: "home_model", trace, model: MODEL, usage: completion.usage }));
   let events: unknown[] = [];
   let urls: string[] = [];
   for (const call of completion.choices[0]?.message?.tool_calls ?? []) {
@@ -239,17 +246,18 @@ async function analyzeHomepage(openai: OpenAI, text: string, today: string) {
   return { events, urls };
 }
 
-export async function analyzeCalendar(openai: OpenAI, venueName: string, text: string, today: string): Promise<unknown[]> {
+export async function analyzeCalendar(openai: OpenAI, venueName: string, text: string, today: string, trace?: string): Promise<unknown[]> {
   const completion = await openai.chat.completions.create({
     model: MODEL,
     temperature: 0,
     messages: [
       { role: "system", content: subUrlsSystemPrompt(today, venueName) },
-      { role: "user", content: spellOutClub(text).slice(0, MAX_MODEL_CHARS) },
+      { role: "user", content: spellOutClub(stripImageCaptions(text)).slice(0, MAX_MODEL_CHARS) },
     ],
     tools: [extractEventsTool],
     tool_choice: { type: "function", function: { name: "extract_events" } },
   });
+  console.info(JSON.stringify({ workflow: "scrape", stage: "calendar_model", trace, venue: venueName, model: MODEL, usage: completion.usage }));
   const call = completion.choices[0]?.message?.tool_calls?.[0];
   if (!call || call.type !== "function") return [];
   const args = argsOf(call);
@@ -391,13 +399,15 @@ export async function findPrices(
   const links = showPages(events, pages);
   const queue = showsToCheck(events, links);
   const unpriced = events.filter((e) => !isSettled(e));
-  if (queue.length === 0 && unpriced.length === 0) return [];
+  const needsMinimum = events.some((e) => !e.minimum_spend_required && !e.price_checked_at);
+  if (queue.length === 0 && unpriced.length === 0 && !needsMinimum) return [];
 
-  const info = unpriced.length > 0 ? await Promise.all(infoPages(pages).map((url) => readOwnPage(url, pages))) : [];
+  const info = unpriced.length > 0 || needsMinimum ? await Promise.all(infoPages(pages).map((url) => readOwnPage(url, pages))) : [];
   const venueLines = [...pages.map((p) => p.text), ...info].map((t) => priceLines(t ?? "", 15)).filter(Boolean).join("\n");
 
   const read: ShowPage[] = [];
   const looked: ExtractedEvent[] = [];
+  const verifiedSources = new Map<string, string>();
   const reader = async () => {
     while (queue.length > 0 && Date.now() < stopAt) {
       const event = queue.shift()!;
@@ -405,7 +415,8 @@ export async function findPrices(
       if (!texts.has(url)) texts.set(url, readOwnPage(url, pages));
       const text = await texts.get(url)!;
       looked.push(event);
-      if (text && priceLines(text)) read.push({ event, text });
+      if (text && isGrounded(event, normalizeName(text)) && namesDate(text, event.date)) verifiedSources.set(showKey(event), url);
+      if (text && priceLines(text)) read.push({ event, text, otherNames: events.map((e) => e.event_name) });
     }
   };
   await Promise.all(Array.from({ length: 3 }, reader));
@@ -435,13 +446,15 @@ export async function findPrices(
     const price = page && priceFromShowPage(page, row.price_text);
     if (price) found.set(showKey(page.event), price);
   }
-  const rules = houseRules(said.house, venueLines);
+  const rules = houseRules([...(Array.isArray(said.house) ? said.house : []), ...explicitHouseMinimumLines(venueLines)], venueLines);
   const sold = soldElsewhere(events, pages);
   const wasLookedAt = new Set(looked.map(showKey));
   return events.flatMap((e) => {
     const price = found.get(showKey(e)) ?? (isSettled(e) || sold.has(showKey(e)) ? null : housePrice(e, rules));
-    if (!price && !wasLookedAt.has(showKey(e))) return [];
-    return [{ ...e, ...price, price_checked_at: now.toISOString() }];
+    const minimum = houseMinimum(e, rules);
+    if (!price && !minimum && !wasLookedAt.has(showKey(e))) return [];
+    const admission = price && (isSettled(price) || !isSettled(e)) ? price : null;
+    return [{ ...e, ...admission, source_url_hint: verifiedSources.get(showKey(e)), minimum_spend_required: e.minimum_spend_required || price?.minimum_spend_required || minimum?.minimum_spend_required, minimum_spend_amount: e.minimum_spend_amount ?? price?.minimum_spend_amount ?? minimum?.minimum_spend_amount, price_checked_at: now.toISOString() }];
   });
 }
 
@@ -545,12 +558,15 @@ type Saved = {
  */
 async function vet(openai: OpenAI, venue: Pick<DueVenue, "name">, events: ExtractedEvent[], page: string, { hidden, notes }: Saved) {
   if (!hidden) return false;
+  const pending = () => { for (const e of events) if (!hidden.has(showKey(e))) hidden.set(showKey(e), "Vetting: pending source check"); };
   if (events.length === 0) return true;
   try {
     const reasons = await vetShows(openai, venue.name, events.map((e) => ({ ...e, notes: notes.get(showKey(e)), hidden_reason: hidden.get(showKey(e)) }) as Candidate), page);
-    for (const e of events) hidden.set(showKey(e), mergeReason(hidden.get(showKey(e)) ?? null, reasons.get(e.event_name)));
-    return true;
+    for (const e of events) if (reasons.has(e.event_name)) hidden.set(showKey(e), mergeReason(hidden.get(showKey(e)) ?? null, reasons.get(e.event_name)));
+    pending();
+    return events.every((e) => reasons.has(e.event_name));
   } catch (err) {
+    pending();
     console.warn(`[pipeline] vetting failed for ${venue.name}: ${(err as Error).message}`);
     return false;
   }
@@ -562,7 +578,7 @@ async function savedShows(supabase: SupabaseClient, venueId: string, today: stri
   const { data, error } = await supabase
     .from("show_details")
     .select(
-      "date, event_name, hidden_reason, genres, price_type, price_amount, price_confidence, price_checked_at, event_performers(performers(name, kind, description, evidence))",
+      "date, event_name, hidden_reason, genres, price_type, price_amount, price_confidence, price_checked_at, minimum_spend_required, minimum_spend_amount, event_performers(performers(name, kind, description, evidence))",
     )
     .eq("venue_id", venueId)
     .gte("date", today);
@@ -597,6 +613,7 @@ async function upsertEvents(
   sourceUrl: string,
   parsedAt: string,
   { notes, genres, hidden }: Saved,
+  pages: PageRead[] = [],
 ) {
   if (events.length === 0) return;
   const rows = events.map((e) => ({
@@ -611,14 +628,16 @@ async function upsertEvents(
     price_amount: e.price_amount,
     price_confidence: e.price_confidence,
     price_checked_at: e.price_checked_at,
+    minimum_spend_required: e.minimum_spend_required ?? false,
+    minimum_spend_amount: e.minimum_spend_amount ?? null,
     // Words in the listing stand in until the genre step has judged the show.
     genres: genres.get(showKey(e)) ?? (e.genres.length > 0 ? e.genres : fallbackGenres(venue.name, notes.get(showKey(e)))),
     description: e.description ?? null,
     event_type: e.event_type,
-    source_url: sourceUrl,
+    source_url: e.source_url_hint ?? pages.find((p) => isGrounded(e, normalizeName(p.text)) && namesDate(p.text, e.date))?.url ?? pages.find((p) => isGrounded(e, normalizeName(p.text)))?.url ?? sourceUrl,
     parsed_at: parsedAt,
     ...ALL_ITS_OWN,
-    ...(hidden && { hidden_reason: hidden.get(showKey(e)) ?? null }),
+    hidden_reason: hidden ? hidden.get(showKey(e)) ?? null : "Vetting: pending source check",
   }));
   const { error } = await supabase.from("events").upsert(rows, { onConflict: "venue_id,date,event_name" });
   if (error) throw new Error(`Event upsert failed: ${error.message}`);
@@ -696,15 +715,16 @@ export async function processVenue(
   // Music venues, and any venue whose last scrape found shows, get first call on Firecrawl.
   const likely = isMusicVenue(venue.name) || venue.scrape_status === "extracted" || REREAD.includes(venue.id);
   const home = await getPageText(supabase, venue.website_url, likely);
-  const homeResult = await analyzeHomepage(openai, home.text, today);
+  const homeResult = await analyzeHomepage(openai, home.text, today, `${venue.id}:${startedAt}`);
   const saved = await savedShows(supabase, venue.id, today);
   const check = await cleanerFor(supabase, venue, today);
   const clean = (raw: unknown[], text: string) =>
     check(raw, text).map((e) => withSavedPrice(e, saved.prices.get(showKey(e)), new Date(startedAt)));
   const homeEvents = clean(homeResult.events, home.text);
+  console.info(JSON.stringify({ workflow: "scrape", stage: "home_clean", trace: `${venue.id}:${startedAt}`, source: venue.website_url, provider: home.provider, candidates: homeResult.events.length, accepted: homeEvents.length }));
   const pagesRead: PageRead[] = [{ url: venue.website_url, text: home.text, about: home.about }];
   let allVetted = await vet(openai, venue, homeEvents, home.text, saved);
-  await upsertEvents(supabase, venue, homeEvents, venue.website_url, new Date().toISOString(), saved);
+  await upsertEvents(supabase, venue, homeEvents, venue.website_url, new Date().toISOString(), saved, pagesRead);
 
   // Follow up to 3 calendar pages the model pointed to.
   const subUrls = readsOnePage(venue.id) ? [] : await calendarPages(homeResult.urls, home.text, venue.website_url, homeEvents.length > 0);
@@ -728,13 +748,15 @@ export async function processVenue(
     });
     if (parts.length > 0) {
       const calendarText = parts.join("\n\n---\n\n");
-      const raw = await analyzeCalendar(openai, venue.name, calendarText, today);
+      const raw = await analyzeCalendar(openai, venue.name, calendarText, today, `${venue.id}:${startedAt}`);
       // The calendar often knows more than the homepage, such as a second set or a price, so a
       // show on both is merged and saved again. mergeShows returns the others as the same objects.
       const unchanged = new Set(homeEvents);
-      calendarEvents = mergeShows([...homeEvents, ...clean(raw, calendarText)]).filter((e) => !unchanged.has(e));
+      const cleaned = clean(raw, calendarText);
+      console.info(JSON.stringify({ workflow: "scrape", stage: "calendar_clean", trace: `${venue.id}:${startedAt}`, sources: subUrls, candidates: raw.length, accepted: cleaned.length }));
+      calendarEvents = mergeShows([...homeEvents, ...cleaned]).filter((e) => !unchanged.has(e));
       allVetted = (await vet(openai, venue, calendarEvents, calendarText, saved)) && allVetted;
-      await upsertEvents(supabase, venue, calendarEvents, calendarSource, new Date().toISOString(), saved);
+      await upsertEvents(supabase, venue, calendarEvents, calendarSource, new Date().toISOString(), saved, pagesRead);
     }
   }
 
@@ -747,7 +769,7 @@ export async function processVenue(
       calendarSource = second.source;
       pagesRead.push({ url: second.source, text: second.text });
       allVetted = (await vet(openai, venue, found, second.text, saved)) && allVetted;
-      await upsertEvents(supabase, venue, found, second.source, new Date().toISOString(), saved);
+      await upsertEvents(supabase, venue, found, second.source, new Date().toISOString(), saved, pagesRead);
       calendarEvents = mergeShows([...known, ...found]);
     }
   }
@@ -762,8 +784,8 @@ export async function processVenue(
       const homeOnly = homeEvents.filter((e) => !onCalendar.has(showKey(e)));
       const priced = await findPrices(openai, [...homeOnly, ...calendarEvents], pagesRead, began + PRICES_STOP_BY_MS, new Date(), showTexts);
       const parsedAt = new Date().toISOString();
-      await upsertEvents(supabase, venue, priced.filter((e) => !onCalendar.has(showKey(e))), venue.website_url, parsedAt, saved);
-      await upsertEvents(supabase, venue, priced.filter((e) => onCalendar.has(showKey(e))), calendarSource, parsedAt, saved);
+      await upsertEvents(supabase, venue, priced.filter((e) => !onCalendar.has(showKey(e))), venue.website_url, parsedAt, saved, pagesRead);
+      await upsertEvents(supabase, venue, priced.filter((e) => onCalendar.has(showKey(e))), calendarSource, parsedAt, saved, pagesRead);
     } catch (err) {
       console.warn(`[pipeline] prices failed for ${venue.name}: ${(err as Error).message}`);
     }

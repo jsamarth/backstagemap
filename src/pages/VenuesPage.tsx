@@ -27,6 +27,7 @@ export default function VenuesPage() {
         <input
           type="search"
           aria-label="Find a venue"
+          data-clarity-mask="true"
           placeholder="Find a venue"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
@@ -50,7 +51,7 @@ export default function VenuesPage() {
                       <li key={venue.id} className="break-inside-avoid border-t">
                         <Link
                           to={venuePath(venue)}
-                          onClick={() => countHumanAction("open_venue")}
+                          onClick={() => countHumanAction("open_venue", { venue_id: venue.id })}
                           className="group flex min-h-11 items-center justify-between gap-3 py-2"
                         >
                           <span className="min-w-0 font-bold [overflow-wrap:anywhere] group-hover:underline">{venue.name}</span>

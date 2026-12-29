@@ -149,6 +149,25 @@ describe("AreaMap user location", () => {
     });
   });
 
+  it("only passes accepted coordinates to discovery; a denial or timeout leaves it unchanged", () => {
+    const onLocationSelect = vi.fn();
+    const getPosition = navigator.geolocation.getCurrentPosition as ReturnType<typeof vi.fn>;
+    getPosition.mockImplementation((_success: PositionCallback, error: PositionErrorCallback) =>
+      error({ code: 1, message: "denied" } as GeolocationPositionError));
+    renderMap([makeEvent()], { areas: ["East Village"], venueId: "venue-1", onLocationSelect });
+    const locate = screen.getByRole("button", { name: /center on my location/i });
+    fireEvent.click(locate);
+    expect(onLocationSelect).not.toHaveBeenCalled();
+    getPosition.mockImplementation((_success: PositionCallback, error: PositionErrorCallback) =>
+      error({ code: 3, message: "timeout" } as GeolocationPositionError));
+    fireEvent.click(locate);
+    expect(onLocationSelect).not.toHaveBeenCalled();
+    getPosition.mockImplementation((success: PositionCallback) =>
+      success({ coords: { latitude: 40.71, longitude: -73.96 } } as GeolocationPosition));
+    fireEvent.click(locate);
+    expect(onLocationSelect).toHaveBeenCalledExactlyOnceWith({ latitude: 40.71, longitude: -73.96 });
+  });
+
   it("shows toast when getCurrentPosition fails on button click", async () => {
     (navigator.geolocation.getCurrentPosition as ReturnType<typeof vi.fn>).mockImplementation(
       (_success: PositionCallback, error: PositionErrorCallback) =>

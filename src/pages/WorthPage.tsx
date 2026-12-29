@@ -11,7 +11,7 @@ import { useShows } from "@/hooks/useShows";
 import { useSite } from "@/hooks/useSite";
 import { addDaysISO } from "@/lib/dates";
 import { dayLabel, timesLabel } from "@/lib/eventFormat";
-import { countHumanAction } from "@/lib/humanVisits";
+import { countHumanAction, showAnalytics } from "@/lib/humanVisits";
 import { bestOfEachNight, placeOf, styleLabel } from "@/lib/shows";
 import { showPath } from "@/lib/utils";
 
@@ -45,7 +45,7 @@ export default function WorthPage() {
                   {day}
                   <span className="mt-2 block text-sm stretch-normal md:text-lg">{date}</span>
                 </p>
-                <Link to={showPath(e)} onClick={() => countHumanAction("open_show")} className="group grid gap-1 md:grid-cols-[1fr_auto] md:gap-5">
+                <Link to={showPath(e)} state={{ fromResults: true }} onClick={() => countHumanAction("open_show", showAnalytics(e))} className="group grid gap-1 md:grid-cols-[1fr_auto] md:gap-5">
                   <span className="[overflow-wrap:anywhere]">
                     <ShowName show={e} className="text-[22px] md:text-[28px]" />
                     <span className="mt-0.5 block">

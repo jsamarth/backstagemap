@@ -166,7 +166,7 @@ test("a return within a week is added to the day the visitor was new", async () 
 test("a stranger can add to the ad totals but not read or change them", async () => {
   const client = createClient(url, anonKey, options);
   const day = new Date().toLocaleDateString("en-CA", { timeZone: "America/New_York" });
-  for (const p_step of ["arrived", "stayed_30s", "stayed_2m", "show", "ticket"]) {
+  for (const p_step of ["arrived", "stayed_30s", "stayed_2m", "show", "ticket", "activated"]) {
     expect((await client.rpc("record_ad_visit", { p_step, p_campaign: "made up by a stranger" })).error).toBeNull();
   }
   expect((await client.rpc("record_ad_visit", { p_step: "other", p_campaign: "jams_test_1" })).error?.code).toBe("22023");
@@ -174,13 +174,17 @@ test("a stranger can add to the ad totals but not read or change them", async ()
   await client.from("ad_visits").update({ arrived: 999 }).eq("day", day);
   const { data } = await admin.from("ad_visits").select("*").eq("day", day).eq("campaign", "other").single();
   expect(data.arrived).toBeLessThan(999);
-  for (const column of ["arrived", "stayed_30s", "stayed_2m", "opened_show", "opened_ticket_link"]) {
+  for (const column of ["arrived", "stayed_30s", "stayed_2m", "opened_show", "opened_ticket_link", "activated"]) {
     expect(data[column], column).toBeGreaterThan(0);
   }
 
   await client.rpc("record_ad_visit", { p_step: "arrived", p_campaign: "jams_test_1" });
+  await client.rpc("record_ad_visit", { p_step: "arrived", p_campaign: "producthunt_launch" });
+  await client.rpc("record_ad_visit", { p_step: "activated", p_campaign: "producthunt_launch" });
   const { data: rows } = await admin.from("ad_visits").select("campaign").eq("day", day).order("campaign");
-  expect(rows, "unknown names share one row").toEqual([{ campaign: "jams_test_1" }, { campaign: "other" }]);
+  expect(rows, "unknown names share one row").toEqual([{ campaign: "jams_test_1" }, { campaign: "other" }, { campaign: "producthunt_launch" }]);
+  const { data: launch } = await admin.from("ad_visits").select("arrived, activated").eq("day", day).eq("campaign", "producthunt_launch").single();
+  expect(launch).toEqual({ arrived: 1, activated: 1 });
 });
 
 test("a stranger can report a browser error but not read, change or flood them", async () => {

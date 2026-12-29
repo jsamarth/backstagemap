@@ -2,7 +2,7 @@ import { Link, useLocation } from "react-router-dom";
 import { useSite } from "@/hooks/useSite";
 import { useToast } from "@/hooks/use-toast";
 import { startSignIn } from "@/lib/account";
-import { countHumanAction } from "@/lib/humanVisits";
+import { countHumanAction, countSight, dayAnalytics, filterAnalytics } from "@/lib/humanVisits";
 import { button, LINK } from "@/lib/ui";
 
 /** Google's own logo and colors, as its rules for this button ask. */
@@ -18,18 +18,24 @@ function GoogleLogo() {
 }
 
 export function SignInButton() {
-  const { date, filters, closeSheet } = useSite();
-  const { pathname, search } = useLocation();
+  const { date, filters, time, closeSheet } = useSite();
+  const { pathname, search, state } = useLocation();
   const { toast } = useToast();
 
   const signIn = async () => {
-    countHumanAction("start_sign_in");
-    // Filters set by a link are kept with the rest. Only "?map=1" changes which page this is.
-    const path = pathname + (new URLSearchParams(search).has("map") ? "?map=1" : "");
+    countHumanAction("start_sign_in", { ...dayAnalytics(date), ...filterAnalytics(filters) });
+    // Restore known view options, never arbitrary query parameters or private search terms in the URL.
+    const params = new URLSearchParams(search);
+    const route = new URLSearchParams();
+    if (params.has("map")) route.set("map", "1");
+    if (params.get("calendar") === "1") route.set("calendar", "1");
+    if (params.get("weekend") === "1") route.set("weekend", "1");
+    const path = pathname + (route.size ? `?${route}` : "");
     try {
-      await startSignIn({ path, date, filters });
+      await startSignIn({ path, date, filters, time, ...(pathname === "/search" && typeof state?.query === "string" ? { searchQuery: state.query.slice(0, 120) } : {}) });
       if (import.meta.env.VITE_SAMPLE_DATA) closeSheet();
     } catch {
+      countSight("sign_in_failed", { ...dayAnalytics(date), ...filterAnalytics(filters) });
       toast({ title: "Sign-in didn't start", description: "Your browser may be blocking storage for this site.", variant: "destructive" });
     }
   };
