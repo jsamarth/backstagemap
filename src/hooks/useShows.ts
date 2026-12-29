@@ -57,7 +57,7 @@ export function useShows(from: string, asked: string | null, enabled = true) {
       const rows = await readShows((columns) =>
         fetchAllPages((first, last) => {
           let query = supabase
-            .from("events")
+            .from("shows")
             .select(columns)
             .gte("date", from)
             .order("date", { ascending: true })
@@ -110,7 +110,7 @@ export function useShow(id: string) {
         return show && withGenres(show);
       }
       const rows = await readShows(async (columns) => {
-        const { data, error } = await supabase.from("events").select(columns).eq("id", id).returns<EventWithVenue[]>();
+        const { data, error } = await supabase.from("shows").select(columns).eq("id", id).returns<EventWithVenue[]>();
         // 22P02: the link holds something that isn't an id.
         if (error?.code === "22P02") return [];
         if (error) throw error;
@@ -119,6 +119,32 @@ export function useShow(id: string) {
       return rows.find((e) => !e.hidden_reason) ?? null;
     },
   });
+}
+
+/** One date of an event that repeats. */
+export type EventDate = Pick<EventWithVenue, "id" | "event_name" | "date">;
+
+/** The coming dates of an event that repeats, this one included. Empty until they are known, and for a single show. */
+export function useEventDates(recurringId: string | null | undefined): EventDate[] {
+  const { data } = useQuery({
+    queryKey: ["event dates", recurringId],
+    enabled: !!recurringId,
+    staleTime: FIVE_MINUTES,
+    queryFn: async () => {
+      if (HAS_SHARED_SHOWS) return (await readApi<EventDate[] | null>(`/api/listing?dates=${encodeURIComponent(recurringId!)}`)) ?? [];
+      const { data, error } = await supabase
+        .from("shows")
+        .select("id, event_name, date")
+        .eq("recurring_id", recurringId!)
+        .gte("date", nycTonight())
+        .is("hidden_reason", null)
+        .order("date")
+        .returns<EventDate[]>();
+      if (error) throw error;
+      return data ?? [];
+    },
+  });
+  return data ?? [];
 }
 
 /** A venue and its coming shows, or null when there is no such venue. */
@@ -138,7 +164,7 @@ export function useVenue(id: string, enabled = true) {
       if (!venue) return null;
       const shows = await readShows(async (columns) => {
         const { data, error } = await supabase
-          .from("events")
+          .from("shows")
           .select(columns)
           .eq("venue_id", id)
           .gte("date", nycTonight())

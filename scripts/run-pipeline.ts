@@ -15,6 +15,7 @@ import OpenAI from 'openai'
 import { SUPABASE_URL, SUPABASE_KEY, STORAGE_BUCKET } from './_env'
 import { crawlToMarkdown } from '../src/lib/crawl'
 import { homepageSystemPrompt, subUrlsSystemPrompt } from '../src/prompts'
+import { ALL_ITS_OWN } from '../api/_lib/recurring'
 import type { ExtractedEvent } from '../src/types'
 import { extractEventsTool, identifyCalendarUrlsTool } from '../src/trigger/lib/openaiTools'
 import { resolveSubUrls } from '../src/trigger/lib/urlUtils'
@@ -160,6 +161,7 @@ if (subUrls.length > 0) {
 if (SAVE) {
   for (const event of homepageEvents) {
     await supabase.from('events').upsert({
+      ...ALL_ITS_OWN,
       venue_id:     venueId,
       event_name:   event.event_name,
       artist_name:  event.artist_name,
@@ -278,6 +280,7 @@ if (subUrls.length === 0) {
   if (SAVE) {
     for (const event of subUrlEvents) {
       await supabase.from('events').upsert({
+      ...ALL_ITS_OWN,
         venue_id:     venueId,
         event_name:   event.event_name,
         artist_name:  event.artist_name,

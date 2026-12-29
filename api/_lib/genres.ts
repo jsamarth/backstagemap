@@ -10,6 +10,7 @@ import { GENRES, genresIn, quotable, type Genre } from "./listingFacts.js";
 import { jamNames } from "./jams.js";
 import { fetchAll } from "./listings.js";
 import { fallbackGenres } from "./musicVenues.js";
+import { setGenres } from "./recurring.js";
 
 const MODEL = "gpt-4o-mini";
 const CHUNK = 25;
@@ -372,7 +373,7 @@ export async function genreBacklog(
   const [shows, venues, logs] = await Promise.all([
     fetchAll<SavedShow>((from, to) =>
       supabase
-        .from("events")
+        .from("show_details")
         .select(
           "id, venue_id, event_name, artist_name, event_type, description, genres, performers_checked_at, event_performers(performers(name, kind, description, evidence))",
         )
@@ -440,12 +441,7 @@ export async function genreBacklog(
         if (dryRun) {
           for (const [key, a] of answers) summary.lines.push(`${name}: ${key} => ${a.genre ?? "-"} [${a.clue}: ${a.words ?? ""}]`);
         } else {
-          for (const [genre, ids] of changes) {
-            for (let i = 0; i < ids.length; i += 100) {
-              const { error } = await supabase.from("events").update({ genres: genre ? [genre] : [] }).in("id", ids.slice(i, i + 100));
-              if (error) throw new Error(error.message);
-            }
-          }
+          for (const [genre, ids] of changes) await setGenres(supabase, ids, genre ? [genre] : []);
           await recordGenres(supabase, id, new Date(began).toISOString(), BY_CATCH_UP);
         }
         summary.judged++;

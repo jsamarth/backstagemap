@@ -11,7 +11,7 @@ export const VENUE_COLUMNS = VENUE_FIELDS;
 /** What the site reads about a show. */
 export type Event = Pick<
   Tables<"events">,
-  | "id" | "venue_id" | "event_name" | "artist_name" | "date" | "time_start" | "time_end"
+  | "id" | "venue_id" | "recurring_id" | "event_name" | "artist_name" | "date" | "time_start" | "time_end"
   | "later_times" | "price_type" | "price_amount" | "price_confidence" | "genres" | "event_type" | "source_url" | "hidden_reason"
 >;
 export const EVENT_COLUMNS = SHOW_FIELDS;

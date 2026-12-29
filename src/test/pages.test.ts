@@ -135,6 +135,15 @@ describe("buildTopicPage", () => {
 });
 
 describe("buildVenuePage", () => {
+  it("names a show that repeats once, with a link to each other date", () => {
+    const weekly = ["2026-12-25", "2027-01-01", "2027-01-08"].map((date) => show("Friday Jam", cellar, { date, recurring_id: "r1" }));
+    const { body } = buildVenuePage({ venue: cellar, upcoming: [...weekly, show("One Off", cellar)], past: [], city: [], tonight: TONIGHT, now: NOW });
+    expect(body.match(/>Friday Jam</g)).toHaveLength(1);
+    expect(body).toContain("Every Friday, listed until January 8");
+    for (const e of weekly) expect(body).toContain(`/event/${e.id}/friday-jam`);
+    expect(text(body)).toContain("lists 2 upcoming shows");
+  });
+
   it("describes the venue from its listings and links to it on the map", () => {
     const page = buildVenuePage({ venue: cellar, upcoming: [show("Sample Quartet", cellar)], past: [], city: [], tonight: TONIGHT, now: NOW });
     expect(page.title).toBe("Test Cellar: upcoming live music in East Williamsburg | BackstageMap");

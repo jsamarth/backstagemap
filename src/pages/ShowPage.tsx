@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
+import { OtherDates } from "@/components/OtherDates";
 import { Highlight } from "@/components/Highlight";
 import { LoadError } from "@/components/LoadError";
 import { ConfidenceBars } from "@/components/Price";
@@ -9,7 +10,7 @@ import { useEventAnalytics } from "@/hooks/useEventAnalytics";
 import { eventTitle } from "@api/_lib/seo";
 import { usePageTitle } from "@/hooks/usePageTitle";
 import { performerLinks, usePerformers } from "@/hooks/usePerformers";
-import { useShow, useShows } from "@/hooks/useShows";
+import { useEventDates, useShow, useShows } from "@/hooks/useShows";
 import { useSite } from "@/hooks/useSite";
 import { useToast } from "@/hooks/use-toast";
 import { dayLabel, formatTime, knownPrice, longDay, priceConfidence, priceLabel, timesLabel, type Confidence } from "@/lib/eventFormat";
@@ -127,6 +128,7 @@ export default function ShowPage() {
   const { isSaved, toggleSaved, openSheet, rememberOpened } = useSite();
   const { trackView, trackSourceClick } = useEventAnalytics();
   const { data: show, isPending, isError, refetch } = useShow(eventId);
+  const dates = useEventDates(show?.recurring_id);
   const gone = show === null;
   usePageTitle(show ? eventTitle(show) : undefined, true);
 
@@ -186,6 +188,14 @@ export default function ShowPage() {
               {time ? ` at ${time}` : ". Start time not listed"}
               {time && until && ` until ${until}`}
             </dd>
+            {dates.some((e) => e.id !== show.id) && (
+              <>
+                <dt className={term}>Repeats</dt>
+                <dd>
+                  <OtherDates key={show.id} dates={dates} except={show.id} className="-my-2.5" />
+                </dd>
+              </>
+            )}
             <dt className={term}>Where</dt>
             <dd>
               <Link to={venuePath(show.venues)} onClick={() => countHumanAction("open_venue")} className={LINK}>

@@ -31,7 +31,7 @@ export function comingShows(supabase: SupabaseClient, tonight: string): Promise<
   if (kept && kept.tonight === tonight && kept.until > Date.now()) return kept.events;
   const events = fetchAll<SeoEvent>((from, to) =>
     supabase
-      .from("events")
+      .from("shows")
       .select(`${SEO_EVENT_FIELDS}, venues(${VENUE_FIELDS})`)
       .gte("date", tonight)
       .lt("date", addDays(tonight, MAX_TOPIC_WEEKS * 7))

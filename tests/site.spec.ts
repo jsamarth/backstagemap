@@ -106,12 +106,12 @@ test("a neighborhood also shows venues with nothing on that night", async ({ pag
 });
 
 test("says so when shows can't be loaded, and recovers", async ({ page }) => {
-  await page.route("**/rest/v1/events*", (route) => route.fulfill({ status: 503, json: { message: "down" } }));
+  await page.route("**/rest/v1/shows*", (route) => route.fulfill({ status: 503, json: { message: "down" } }));
   await page.goto("/");
   await expect(list(page).getByRole("alert")).toContainText("couldn't load the shows", { timeout: 20_000 });
   await expect(page.getByText(/\b0 shows|Nothing listed/)).toHaveCount(0);
 
-  await page.unroute("**/rest/v1/events*");
+  await page.unroute("**/rest/v1/shows*");
   await page.getByRole("button", { name: "Try again" }).click();
   await expect(list(page).getByText("Sample Quartet")).toBeVisible();
 });
@@ -627,4 +627,22 @@ test("counts an ad's arrival on the app's own pages, and nothing the visitor did
     steps.length = 0;
   }
   expect(sent).toEqual([]);
+});
+
+test("a venue's page and search name a show that repeats once, with its dates", async ({ page }) => {
+  await signIn(page);
+  await page.goto("/venue/00000000-0000-4000-8000-0000000000a4/test-club");
+  const row = page.getByRole("listitem").filter({ hasText: "Nightly Residency" });
+  await expect(row).toHaveCount(1);
+  await row.getByText(/^Every night, listed until/).click();
+  await expect(row.getByRole("listitem")).toHaveCount(12);
+
+  // Each date is still a page of its own, which leads to the others.
+  await row.getByRole("listitem").getByRole("link").first().click();
+  await expect(page.getByRole("heading", { level: 1, name: "Nightly Residency" })).toBeVisible();
+  await expect(page.getByText(/^Every night, listed until/)).toBeVisible();
+
+  await page.goto("/search");
+  await page.getByRole("searchbox").fill("residency");
+  await expect(page.getByRole("heading", { name: "1 upcoming show" })).toBeVisible();
 });

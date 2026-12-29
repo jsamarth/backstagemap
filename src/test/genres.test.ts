@@ -128,7 +128,7 @@ describe("the catch-up run", () => {
     ...listing(event_name), id, venue_id, genres, artist_name: null, description: "thrash", performers_checked_at: "2026-12-29T09:00:00Z", event_performers: [],
   });
   const tables: Record<string, unknown[]> = {
-    events: [event("1", "v1", "Grave Tenants", ["jazz"]), event("2", "v2", "Iron Larder", null), event("3", "v2", "Settled", ["pop"]), event("4", "v3", "Quiet", [])],
+    show_details: [event("1", "v1", "Grave Tenants", ["jazz"]), event("2", "v2", "Iron Larder", null), event("3", "v2", "Settled", ["pop"]), event("4", "v3", "Quiet", [])],
     venues: ["v1", "v2", "v3"].map((id) => ({ id, name: id, extracted_at: "2026-12-28T10:00:00Z" })),
     scrape_logs: [{ venue_id: "v2", created_at: "2026-12-29T01:00:00Z" }, { venue_id: "v3", created_at: "2026-12-30T01:00:00Z" }],
   };
@@ -142,10 +142,10 @@ describe("the catch-up run", () => {
         for (const m of ["gte", "eq", "is", "in", "order"]) read[m] = () => read;
         return {
           select: () => read,
-          update: (values: object) => ({ in: async (_: string, ids: string[]) => (updates.push({ ...values, ids }), { error: null }) }),
           insert: async (row: { venue_id: string }) => (logged.push(row), { error: null }),
         };
       },
+      rpc: async (_: string, { p_ids, p_genres }: { p_ids: string[]; p_genres: string[] }) => (updates.push({ genres: p_genres, ids: p_ids }), { error: null }),
     } as unknown as SupabaseClient;
     const metal = { genre: "metal", clue: "listing", words: "thrash" };
     const summary = await genreBacklog(db, model({ "Grave Tenants": metal, "Iron Larder": metal }), "2026-12-28", { dryRun });
@@ -242,17 +242,18 @@ describe("a scrape", () => {
     const logged: { workflow: string }[] = [];
     const db = {
       from: (table: string) => {
-        const data = table === "events" ? [{ id: "e1", date: "2026-12-30", event_name: "Blue Spruce", hidden_reason: null, genres: saved, event_performers: [] }] : [];
+        const data = table === "show_details" || table === "events" ? [{ id: "e1", date: "2026-12-30", event_name: "Blue Spruce", hidden_reason: null, genres: saved, event_performers: [] }] : [];
         let workflow: unknown;
         const answer = () => (table === "scrape_logs" && judgedBy && workflow === judgedBy ? [{ created_at: "2026-12-29T00:00:00Z" }] : data);
         const chain: Record<string, unknown> = { then: (done: (r: unknown) => unknown) => Promise.resolve({ data: answer(), error: null }).then(done) };
         chain.eq = (column: string, value: unknown) => (column === "workflow" && (workflow = value), chain);
         for (const m of ["select", "delete", "gte", "lt", "or", "not", "is", "in", "limit", "order"]) chain[m] = () => chain;
-        chain.update = (values: object) => ("genres" in values && updates.push(values), chain);
+        chain.update = () => chain;
         chain.upsert = async () => ({ error: null });
         chain.insert = async (row: { workflow: string }) => (logged.push(row), { error: null });
         return chain;
       },
+      rpc: async (_: string, args: { p_genres: string[] }) => (updates.push({ genres: args.p_genres }), { error: null }),
     } as unknown as SupabaseClient;
     const venue = { id: "v1", name: "The Pit", website_url: "https://bar.example/", scrape_status: "extracted", scrape_fail_count: 0, last_scraped_at: null, extracted_at: null };
     await processVenue(db, { chat: { completions: { create } } } as unknown as OpenAI, venue, "2026-12-28");

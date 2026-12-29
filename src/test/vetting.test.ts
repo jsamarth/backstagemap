@@ -159,7 +159,7 @@ describe("the catch-up run", () => {
     event_performers: [],
   });
   const tables: Record<string, unknown[]> = {
-    events: [
+    show_details: [
       event("1", "v1", "$1 Wing Mondays"),
       event("2", "v1", "Quiet Night"),
       event("3", "v1", "Chess Club", "Not a music show"),
@@ -220,7 +220,7 @@ describe("a scrape", () => {
     const logged: unknown[] = [];
     const db = {
       from: (table: string) => {
-        const data = table === "events" ? [{ date: "2026-12-30", event_name: "Joe Smith", hidden_reason: "Not a music show", event_performers: [] }] : [];
+        const data = table === "show_details" ? [{ date: "2026-12-30", event_name: "Joe Smith", hidden_reason: "Not a music show", event_performers: [] }] : [];
         const chain: Record<string, unknown> = { then: (done: (r: unknown) => unknown) => Promise.resolve({ data, error: null }).then(done) };
         for (const m of ["select", "update", "delete", "eq", "gte", "lt", "or", "not", "is", "in", "limit", "order"]) chain[m] = () => chain;
         chain.upsert = async (rows: typeof saved) => (saved.push(...rows), { error: null });

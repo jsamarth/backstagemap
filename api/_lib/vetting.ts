@@ -277,7 +277,7 @@ export async function vetBacklog(
   const [shows, venues, logs] = await Promise.all([
     fetchAll<SavedShow>((from, to) =>
       supabase
-        .from("events")
+        .from("show_details")
         .select(
           "id, venue_id, event_name, artist_name, event_type, description, hidden_reason, event_performers(performers(kind, description))",
         )

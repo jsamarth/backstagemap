@@ -8,7 +8,7 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 
 async function show(id: string) {
   const { data, error } = await supabase
-    .from("events")
+    .from("shows")
     .select(`${SHOW_FIELDS}, venues(${VENUE_FIELDS})`)
     .eq("id", id)
     .is("hidden_reason", null)
@@ -17,11 +17,24 @@ async function show(id: string) {
   return data;
 }
 
+/** The coming dates of an event that repeats. */
+async function dates(recurringId: string) {
+  const { data, error } = await supabase
+    .from("shows")
+    .select("id, event_name, date")
+    .eq("recurring_id", recurringId)
+    .gte("date", tonightNyc())
+    .is("hidden_reason", null)
+    .order("date");
+  if (error) throw error;
+  return data;
+}
+
 async function venue(id: string) {
   const [venue, shows] = await Promise.all([
     supabase.from("venues").select(VENUE_FIELDS).eq("id", id).maybeSingle(),
     supabase
-      .from("events")
+      .from("shows")
       .select(`${SHOW_FIELDS}, venues(${VENUE_FIELDS})`)
       .eq("venue_id", id)
       .gte("date", tonightNyc())
@@ -36,10 +49,16 @@ async function venue(id: string) {
 
 /**
  * GET /api/listing?show=<id> or ?venue=<id>: one show, or a venue with its coming shows, or null.
+ * ?dates=<recurring_id> gives the coming dates of an event that repeats.
  * Open to everyone on any date, because these are the pages people share and search engines read.
  */
 export default async function handler(req: VercelRequest, res: VercelResponse) {
-  const [read, id] = req.query.show !== undefined ? [show, String(req.query.show)] : [venue, String(req.query.venue ?? "")];
+  const [read, id] =
+    req.query.show !== undefined
+      ? [show, String(req.query.show)]
+      : req.query.dates !== undefined
+        ? [dates, String(req.query.dates)]
+        : [venue, String(req.query.venue ?? "")];
   res.setHeader("Content-Type", "application/json; charset=utf-8");
   try {
     const found = UUID_RE.test(id) ? await read(id) : null;

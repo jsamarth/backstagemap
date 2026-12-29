@@ -465,7 +465,7 @@ export async function runPerformerBatch(opts: { maxEvents: number; maxLookups: n
   const old = await recheck(supabase, OLD_MATCHES, opts.maxLookups, now, started + opts.budgetMs * 0.7);
 
   const { data: events, error } = await supabase
-    .from("events")
+    .from("show_details")
     .select("id, event_name, artist_name, description")
     .gte("date", nycToday(new Date(started)))
     .is("performers_checked_at", null)
@@ -578,7 +578,7 @@ export async function previewPerformers(opts: { names?: string[]; events?: numbe
   }
   const supabase = serviceClient();
   let query = supabase
-    .from("events")
+    .from("show_details")
     .select("id, event_name, artist_name, description")
     .gte("date", nycToday(new Date(started)));
   if (opts.match) query = query.ilike("event_name", `%${opts.match.replace(/[%_,()]/g, "")}%`);

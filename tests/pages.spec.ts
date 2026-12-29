@@ -97,7 +97,7 @@ test("the homepage still starts the map, and a missing page says so", async ({ p
 
 test("the app's lists come from the answer visitors share", async ({ page, request }) => {
   const direct: string[] = [];
-  page.on("request", (r) => r.url().includes("/rest/v1/events") && direct.push(r.url()));
+  page.on("request", (r) => r.url().includes("/rest/v1/shows") && direct.push(r.url()));
   await page.goto("/");
   await expect(page.getByRole("region", { name: "Shows" }).getByRole("link", { name: "Sample Quartet" })).toBeVisible();
   await page.goto("/search");

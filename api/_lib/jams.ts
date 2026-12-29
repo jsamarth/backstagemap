@@ -7,6 +7,7 @@
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Genre } from "./listingFacts.js";
+import { ALL_ITS_OWN } from "./recurring.js";
 import { MAX_DAYS_AHEAD, addDays } from "./scrapeRules.js";
 import { VENUE_LOCATIONS } from "./venueLocations.js";
 
@@ -493,7 +494,7 @@ export async function saveJams(supabase: SupabaseClient, now: Date, today: strin
   const PAGE = 1000;
   for (let from = 0; ; from += PAGE) {
     const { data, error } = await supabase
-      .from("events")
+      .from("show_details")
       .select("id, venue_id, event_name, date, time_start, time_end, price_type, price_amount, source_url, event_type, parsed_at")
       .in("venue_id", ids)
       .gte("date", today)
@@ -505,7 +506,7 @@ export async function saveJams(supabase: SupabaseClient, now: Date, today: strin
   }
 
   const plan = planJams(shows, now, today);
-  const rows = plan.save.filter((r) => known.has(r.venue_id)).map((r) => ({ ...r, parsed_at: now.toISOString() }));
+  const rows = plan.save.filter((r) => known.has(r.venue_id)).map((r) => ({ ...r, ...ALL_ITS_OWN, parsed_at: now.toISOString() }));
   if (rows.length > 0) {
     const { error } = await supabase.from("events").upsert(rows, { onConflict: "venue_id,date,event_name" });
     if (error) throw new Error(`Jam save failed: ${error.message}`);
