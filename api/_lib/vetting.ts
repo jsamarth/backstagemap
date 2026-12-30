@@ -60,6 +60,9 @@ const SURE_MUSIC =
 /** Performers checked by hand that the model takes for musicians: five comedians and a former CIA officer. */
 const NOT_MUSICIANS = /\b(?:geoffrey asmus|jay jurden|john kiriakou|shitzprobe|timmy no brakes|wally baram|zainab johnson)\b/i;
 
+/** Shows checked by hand that aren't music, though their names don't say so: improv, drag, variety and storytelling. */
+const NOT_MUSIC_SHOWS = /^(?:haus jam|red lantern district|paper kraine|isaac oliver\b.*)$/i;
+
 /**
  * Earlier answers that stand. Asked again, the model sometimes takes a comedian it knew for an act.
  * "No sign of music" and holidays aren't here, because the page may name the music later.
@@ -91,6 +94,7 @@ export function vetReason(show: Candidate, kind: string, words: string | null, a
   const because = (what: string) => `${PREFIX}${what.replace(/_/g, " ")}${words ? ` ("${words}")` : ""}`.slice(0, 300);
   if (isNotAShow(show.event_name)) return because("not a show");
   if (NOT_MUSICIANS.test(show.event_name)) return because("not a musician");
+  if (NOT_MUSIC_SHOWS.test(show.event_name.trim())) return because("theater or variety");
   const isSure = SURE_MUSIC.test(show.event_name) || (show.notes ?? []).length > 0;
   const isMusic = (MUSIC_KINDS as readonly string[]).includes(kind);
   if ((isMusic || kind === "unclear") && !isSure && SETTLED.test(show.hidden_reason ?? "")) return show.hidden_reason!;

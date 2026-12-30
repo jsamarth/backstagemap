@@ -656,6 +656,7 @@ const WEEKDAYS = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
 const ORDINAL = "1st|2nd|3rd|4th|first|second|third|fourth|last";
 const MONTHLY = new RegExp(`\\b((?:${ORDINAL})(?:(?:\\s*(?:,|&|and|\\/)\\s*)+(?:${ORDINAL}))*)\\s+(?:sun|mon|tue|wed|thu|fri|sat)`);
 const MONTH = /\b(?:jan|feb|mar|apr|may|june?|july?|aug|sept?|oct|nov|dec)[a-z]*\b/;
+const STARTING = /[,(]?\s*\b(?:starting|beginning|since)(?: on)? (jan|feb|mar|apr|may|june?|july?|aug|sept?|oct|nov|dec)[a-z]*\.? (\d{1,2})(?:st|nd|rd|th)?\b\)?/;
 /** How far ahead to list a night that repeats every month. */
 const MONTHLY_DAYS_AHEAD = 35;
 
@@ -687,7 +688,16 @@ function weekdaysIn(text: string): number[] | null {
  * for anything else, such as "Mon, Jan 4".
  */
 export function repeatingDates(when: string, today: string): string[] | null {
-  const text = when.toLowerCase();
+  const said = when.toLowerCase();
+  // "Sundays from 5pm, starting December 6" is still every Sunday.
+  const start = said.match(STARTING);
+  if (start) {
+    const month = MONTHS.findIndex((m) => m.toLowerCase().startsWith(start[1].slice(0, 3))) + 1;
+    const from = `${today.slice(0, 4)}-${String(month).padStart(2, "0")}-${start[2].padStart(2, "0")}`;
+    // One that hasn't started yet is left to the date the model read.
+    if (from > today && from < addDays(today, 180)) return null;
+  }
+  const text = said.replace(STARTING, " ");
   const days = weekdaysIn(text);
   if (!days || days.length === 0 || MONTH.test(text)) return null;
   const next = Array.from({ length: MONTHLY_DAYS_AHEAD }, (_, i) => addDays(today, i)).filter((d) => days.includes(weekdayOf(d)));
@@ -838,6 +848,24 @@ function explicitDatesNearTitle(contexts: ListingContext[], today: string): { da
   return { dates: [...dates].sort(), seen };
 }
 
+const DAY_HEADING = /^[\s#*|_:-]*((?:sun|mon|tues|wednes|thurs|fri|satur)days?)[\s#*|_:-]*$/i;
+const WEEKLY = /\bevery (?:sun|mon|tues|wednes|thurs|fri|satur)day\b|\b(?:sun|mon|tues|wednes|thurs|fri|satur)days\b/gi;
+
+/**
+ * The weekday that a page puts right beside a name, as a heading above it or in words such as "every
+ * Friday" after it. Null when it gives none, or more than one. Used when the model quotes no day:
+ * a free "Sunset Jazz ... every Friday at 8pm" was listed on a Wednesday.
+ */
+function dayBesideTitle(contexts: ListingContext[]): string | null {
+  const days = new Set<string>();
+  for (const { before, after } of contexts) {
+    const heading = before.match(DAY_HEADING)?.[1];
+    const said = heading ? [heading] : [...after.slice(0, 160).matchAll(WEEKLY)].map((m) => m[0]);
+    for (const d of said) days.add(d.toLowerCase().replace(/^every /, "").replace(/s$/, ""));
+  }
+  return days.size === 1 ? [...days][0] : null;
+}
+
 /**
  * The dates to list a show on. The model sometimes makes one up for a weekly night: a bar that
  * wrote "Monday: Old-Thyme Jam" got it on the Saturday we read the page. When the page never
@@ -849,10 +877,12 @@ function datesFor(e: Pick<ExtractedEvent, "event_name" | "date" | "time_start" |
   if (named && isWrongNight(e.event_name, e.date)) return repeatingDates(named, today) ?? [e.date];
   const run = when ? runDates(when, e.date) : null;
   if (run) return isOneNight(run, e) ? run.slice(0, 1) : run;
-  const dates = when && source !== null && !isWrittenOut(e.date, source) ? repeatingDates(when, today) : null;
-  if (!dates || dates.length === 0) return [e.date];
   // A set after midnight can carry the next day's date.
   const night = e.time_start && e.time_start < "05:00" ? addDays(e.date, -1) : e.date;
+  // The page may write the model's date for something else, such as New Year's Eve, but "Sundays" is never a Thursday.
+  const isOtherDay = !!when && when.search(WEEKLY) >= 0 && !(weekdaysIn(when.toLowerCase()) ?? [weekdayOf(night)]).includes(weekdayOf(night));
+  const dates = when && source !== null && (isOtherDay || !isWrittenOut(e.date, source)) ? repeatingDates(when, today) : null;
+  if (!dates || dates.length === 0) return [e.date];
   return dates.length === 1 && weekdayOf(night) === weekdayOf(dates[0]) && !MONTHLY.test(when!.toLowerCase()) ? [e.date] : dates;
 }
 
@@ -862,6 +892,9 @@ const SAYS_WHEN = /\d|\b(?:tonight|today|tomorrow|daily|nightly|every (?:day|nig
 const NIGHTS_A_WEEK = /\b(?:two|three|four|five|six|[2-6]) (?:days|nights) (?:a|per) week\b/;
 
 const FULL_DATE = /\b(?:(?:jan|feb|mar|apr|may|june?|july?|aug|sept?|oct|nov|dec)[a-z]* \d{1,2}|20\d\d \d\d \d\d)\b/;
+
+/** How near to a show's name a weekday counts as said of it. */
+const NEAR_NAME_CHARS = 250;
 
 const NAMES_MUSIC = /\b(?:live|music|jazz|blues|bands?|piano|djs?|dj s|entertainment|karaoke)\b/;
 
@@ -887,10 +920,21 @@ function isGuessedDay(name: string, date: string, when: string | null, source: s
   if (when && !nameless) return false;
   if (nameless && NIGHTS_A_WEEK.test(source)) return true;
   const named = [...source.matchAll(WEEKDAY)].filter((m) => WEEKDAYS.indexOf(m[1].slice(0, 3)) === weekdayOf(date));
-  if (named.some((m) => !nameless || isNearMusic(new RegExp(`\\b${m[0]}\\b`, "g"), source))) return false;
+  // For a show with a name, the weekday must stand near it. Opening hours name every weekday too, and "Soul to
+  // Soul sessions" with no day at all got the Saturday from them.
+  const title = normalizeName(name);
+  const isNearName = (at: number) => !source.includes(title) || source.slice(Math.max(0, at - NEAR_NAME_CHARS), at + NEAR_NAME_CHARS).includes(title);
+  if (named.some((m) => (nameless ? isNearMusic(new RegExp(`\\b${m[0]}\\b`, "g"), source) : isNearName(m.index)))) return false;
   if (/\b(?:tonight|daily|nightly|every (?:day|night)|(?:7|seven) (?:days|nights))\b/.test(source)) return false;
   // The squares of a calendar hold only the day, but a page that writes dates out would do so for this one.
   return FULL_DATE.test(source) || !new RegExp(`\\b0?${Number(date.slice(8))}(?:st|nd|rd|th)?\\b`).test(source);
+}
+
+/** True for a daytime start with an end more than 12 hours later. */
+function isOpeningHours(start?: string | null, end?: string | null): boolean {
+  if (!start || !end || start < "06:00" || start >= "17:00") return false;
+  const minutes = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
+  return (minutes(end) - minutes(start) + 1440) % 1440 > 12 * 60;
 }
 
 const PRIVATE_ROOMS = /\bprivate (?:karaoke )?(?:rooms?|suites?)\b|\broom (?:rates?|packages?)\b|\b(?:reserve|book) (?:your|a) room\b/i;
@@ -937,10 +981,13 @@ export function cleanEvents(
     // A show whose page gives no time often comes back as midnight. No time is better than a wrong one.
     if (e.time_start === "00:00" && !/\b(?:midnight|12(?::00)? ?a\.?m)\b/i.test(`${e.event_name} ${quoteOnPage(when_text, page) ?? ""}`)) e.time_start = null;
     const schedule = scheduleOf?.(e.event_name);
-    const when = quoteOnPage(when_text, page);
+    const quotedWhen = quoteOnPage(when_text, page);
     const listing = sourceText === undefined ? [] : listingContexts(e.event_name, names, sourceText);
     const contexts = listing.map((c) => c.after);
     const localDates = explicitDatesNearTitle(listing, today);
+    const when = quotedWhen ?? (localDates.seen ? null : dayBesideTitle(listing));
+    // Noon to 3 AM is when the bar is open, not when the band plays.
+    if (isOpeningHours(e.time_start, e.time_end)) e.time_start = e.time_end = null;
     // A real range has its own expansion rule. Otherwise correct a wrong model date from a unique,
     // explicit weekday/date on the same listing, and drop an ambiguous date rather than guessing.
     const range = when ? runDates(when, e.date) : null;
@@ -951,7 +998,7 @@ export function cleanEvents(
       (ownDates ? (ownDates.includes(e.date) ? [e.date] : ownDates.length === 1 ? ownDates : []) : datesFor(e, when, today, normalizedSource));
     if (normalizedSource !== null && !isGrounded(e, normalizedSource)) continue;
     if (isOldPhoto(e.event_name, page, today)) continue;
-    if (!schedule && !ownDates && normalizedSource !== null && isGuessedDay(e.event_name, e.date, quoteOnPage(when_text, page), normalizedSource)) continue;
+    if (!schedule && !ownDates && normalizedSource !== null && isGuessedDay(e.event_name, e.date, when, normalizedSource)) continue;
     if (isHere && !isHere({ event_name: e.event_name, place: quoteOnPage(place_text, page) })) continue;
     const quote = quoteOnPage(price_text, page);
     // If the model copied only “Free entry”, the adjacent minimum still belongs to this listing.
