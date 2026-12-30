@@ -262,7 +262,7 @@ describe("a scrape", () => {
   }
 
   it("opens the show's own page and saves the genre it finds there", async () => {
-    expect(await scrape([], null)).toEqual({ updates: [{ genres: ["metal"] }], logged: ["vetting", "genres-scrape"] });
+    expect(await scrape([], null)).toEqual({ updates: [{ genres: ["metal"] }], logged: ["vetting", "genres-scrape", "page_read"] });
   });
 
   it("corrects what the catch-up guessed without the page, and keeps what a scrape settled", async () => {

@@ -1,0 +1,129 @@
+import { describe, expect, it, vi } from "vitest";
+import type OpenAI from "openai";
+import { checkVenue, datesNamed, dayProof, isElsewhere, judge, onPage, timeProof, timesNamed, type Listed, type Words } from "../../api/_lib/proof";
+import { quotable } from "../../api/_lib/listingFacts";
+
+const TODAY = "2026-12-30";
+const show = (extra: Partial<Listed>): Listed => ({ event_name: "Some Night", date: "2027-01-03", time_start: null, price_type: null, price_amount: null, event_type: "live_band", ...extra });
+const words = (extra: Partial<Words>): Words => ({ day: [], time: [], price: [], place: [], music: "yes", musicWords: null, ...extra });
+const bar = { address: "55 Bethune St, New York, NY 10014", atMusicPlace: false };
+
+describe("the day (words copied from the pages of the December 30 check)", () => {
+  const day = (said: string | string[], date: string, time_start: string | null = null) => dayProof([said].flat(), { date, time_start }, TODAY);
+
+  it.each([
+    ["Sundays from 5pm, starting December 6", "2027-01-03"],
+    ["every Friday at 8pm", "2027-01-01"],
+    ["Thursday, Friday & Saturday", "2027-01-02"],
+    ["W, Th, Fr, Su", "2026-12-31"],
+    ["Thu–Sat + Holidays", "2027-01-02"],
+    ["DJs Wed through Sat", "2027-01-01"],
+    ["Live Dj's 7 days of the week", "2027-01-05"],
+    ["Fri, Jan 1 · Olga at 10pm", "2027-01-01"],
+    ["Friday January 1, 2027 at 6:30 - 8:30pm", "2027-01-01"],
+    ["Jan 2-3", "2027-01-03"],
+    ["December 29 - January 3", "2027-01-01"],
+    ["2027-01-02T19:00", "2027-01-02"],
+    ["1/3", "2027-01-03"],
+    ["2 January", "2027-01-02"],
+    ["1st & 3rd Mondays", "2027-01-04"],
+    ["January 2027 | 5", "2027-01-05"],
+  ])("%s proves %s", (said, date) => expect(day(said, date)).toBe("proven"));
+
+  it.each([
+    ["Sundays from 5pm, starting December 6", "2026-12-31"],
+    ["every Friday at 8pm", "2026-12-30"],
+    ["Saturday", "2027-01-01"],
+    ["Fridays & Saturdays | 10pm to 2am", "2026-12-30"],
+    ["Thursdays | 7pm-9pm", "2027-01-03"],
+    ["Wednesday, July 16, 10 PM", "2027-01-04"],
+    ["December 2026 | 5", "2027-01-05"],
+    ["Sundays, starting January 17", "2027-01-03"],
+    ["Sundays until September 6", "2027-01-03"],
+    ["1st & 3rd Mondays", "2027-01-11"],
+    ["Jan 5, 2026", "2027-01-05"],
+  ])("%s is another day than %s", (said, date) => expect(day(said, date)).toBe("other"));
+
+  it("takes no day from opening hours, or from nothing", () => {
+    expect(day("Thursday through Saturday we stay open until 4AM", "2027-01-02")).toBe("missing");
+    expect(day([], "2027-01-02")).toBe("missing");
+  });
+  it("isn't sure about select nights", () => expect(day("Select Fridays", "2027-01-01")).toBe("unsure"));
+  it("counts a set after midnight for the night before", () => expect(day("Fridays", "2027-01-02", "00:30")).toBe("proven"));
+  it("doesn't read a time as a date", () => expect([...datesNamed("Jan 8, 7:30 PM, doors 7pm")]).toEqual(["01-08"]));
+});
+
+describe("the time", () => {
+  const time = (said: string[], date: string, time_start: string) => timeProof(said, { date, time_start }, TODAY);
+
+  it("reads start times only", () => {
+    expect([...timesNamed("7-10pm")]).toContain("19:00");
+    expect([...timesNamed("7-10pm")]).not.toContain("22:00");
+    expect([...timesNamed("6:30 - 8:30pm")]).toEqual(["18:30"]);
+    expect([...timesNamed("7-10am")]).toEqual(["07:00"]);
+    expect([...timesNamed("10 - 2am")]).toEqual(["22:00"]);
+    expect([...timesNamed("11 - 3pm")]).toEqual(["11:00"]);
+    expect([...timesNamed("7 & 9pm")]).toEqual(["19:00", "21:00"]);
+    expect([...timesNamed("7PM & 9PM")]).toEqual(["19:00", "21:00"]);
+    expect([...timesNamed("Doors 7, show 8")]).toEqual(expect.arrayContaining(["19:00", "20:00"]));
+    expect([...timesNamed("performs until 12:30 am")]).toEqual([]);
+    expect([...timesNamed("Jan 8 $20")]).toEqual([]);
+  });
+  it("keeps Dizzy's weekday sets off its Sundays", () => {
+    const said = ["MON-SAT 7PM & 9PM", "SUNDAY 5PM & 7:30PM"];
+    expect(time(said, "2027-01-02", "19:00:00")).toBe("proven");
+    expect(time(said, "2027-01-03", "19:00:00")).toBe("other");
+    expect(time(said, "2027-01-03", "17:00:00")).toBe("proven");
+  });
+  it("never takes opening hours for a start", () => expect(time(["Doors open at 12 PM on Sundays"], "2027-01-03", "12:00:00")).toBe("missing"));
+});
+
+describe("what the rule would do", () => {
+  it("holds a show at another address", () => {
+    expect(isElsewhere(["Orinthology Jazz Club 6 Suydam Street, Brooklyn, NY"], bar.address)).toBe(true);
+    expect(isElsewhere(["Westbeth, 55 Bethune Street"], bar.address)).toBe(false);
+    expect(isElsewhere(["Main stage"], bar.address)).toBe(false);
+  });
+  it("holds what isn't music, and a bare name only outside music venues", () => {
+    const day = ["Sunday, Jan 3"];
+    expect(judge(show({ event_name: "Haus Jam" }), words({ day, music: "no" }), bar, TODAY).hold).toEqual(["not music"]);
+    expect(judge(show({}), words({ day, music: "unclear" }), bar, TODAY).hold).toEqual(["no sign of music"]);
+    expect(judge(show({}), words({ day, music: "unclear" }), { ...bar, atMusicPlace: true }, TODAY).hold).toEqual([]);
+  });
+  it("leaves a price without proof blank, and keeps the show", () => {
+    const day = ["every day"];
+    expect(judge(show({ price_type: "free" }), words({ day }), bar, TODAY)).toEqual({ hold: [], blank: ["price missing"] });
+    expect(judge(show({ price_type: "ticketed", price_amount: 189 }), words({ day, price: ["$75 per person"] }), bar, TODAY).blank).toEqual(["price other"]);
+    expect(judge(show({ price_type: "free" }), words({ day, price: ["No cover"] }), bar, TODAY).blank).toEqual([]);
+  });
+  it("only believes words that are on the page", () => {
+    expect(onPage(["January 2027 | 5", "Mondays"], quotable("JANUARY 2027\n4\n5 Parlando"))).toEqual(["January 2027 | 5"]);
+  });
+});
+
+describe("a venue", () => {
+  const openai = (answers: Record<string, unknown>[][]) => {
+    const create = vi.fn(async () => ({ choices: [{ message: { tool_calls: [{ type: "function", function: { name: "report_words", arguments: JSON.stringify({ shows: answers.shift() ?? [] }) } }] } }] }));
+    return { client: { chat: { completions: { create } } } as unknown as OpenAI, create };
+  };
+  const none = { day_words: [], time_words: [], price_words: [], place_words: [], music: "yes", music_words: null };
+
+  it("opens the show's own page when the calendar gives no day, and doesn't tell the model what we list", async () => {
+    const { client, create } = openai([[{ number: 1, ...none }], [{ number: 1, ...none, day_words: ["Thursdays | 7pm-9pm"] }]]);
+    const pages = [{ url: "https://bar.example/programming/", text: "Live Music (https://bar.example/event/live-music/)" }];
+    const readPage = vi.fn(async () => "Live Music\nThursdays | 7pm-9pm");
+    const report = await checkVenue(client, { id: "v", name: "Bar", address: null }, [show({ event_name: "Live Music" }), show({ event_name: "Live Music", date: "2026-12-31" })], { pages, raw: [] }, TODAY, readPage);
+    expect(readPage).toHaveBeenCalledTimes(1);
+    expect(report.shows.map((s) => s.hold)).toEqual([["day other"], []]);
+    expect(JSON.stringify(create.mock.calls)).not.toContain("2027-01-03");
+  });
+
+  it("reads each date's own page when they have one each", async () => {
+    const { client } = openai([[{ number: 1, ...none }], [{ number: 1, ...none, day_words: ["Jan 1"] }], [{ number: 1, ...none, day_words: ["Jan 2"] }]]);
+    const pages = [{ url: "https://bar.example/shows", text: "The Trio (https://bar.example/show/trio-2027-01-01)\nThe Trio (https://bar.example/show/trio-2027-01-02)" }];
+    const readPage = vi.fn(async (url: string) => `The Trio\nJan ${Number(url.slice(-2))}`);
+    const report = await checkVenue(client, { id: "v", name: "Bar", address: null }, ["2027-01-01", "2027-01-02"].map((date) => show({ event_name: "The Trio", date })), { pages, raw: [] }, TODAY, readPage);
+    expect(readPage).toHaveBeenCalledTimes(2);
+    expect(report.shows.map((s) => s.hold)).toEqual([[], []]);
+  });
+});

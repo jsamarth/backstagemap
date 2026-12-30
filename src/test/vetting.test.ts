@@ -239,6 +239,6 @@ describe("a scrape", () => {
       "Oyster Hour": 'Vetting: food or drink ("Oyster Hour")',
       "Joe Smith": "Not a music show",
     });
-    expect(logged).toMatchObject([{ venue_id: "v1", workflow: "vetting" }]);
+    expect(logged).toMatchObject([{ venue_id: "v1", workflow: "vetting" }, { venue_id: "v1", workflow: "page_read" }]);
   });
 });
