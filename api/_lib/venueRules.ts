@@ -52,6 +52,15 @@ const RULES: Record<string, VenueRule> = {
   "eae75b32-9799-463c-8336-67af2a6af2ae": { noShows: true },
   // Rewind: "Private karaoke rooms", to book. Checked 2026-12-29.
   "e66cae3b-072b-4fdb-96d6-97d688db5600": { noShows: true },
+  // More karaoke by the room, with room rates or party minimums for prices and no public night:
+  // Gagopa, Beats Karaoke Cafe, Muses 35, Radio Star and Whiskey Cellar. Checked 2026-12-29.
+  "e6bc3494-587c-47cf-b015-7c3a559a2588": { noShows: true },
+  "b6e36f88-7107-4392-b2e5-c443a9b91ad2": { noShows: true },
+  "3a64dd5f-25de-474f-a512-01b2c475154e": { noShows: true },
+  "89681bcd-2847-4e27-a4c9-16ba7dc3b4f0": { noShows: true },
+  "3458c744-7a0b-4445-8bcb-e3b14a0400c4": { noShows: true },
+  // Union Square Loft: a loft to rent for private events. Checked 2026-12-29.
+  "d8267762-9f35-4c7f-bfee-e0d9a85cb7a6": { noShows: true },
   // Singing workshops at Teachers College. Checked 2026-12-29.
   "72de3682-7a4f-43f8-b46e-acc7f1b001d0": { noShows: true },
   // Le Fanfare: promises live jazz but names no days, so its opening hours became shows. Checked 2026-12-29.
@@ -97,27 +106,26 @@ export const isUnplaced = (venueId: string, parsedAt: string | null): boolean =>
   venueId === "648cd017-595d-409e-848d-d9625a9c9d68" && (parsedAt ?? "") < "2026-12-29T14:05";
 
 /** Before this moment the scraper didn't know these rules, so what it saved then can be wrong. */
-export const RULES_SINCE = "2026-12-29T21:50:00.000Z";
+export const RULES_SINCE = "2026-12-30T04:30:00.000Z";
 
 /**
  * Venues to read once more after RULES_SINCE, ahead of their turn.
  * One that needs Firecrawl is tried again in each run until today's allowance has room.
  */
 export const REREAD = [
-  "3c840538-3f6d-4474-98d3-7149061ea2cb", // RT60: DJs on the wrong days
-  "6e911c19-093e-41df-8bf7-142780d4a0ce", // Le Roi: karaoke on the wrong days
-  "148ac4c1-3ebb-4658-9d67-be7bfed6d02d", // Lost in Paradise: "Karaoke Wednesday" on a Monday
+  "2b45c36b-6761-463f-9e09-114443f73291", // pinkFROG: its Sunday jam on a Tuesday, and free despite a $10 minimum
+  "87828ed3-433b-4ab7-82aa-e86e5a3fc201", // Haswell Green's: a weekend food minimum as every show's price
   // Parties that end after midnight were listed on two nights:
-  "c7f3bf10-0c82-4af6-bb21-99ff7dd40ac0", // Signal
   "536cc759-f89a-47c0-a7a0-30f23725f76e", // The Wolfhound
-  "d8cc54e9-e13b-46bd-a3f4-d2d523f86769", // The Cutting Room
   // Read before a browser read waited for calendars that load late, and came up empty or failed:
   "96135f3a-273b-40ee-b489-e7533e230d69", // Eavesdrop
   "926703df-4e1b-4f96-9a42-75988aeaf057", // Baker Falls
-  "038aec3a-dc36-46d3-a107-8db67a7c8ece", // Sid Gold's Request Room
-  "2e96c3a8-0cfa-4d01-93e9-bdf72b4c85c9", // Eris
   "648cd017-595d-409e-848d-d9625a9c9d68", // Music Hall of Williamsburg: listed shows at other venues
 ];
+
+/** Whether a venue is being read again because what an earlier scrape saved for it was wrong. */
+export const isReread = (v: { id: string; last_scraped_at: string | null }): boolean =>
+  REREAD.includes(v.id) && v.last_scraped_at !== null && v.last_scraped_at < RULES_SINCE;
 
 /** True when finding no shows is a normal answer for this venue, so old ones can go at once. */
 export const canBeEmpty = (venueId: string): boolean => RULES[venueId]?.publicRoom !== undefined;

@@ -5,8 +5,10 @@
 // sellers are left alone. Everything here is pure, so it is easy to test; pipeline.ts does the
 // reading and asks the model.
 
-import { isSettled, minimumSpend, priceFromQuote, quotable, quoteOnPage, sureness, type Price } from "./listingFacts.js";
+import { isSettled, minimumSpend, priceFromQuote, quotable, quoteOnPage, sureness, weekdaysIn, type Price } from "./listingFacts.js";
 import { eventContext, isGrounded, normalizeName, priceRank, showKey, type ExtractedEvent } from "./scrapeRules.js";
+
+export { weekdaysIn };
 
 export type PageRead = { url: string; text: string; /** From pageAbout(). */ about?: string };
 
@@ -305,23 +307,6 @@ export function priceFromShowPage({ event, text, otherNames = [] }: ShowPage, qu
     return { ...price, price_type: event.price_type, price_amount: event.price_amount, price_confidence: event.price_confidence };
   }
   return { ...price, price_confidence: sureness(price, event.date, namesDate(text, event.date)) };
-}
-
-const DAYS = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
-const DAY = "(sun|mon|tue|wed|thu|fri|sat)(?:day|s|sday|nesday|r|rs|rsday|urday)?s?";
-
-/** Weekdays named in a sentence, 0 for Sunday, or null when it names none. */
-export function weekdaysIn(sentence: string): Set<number> | null {
-  const text = sentence.toLowerCase().replace(/\bweekends?\b/g, "sat sun").replace(/\bweek(?:days|nights)\b/g, "mon-fri");
-  const days = new Set<number>();
-  for (const [, a, b] of text.matchAll(new RegExp(`\\b${DAY}\\b(?:\\s*(?:-|\u2013|to|thru|through)\\s*${DAY}\\b)?`, "g"))) {
-    const last = DAYS.indexOf(b ?? a);
-    for (let d = DAYS.indexOf(a); ; d = (d + 1) % 7) {
-      days.add(d);
-      if (d === last) break;
-    }
-  }
-  return days.size > 0 ? days : null;
 }
 
 // Words that show a sentence isn't a price for every show.

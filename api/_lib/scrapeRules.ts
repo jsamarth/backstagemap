@@ -7,6 +7,7 @@ import {
   belongsToShow,
   eventTypeFrom,
   genresIn,
+  isForOtherDays,
   isNotAShow,
   minimumSpend,
   isWrongNight,
@@ -892,11 +893,11 @@ function isGuessedDay(name: string, date: string, when: string | null, source: s
   return FULL_DATE.test(source) || !new RegExp(`\\b0?${Number(date.slice(8))}(?:st|nd|rd|th)?\\b`).test(source);
 }
 
-const PRIVATE_ROOMS = /\bprivate (?:karaoke )?(?:rooms?|suites?)\b/i;
+const PRIVATE_ROOMS = /\bprivate (?:karaoke )?(?:rooms?|suites?)\b|\broom (?:rates?|packages?)\b|\b(?:reserve|book) (?:your|a) room\b/i;
 
 /** Karaoke by the room, open nearly every day, is something to book, not a night to go to. */
 function withoutRoomKaraoke(shows: ExtractedEvent[], source: string): ExtractedEvent[] {
-  const isPlain = (e: ExtractedEvent) => /^\W*(?:private )?karaoke(?: rooms?)?\W*$/i.test(e.event_name);
+  const isPlain = (e: ExtractedEvent) => /^\W*(?:private )?karaoke(?: rooms?| nights?)?\W*$/i.test(e.event_name);
   const days = new Set(shows.filter(isPlain).map((e) => weekdayOf(e.date)));
   return days.size >= 5 && PRIVATE_ROOMS.test(source) ? shows.filter((e) => !isPlain(e)) : shows;
 }
@@ -962,10 +963,11 @@ export function cleanEvents(
     const genre_words = quoteOnPage(genre_text, page);
     for (const date of dates) {
       if (date < today || date > last || isWrongNight(e.event_name, date)) continue;
-      const price = priceFromQuote(quote, { type: price_type, amount: price_amount });
+      const isOwn = quote !== null && belongsToShow(quote, e.event_name, names, page);
+      const price = priceFromQuote(quote && !isOwn && isForOtherDays(quote, date, page) ? null : quote, { type: price_type, amount: price_amount });
       if (localMinimum && !price.minimum_spend_required) Object.assign(price, localMinimum);
       if (quote && isSettled(price)) {
-        price.price_confidence = sureness(price, date, belongsToShow(quote, e.event_name, names, page));
+        price.price_confidence = sureness(price, date, isOwn);
       }
       out.push({
         ...e,

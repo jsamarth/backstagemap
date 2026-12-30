@@ -337,4 +337,26 @@ describe("karaoke by the room", () => {
     expect(cleanEvents(nights, "2026-12-29", page)).toHaveLength(5);
     expect(cleanEvents(nights.slice(0, 2), "2026-12-29", `${page} Private karaoke rooms`)).toHaveLength(2);
   });
+
+  it("isn't a night out under another name, or with room rates", () => {
+    const named = nights.map((n) => ({ ...n, event_name: "Karaoke Night" }));
+    expect(cleanEvents(named, "2026-12-29", `${page} Karaoke Night. Room Packages`)).toEqual([]);
+    expect(cleanEvents(named.slice(0, 1), "2026-12-29", `${page} Karaoke Night. Room Packages`)).toHaveLength(1);
+  });
 });
+
+describe("a minimum for some nights only", () => {
+  const page = "Tuesday, December 29\nMadame Daley\nFriday, January 1\nFlying Ivories\nLive Music 7 Nights a Week. For Friday and Saturday evenings beginning at 8:00 PM, there is a $50 per person food and beverage minimum, before tax and gratuity.";
+  const read = (event_name: string, date: string, price_text: string) =>
+    cleanEvents([{ event_name, date, event_type: "live_band", is_music_event: true, price_text, price_type: "ticketed", price_amount: 50 }, { event_name: "Flying Ivories", date: "2027-01-01", event_type: "live_band", is_music_event: true }], "2026-12-29", page)[0];
+
+  it("is never the price of a show, in any wording the model copies", () => {
+    for (const words of ["$50", "$50 per person", "$50 per person food and beverage minimum"])
+      expect(read("Madame Daley", "2026-12-29", words)).toMatchObject({ price_type: null, price_amount: null });
+  });
+
+  it("isn't asked for on a Tuesday", () => {
+    expect(read("Madame Daley", "2026-12-29", "$50 per person food and beverage minimum").minimum_spend_required).toBeFalsy();
+  });
+});
+
