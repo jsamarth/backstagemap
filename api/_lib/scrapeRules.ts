@@ -856,7 +856,7 @@ const WEEKLY = /\bevery (?:sun|mon|tues|wednes|thurs|fri|satur)day\b|\b(?:sun|mo
 const DAY_WORD = "(?:sun|mon|tue|wed|thu|fri|sat)[a-z]*";
 /** Words that make it less than every week. "Every Friday starting at 8pm" and "until 2am" only give the time. */
 const NOT_EVERY_WEEK = new RegExp(
-  `\\b(?:${ORDINAL}|select|some|other|alternate)\\s+${DAY_WORD}\\b|\\bof (?:the|each|every) month\\b|\\b(?:starting|beginning|since|from|until|till|through|except)\\s+(?:on\\s+)?(?:${DAY_WORD},?\\s+)?(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\\b`,
+  `\\b(?:${ORDINAL}|select|some|other|alternate)\\s+${DAY_WORD}\\b|\\bof (?:the|each|every) month\\b|\\bexcept\\b|\\b(?:starting|beginning|since|from|until|till|through)\\s+(?:on\\s+)?(?:${DAY_WORD},?\\s+)?(?:(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\\b|\\d{1,2}[/.]\\d{1,2}\\b)`,
   "i",
 );
 

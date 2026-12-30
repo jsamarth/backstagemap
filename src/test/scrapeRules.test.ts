@@ -383,7 +383,7 @@ describe("weekly nights put on the wrong day (check of December 30)", () => {
   });
 
   it("doesn't turn a night of some weeks into one of every week", () => {
-    for (const when of ["1st & 3rd Mondays at 8pm", "Mondays from 8pm, starting January 18", "select Mondays"])
+    for (const when of ["1st & 3rd Mondays at 8pm", "Mondays from 8pm, starting January 18", "Mondays starting 1/18", "Every Monday except holidays", "select Mondays"])
       expect(read("Salsa Social", "2027-01-18", `Salsa Social\n${when}`).map((e) => e.date)).toEqual(["2027-01-18"]);
   });
 
