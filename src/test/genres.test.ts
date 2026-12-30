@@ -195,11 +195,12 @@ describe("the catch-up run", () => {
 });
 
 describe("saved genres that can't be right", () => {
-  const run = async (loggedAt: string) => {
+  const run = async (loggedAt: string, later = false) => {
     const shows = [
       { id: "1", event_name: "ka-RAY-oke", genres: ["electronic"], event_type: "live_band" },
       { id: "2", event_name: "Iron Larder", genres: ["rock"], event_type: "live_band" },
       { id: "3", event_name: "Karaoke", genres: [], event_type: "live_band" },
+      { id: "4", event_name: "Punk Rock Karaoke", genres: later ? ["rock"] : [], event_type: "live_band" },
     ].map((s) => ({ ...s, venue_id: "v1", artist_name: null, description: null, performers_checked_at: null, event_performers: [] }));
     const tables: Record<string, unknown[]> = {
       show_details: shows,
@@ -220,9 +221,9 @@ describe("saved genres that can't be right", () => {
     return updates;
   };
 
-  it("clears them once, and leaves the venue's other shows alone", async () => {
-    expect(await run("2026-12-29T12:00:00Z")).toEqual([[["1"], []]]);
-    expect(await run("2026-12-31T12:00:00Z")).toEqual([]);
+  it("clears them once, fills in karaoke named after a genre, and leaves the other shows alone", async () => {
+    expect(await run("2026-12-29T12:00:00Z")).toEqual([[["1"], []], [["4"], ["rock"]]]);
+    expect(await run("2026-12-31T12:00:00Z", true)).toEqual([]);
   });
 });
 

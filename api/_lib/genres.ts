@@ -448,7 +448,7 @@ export async function genreBacklog(
     // A source's genre always settles a show, so asking again because of one happens once.
     return rows.filter((s) => {
       if (s.genres?.length) return last < Date.parse(STANDS_SINCE) && !stands(s, s.genres, actsOf(s));
-      if (isKaraoke(s.event_name)) return false;
+      if (isKaraoke(s.event_name)) return karaokeGenre(s.event_name) !== null;
       return rescraped || Date.parse(s.performers_checked_at ?? "") > last || withoutNamesakes(s.event_type, actsOf(s)).some((a) => a.genres.length > 0);
     });
   };
