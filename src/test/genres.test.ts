@@ -134,12 +134,23 @@ describe("the catch-up run", () => {
   };
   const run = async (dryRun: boolean) => {
     const updates: unknown[] = [];
+    const asked: string[][] = [];
     const logged: { venue_id: string }[] = [];
     const db = {
       from: (table: string) => {
         const answer = { data: tables[table], error: null };
+        const keep = (test: (r: { venue_id: string; genres: string[] | null }) => boolean) => {
+          answer.data = (answer.data as { venue_id: string; genres: string[] | null }[]).filter(test);
+          return read;
+        };
         const read: Record<string, unknown> = { range: () => Object.assign(Promise.resolve(answer), { returns: async () => answer }) };
-        for (const m of ["gte", "eq", "is", "in", "order"]) read[m] = () => read;
+        for (const m of ["gte", "eq", "is", "order"]) read[m] = () => read;
+        read.or = () => keep((r) => !r.genres?.length);
+        read.in = (column: string, ids: string[]) => {
+          if (column !== "venue_id") return read;
+          asked.push(ids);
+          return keep((r) => ids.includes(r.venue_id));
+        };
         return {
           select: () => read,
           insert: async (row: { venue_id: string }) => (logged.push(row), { error: null }),
@@ -149,14 +160,16 @@ describe("the catch-up run", () => {
     } as unknown as SupabaseClient;
     const metal = { genre: "metal", clue: "listing", words: "thrash" };
     const summary = await genreBacklog(db, model({ "Grave Tenants": metal, "Iron Larder": metal }), "2026-12-28", { dryRun });
-    return { summary, updates, logged: logged.map((l) => l.venue_id) };
+    return { summary, updates, asked, logged: logged.map((l) => l.venue_id) };
   };
 
   it("judges venues never judged, and shows without a genre whose acts were looked up since", async () => {
-    const { summary, updates, logged } = await run(false);
+    const { summary, updates, asked, logged } = await run(false);
     expect(summary).toMatchObject({ due: 2, judged: 2, failed: 0, shows: 2, counts: { metal: 2 } });
     expect(updates).toEqual([{ genres: ["metal"], ids: ["1"] }, { genres: ["metal"], ids: ["2"] }]);
     expect(logged.sort()).toEqual(["v1", "v2"]);
+    // Nothing more is read about the venue with nothing new.
+    expect(asked).toEqual([["v1", "v2"]]);
   });
 
   it("saves nothing in a dry run", async () => {

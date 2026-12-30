@@ -182,11 +182,18 @@ describe("the catch-up run", () => {
 
   it("hides what isn't music at venues that weren't vetted since their last scrape", async () => {
     const updates: unknown[] = [];
+    const asked: string[][] = [];
     const logged: { venue_id: string }[] = [];
     const db = {
       from: (table: string) => {
-        const read: Record<string, unknown> = { range: () => Object.assign(Promise.resolve({ data: tables[table], error: null }), { returns: () => Promise.resolve({ data: tables[table], error: null }) }) };
+        let data = tables[table];
+        const read: Record<string, unknown> = { range: () => Object.assign(Promise.resolve({ data, error: null }), { returns: () => Promise.resolve({ data, error: null }) }) };
         for (const m of ["gte", "eq", "order"]) read[m] = () => read;
+        read.in = (column: string, ids: string[]) => {
+          asked.push(ids);
+          data = data.filter((r) => ids.includes((r as Record<string, string>)[column]));
+          return read;
+        };
         return {
           select: () => read,
           update: (values: object) => ({ in: async (_: string, ids: string[]) => (updates.push({ ...values, ids }), { error: null }) }),
@@ -202,6 +209,8 @@ describe("the catch-up run", () => {
       { hidden_reason: 'Vetting: no sign of music ("House Special")', ids: ["5"] },
     ]);
     expect(logged.map((l) => l.venue_id)).toEqual(["v1"]);
+    // The shows of the vetted venue aren't even read.
+    expect(asked).toEqual([["v1"]]);
   });
 });
 

@@ -8,7 +8,7 @@ import type OpenAI from "openai";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { GENRES, genresIn, quotable, type Genre } from "./listingFacts.js";
 import { jamNames } from "./jams.js";
-import { fetchAll } from "./listings.js";
+import { fetchAll, fetchOfVenues } from "./listings.js";
 import { fallbackGenres } from "./musicVenues.js";
 import { setGenres } from "./recurring.js";
 
@@ -344,7 +344,7 @@ export async function wasJudged(supabase: SupabaseClient, venueId: string): Prom
   return !error && (data ?? []).length > 0;
 }
 
-const actsOf = (s: SavedShow) => actsFrom(s.event_performers.map((p) => p.performers));
+const actsOf = (s: Pick<SavedShow, "event_performers">) => actsFrom(s.event_performers.map((p) => p.performers));
 
 type SavedShow = {
   id: string;
@@ -358,6 +358,8 @@ type SavedShow = {
   event_performers: { performers: SavedPerformer | null }[];
 };
 
+type BlankShow = Pick<SavedShow, "id" | "venue_id" | "genres" | "performers_checked_at" | "event_performers">;
+
 /**
  * Judges the coming shows that no scrape has judged: those saved before this step existed, those of a
  * scrape where the model didn't answer, and those without a genre when more is known about who plays.
@@ -370,18 +372,18 @@ export async function genreBacklog(
   { budgetMs = 240_000, concurrency = 5, dryRun = false, venue: only = "" } = {},
 ) {
   const began = Date.now();
-  const [shows, venues, logs] = await Promise.all([
-    fetchAll<SavedShow>((from, to) =>
+  const [blank, venues, logs] = await Promise.all([
+    // Only what tells whether a judged venue needs another look.
+    fetchAll<BlankShow>((from, to) =>
       supabase
         .from("show_details")
-        .select(
-          "id, venue_id, event_name, artist_name, event_type, description, genres, performers_checked_at, event_performers(performers(name, kind, description, evidence))",
-        )
+        .select("id, venue_id, genres, performers_checked_at, event_performers(performers(name, kind, description, evidence))")
         .gte("date", today)
         .is("hidden_reason", null)
+        .or("genres.is.null,genres.eq.{}")
         .order("id")
         .range(from, to)
-        .returns<SavedShow[]>(),
+        .returns<BlankShow[]>(),
     ),
     fetchAll<{ id: string; name: string; extracted_at: string | null }>((from, to) =>
       supabase.from("venues").select("id, name, extracted_at").order("id").range(from, to),
@@ -398,6 +400,31 @@ export async function genreBacklog(
     ),
   ]);
   const judgedAt = new Map(logs.map((l) => [l.venue_id, Date.parse(l.created_at)]));
+  /** Whether a show of a venue judged before needs another look. */
+  const asksAgain = (v: { id: string; extracted_at: string | null }, s: BlankShow) => {
+    const last = judgedAt.get(v.id)!;
+    const rescraped = v.extracted_at !== null && Date.parse(v.extracted_at) > last;
+    // A source's genre always settles a show, so asking again because of one happens once.
+    return !s.genres?.length && (rescraped || Date.parse(s.performers_checked_at ?? "") > last || actsOf(s).some((a) => a.genres.length > 0));
+  };
+  const blankOf = new Map<string, BlankShow[]>();
+  for (const s of blank) blankOf.set(s.venue_id, [...(blankOf.get(s.venue_id) ?? []), s]);
+  const maybeDue = venues
+    .filter((v) => !only || v.name.toLowerCase().includes(only.toLowerCase()))
+    .filter((v) => !judgedAt.has(v.id) || blankOf.get(v.id)?.some((s) => asksAgain(v, s)));
+  const shows = await fetchOfVenues<SavedShow>(maybeDue.map((v) => v.id), (ids, from, to) =>
+    supabase
+      .from("show_details")
+      .select(
+        "id, venue_id, event_name, artist_name, event_type, description, genres, performers_checked_at, event_performers(performers(name, kind, description, evidence))",
+      )
+      .in("venue_id", ids)
+      .gte("date", today)
+      .is("hidden_reason", null)
+      .order("id")
+      .range(from, to)
+      .returns<SavedShow[]>(),
+  );
   const byVenue = new Map<string, SavedShow[]>();
   for (const show of shows) {
     // Jams checked by hand have a genre from the same check.
@@ -406,16 +433,9 @@ export async function genreBacklog(
   }
   const toJudge = (v: { id: string; extracted_at: string | null }): SavedShow[] => {
     const rows = byVenue.get(v.id) ?? [];
-    const last = judgedAt.get(v.id);
-    if (last === undefined) return rows;
-    const rescraped = v.extracted_at !== null && Date.parse(v.extracted_at) > last;
-    // A source's genre always settles a show, so asking again because of one happens once.
-    return rows.filter(
-      (s) => !s.genres?.length && (rescraped || Date.parse(s.performers_checked_at ?? "") > last || actsOf(s).some((a) => a.genres.length > 0)),
-    );
+    return judgedAt.has(v.id) ? rows.filter((s) => asksAgain(v, s)) : rows;
   };
-  const due = venues
-    .filter((v) => !only || v.name.toLowerCase().includes(only.toLowerCase()))
+  const due = maybeDue
     .map((v) => ({ ...v, rows: toJudge(v) }))
     .filter((v) => v.rows.length > 0);
 
