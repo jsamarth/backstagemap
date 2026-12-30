@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { eventTypeFrom, genresIn, isNotAShow, priceFromQuote, quotable, quoteOnPage } from "../../api/_lib/listingFacts";
+import { eventTypeFrom, genresIn, isNamedAct, isNotAShow, priceFromQuote, quotable, quoteOnPage } from "../../api/_lib/listingFacts";
 import { fallbackGenres } from "../../api/_lib/musicVenues";
 import { extractJsonLdEvents } from "../../api/_lib/scrapeRules";
 
@@ -114,5 +114,14 @@ describe("packages", () => {
   it("aren't shows", () => {
     for (const name of ["1 Hour Kids Package", "2 Hour Kids Package", "Muses Silver Package"]) expect(isNotAShow(name), name).toBe(true);
     for (const name of ["Package", "The Package Tour", "Package Deal with DJ Sam"]) expect(isNotAShow(name), name).toBe(false);
+  });
+});
+
+describe("names of acts", () => {
+  it("knows a kind of night from someone who performs", () => {
+    const nobody = ["[Karaoke]", "[PIXIE’S BIG ADVENTURE]", "Karaoke Night", "Karaoke Wednesday", "Live Music Nightly", "Live Jazz", "DJs", "Live Dj’s", "DJ Nights", "DJs Spinning Vinyl Live", "DJ’s & Dancing", "Dance Party", "Open Mic", "NYC's Premier Jazz artists"];
+    expect(nobody.filter(isNamedAct)).toEqual([]);
+    const acts = ["DJ Ray", "DJR", "Rae The Band", "Birdland Big Band", "THE HOT TODDIES JAZZ BAND", "The Cafe Wha? House Band", "NY Night Train", "Salsa Na'Ma", "Amethyst Valentino", "Live", "The Late Show Band of Ana", "SANFORD:"];
+    expect(acts.filter((a) => !isNamedAct(a))).toEqual([]);
   });
 });

@@ -235,6 +235,21 @@ export function labelFromName(name: string): string | null {
 
 const WEEKDAYS = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
 
+const KIND_OF_NIGHT = /\b(?:karaoke|djs?|music|bands?|jazz|blues|salsa|piano|open mic|open decks|jam|party|parties|dance|dancing|artists?|musicians?)\b/i;
+const AROUND_A_KIND =
+  /\b(?:live|the|a|an|and|with|by|at|of|in|on|every|weekly|nightly|daily|resident|house|guest|special|local|various|premier|best|nyc|new york|night|nite|nights|evening|session|sessions|bar|show|shows|set|sets|spinning|vinyl|latin|rock|request|late|happy hour|(?:sun|mon|tues|wednes|thurs|fri|satur)days?|s)\b/gi;
+
+/**
+ * Whether this is the name of someone who performs. "Karaoke Night", "DJs" and "Live Jazz" only say what
+ * kind of night it is. The model that picks out performers put such names in brackets, as in "[Karaoke]".
+ */
+export function isNamedAct(name: string): boolean {
+  if (/^\s*\[.*\]\s*$/.test(name)) return false;
+  if (!KIND_OF_NIGHT.test(name)) return true;
+  const rest = name.replace(new RegExp(KIND_OF_NIGHT, "gi"), " ").replace(AROUND_A_KIND, " ");
+  return /[\p{L}\d]/u.test(rest);
+}
+
 const SAYS_MUSIC = /\b(?:music|bands?|djs?|jazz|blues|concert|karaoke|jam|trio|quartet|quintet|orchestra|dance party)\b/i;
 const FOOD = "(?:wings?|beers?|shots?|tacos?|oysters?|burgers?|margaritas?|margs|cocktails?|drafts?|pizza|slices?|wine|steak|lobster)";
 const NOT_MUSIC = new RegExp(

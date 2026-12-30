@@ -6,7 +6,7 @@
 
 import type OpenAI from "openai";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { GENRES, genresIn, quotable, type Genre } from "./listingFacts.js";
+import { GENRES, genresIn, isNamedAct, quotable, type Genre } from "./listingFacts.js";
 import { jamNames } from "./jams.js";
 import { fetchAll, fetchOfVenues } from "./listings.js";
 import { fallbackGenres } from "./musicVenues.js";
@@ -108,7 +108,7 @@ type SavedPerformer = { name?: string; kind: string; description: string | null;
 /** Sources write genres into a performer's evidence as "MusicBrainz; genres: metal, rock" (performers.ts). */
 export function actsFrom(performers: (SavedPerformer | null)[]): Act[] {
   return performers.flatMap((p) => {
-    if (p?.kind !== "musician" || !p.name) return [];
+    if (p?.kind !== "musician" || !p.name || !isNamedAct(p.name)) return [];
     const filed = p.evidence?.match(/; genres: (.+)$/)?.[1].split(", ") ?? [];
     const genres = filed.flatMap((f) => GENRES.find((g) => g === f) ?? []);
     const note = [p.description, genres.length > 0 ? `genres: ${genres.join(", ").replace(/_/g, " ")}` : null].filter(Boolean).join("; ");

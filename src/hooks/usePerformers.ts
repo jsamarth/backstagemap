@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
+import { isNamedAct } from "@api/_lib/listingFacts";
 import { supabase } from "@/integrations/supabase/client";
 import type { Tables } from "@/integrations/supabase/types";
 
@@ -30,7 +31,7 @@ export function performerLinks(p: Performer): PerformerLink[] {
   return [...known, { label: "Search Spotify", url: `https://open.spotify.com/search/${encodeURIComponent(p.name)}` }];
 }
 
-/** The acts on this show, leaving out anyone known not to be a musician. */
+/** The acts on this show, leaving out anyone known not to be a musician, and names such as "Karaoke" that are nobody's. */
 export function usePerformers(eventId: string | null) {
   return useQuery({
     queryKey: ["performers", eventId],
@@ -47,7 +48,7 @@ export function usePerformers(eventId: string | null) {
       if (error || !data) return [];
       return data
         .map((row) => row.performers as Performer | null)
-        .filter((p): p is Performer => !!p && p.kind !== "not_musician");
+        .filter((p): p is Performer => !!p && p.kind !== "not_musician" && isNamedAct(p.name));
     },
   });
 }

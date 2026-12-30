@@ -279,6 +279,15 @@ test("shows music links for a confirmed performer", async ({ page }) => {
   await expect(page.getByRole("link", { name: /Spotify/ })).toHaveAttribute("href", "https://open.spotify.com/artist/sample");
 });
 
+test("offers no music link for a night without a named act", async ({ page }) => {
+  await page.goto("/tonight");
+  const answered = page.waitForResponse((r) => r.url().includes("event_performers"));
+  await main(page).getByRole("link", { name: /Sample Open Mic/ }).click();
+  expect(await (await answered).json()).toHaveLength(1);
+  await expect(page.getByText("Type", { exact: true })).toBeVisible();
+  await expect(page.getByText("Listen", { exact: true })).toHaveCount(0);
+});
+
 test("sends feedback", async ({ page }) => {
   await page.goto("/feedback");
   await page.getByLabel("Name").fill("Test Visitor");

@@ -35,9 +35,12 @@ insert into public.event_analytics (event_id, downvotes) values
   ('00000000-0000-4000-8000-0000000000e6', 3);
 
 insert into public.performers (id, name, name_key, kind, spotify_url, checked_at) values
-  ('00000000-0000-4000-8000-0000000000f1', 'The Samples', 'the samples', 'musician', 'https://open.spotify.com/artist/sample', now());
+  ('00000000-0000-4000-8000-0000000000f1', 'The Samples', 'the samples', 'musician', 'https://open.spotify.com/artist/sample', now()),
+  -- Saved by the performer job for nights without a named act.
+  ('00000000-0000-4000-8000-0000000000f2', '[Karaoke]', 'karaoke', 'unknown', null, now());
 insert into public.event_performers (event_id, performer_id) values
-  ('00000000-0000-4000-8000-0000000000e3', '00000000-0000-4000-8000-0000000000f1');
+  ('00000000-0000-4000-8000-0000000000e3', '00000000-0000-4000-8000-0000000000f1'),
+  ('00000000-0000-4000-8000-0000000000e4', '00000000-0000-4000-8000-0000000000f2');
 
 -- Tonight's shows have a genre, a second set or no stated price, as the scraper would save them.
 update public.events set genres = '{jazz}', later_times = '{22:30}' where id = '00000000-0000-4000-8000-0000000000e1';
