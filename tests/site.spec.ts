@@ -122,7 +122,9 @@ test("tonight by the hour puts each show under its hour", async ({ page }) => {
   await expect(hour("3 PM").getByRole("listitem")).toContainText(["Sample Open Mic"]);
   await expect(hour("8 PM").getByRole("listitem")).toContainText(["Sample Quartet", "Wrong Listing"]);
   await expect(hour("11 PM").getByRole("listitem")).toContainText(["Sample Late Set"]);
-  await expect(hour("9 PM")).toContainText("Nothing listed");
+  // Hours without shows aren't there at all.
+  await expect(hour("9 PM")).toHaveCount(0);
+  await expect(main(page).getByText("Nothing listed")).toHaveCount(0);
 });
 
 const filterCases = [
@@ -165,6 +167,16 @@ test("a link opens the lists with its filters on", async ({ page }) => {
   await page.goto("/week?styles=jam");
   await expect(main(page).getByText("Showing: Open mics and jams.")).toBeVisible();
   await expect(main(page).getByRole("listitem")).toContainText(["Sample Open Mic", "Tomorrow Session"]);
+  // Days without any aren't there.
+  await expect(main(page).getByRole("button", { name: "Open this night" })).toHaveCount(2);
+  // A link nothing fits drops its filters, so these are picked by hand.
+  await page.goto("/week?styles=jazz");
+  await page.getByRole("button", { name: /^Filters/ }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Bushwick", exact: true }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Show 0 shows" }).click();
+  await expect(main(page).getByText("No show this week fits every filter you picked.")).toBeVisible();
+  await main(page).getByRole("button", { name: "Clear filters" }).click();
+  await expect(main(page).getByRole("button", { name: "Open this night" })).toHaveCount(7);
 });
 
 for (const path of ["/", "/tonight"]) {

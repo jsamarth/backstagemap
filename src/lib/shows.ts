@@ -18,7 +18,7 @@ export interface HourColumn {
   shows: EventWithVenue[];
 }
 
-/** One night split by first start time: everything before 6 PM, each hour to 10 PM, then 11 PM on. */
+/** One night split by first start time: everything before 6 PM, each hour to 10 PM, then 11 PM on. Hours without shows are left out. */
 export function hourColumns(shows: EventWithVenue[]): { columns: HourColumn[]; untimed: EventWithVenue[] } {
   const timed = shows.filter((e) => e.time_start);
   const inColumn = (hour: number) =>
@@ -29,13 +29,15 @@ export function hourColumns(shows: EventWithVenue[]): { columns: HourColumn[]; u
       return hour === (time === "afternoon" ? 0 : 23);
     });
   const early = inColumn(0);
+  const columns = [
+    { hour: Math.min(...early.map((e) => hourOf(e.time_start!))), shows: early },
+    ...[18, 19, 20, 21, 22, 23].map((hour) => ({ hour, shows: inColumn(hour) })),
+  ].filter((c) => c.shows.length > 0);
   return {
-    columns: [
-      { opens: "afternoon", hour: early.length ? Math.min(...early.map((e) => hourOf(e.time_start!))) : 12, shows: early },
-      { opens: "evening", hour: 18, shows: inColumn(18) },
-      ...[19, 20, 21, 22].map((hour) => ({ hour, shows: inColumn(hour) })),
-      { opens: "late_night", hour: 23, shows: inColumn(23) },
-    ],
+    columns: columns.map((c, i) => {
+      const time = timeOfDay(c.hour);
+      return i > 0 && timeOfDay(columns[i - 1].hour) === time ? c : { ...c, opens: time };
+    }),
     untimed: shows.filter((e) => !e.time_start),
   };
 }
