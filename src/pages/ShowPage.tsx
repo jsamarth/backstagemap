@@ -57,12 +57,12 @@ function PriceDetails({ show }: { show: EventWithVenue }) {
   );
 }
 
-function Listen({ showId }: { showId: string }) {
+function Listen({ showId, term }: { showId: string; term: string }) {
   const { data: performers = [] } = usePerformers(showId);
   if (!performers.length) return null;
   return (
     <>
-      <dt className="text-muted-foreground">Listen</dt>
+      <dt className={term}>Listen</dt>
       <dd className="space-y-2">
         {performers.map((p) => (
           <p key={p.id}>
@@ -223,7 +223,7 @@ export default function ShowPage() {
                 <dd>{type}</dd>
               </>
             )}
-            <Listen showId={show.id} />
+            <Listen showId={show.id} term={term} />
           </dl>
           <div className="md:col-start-1 md:row-start-2">
             <p className="mb-2 text-xs font-bold uppercase tracking-widest text-muted-foreground">Make a night of it</p>

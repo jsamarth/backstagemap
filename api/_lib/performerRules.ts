@@ -3,6 +3,7 @@
  * MusicBrainz answers, and the rules that decide "musician", "not a musician" or "unknown".
  * No network calls here, so everything is unit tested.
  */
+import { isNamedAct } from "./listingFacts.js";
 import { normalizeName } from "./scrapeRules.js";
 
 export type PerformerKind = "musician" | "not_musician" | "unknown";
@@ -60,10 +61,10 @@ export function withoutWrongMatches<T extends { id: string }>(items: T[]): T[] {
   return items.filter((i) => !WRONG_MATCHES.has(i.id));
 }
 
-/** A name worth looking up: has letters, isn't a placeholder, isn't absurdly long. */
+/** A name worth looking up: has letters, isn't a placeholder or a kind of night, isn't absurdly long. */
 export function isUsableName(name: string): boolean {
   const key = nameKey(name);
-  return key.length >= 2 && key.length <= 80 && /[a-z]/.test(key) && !STOP_NAMES.has(key);
+  return key.length >= 2 && key.length <= 80 && /[a-z]/.test(key) && !STOP_NAMES.has(key) && isNamedAct(name);
 }
 
 /** The model must copy names from the listing; drop any it made up. */
