@@ -99,6 +99,10 @@ The one-tap filters are the genres marked `oneTap` in `STYLES` (`src/lib/shows.t
 
 `api/_lib/jams.ts` lists jam sessions that repeat and that the scraper can't read, each confirmed on the venue's or host's own page, and the venues we list only for their jams. Every scraper run saves their dates for the next 6 weeks (`saveJams`). A jam on the venue's own calendar replaces ours. A jam not checked again within 90 days (`checked`) stops being listed. Other jam directories are only leads.
 
+### "No proof, no listing" (on trial)
+
+`api/_lib/proof.ts` asks a model for the venue's own words about each show, without telling it what we list, and the code checks that they are on the page and agree with our day, time, price and place. The `check-proof` task runs it twice an hour and changes no listing. It is only a report until Samarth has seen what it would hide. In `scrape_logs`, `page_read` holds the latest page text and raw model answer per venue, to replay a mistake on the real page, and `proof_check` holds what the rule would hold back (`hold`) or leave blank (`blank`).
+
 ### Neighborhoods
 
 A venue's neighborhood comes only from its coordinates and the city's boundary shapes (`getNeighborhoodFromCoords` in `src/trigger/lib/geo.ts`). `areaName` in `src/lib/areas.ts` turns that key into the name shown, joining halves such as Bushwick (West) and (East). `src/data/areas.json` is what the map draws, built from the same boundaries by `scripts/build-areas.ts`.

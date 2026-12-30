@@ -67,6 +67,7 @@ import { readGoogleCalendars } from "./googleCalendars.js";
 import { jamNames, saveJams } from "./jams.js";
 import { ALL_ITS_OWN, foldRecurring, setGenres } from "./recurring.js";
 import { fetchAll } from "./listings.js";
+import { saveRead } from "./proof.js";
 import { mergeReason, recordVetting, vetShows, type Candidate } from "./vetting.js";
 import {
   REREAD,
@@ -345,7 +346,7 @@ async function calendarPages(picked: string[], homeText: string, url: string, ho
 }
 
 /** A page on the venue's own site, by plain fetch only. Null when it can't or shouldn't be read. */
-async function readOwnPage(url: string, pages: PageRead[]): Promise<string | null> {
+export async function readOwnPage(url: string, pages: PageRead[]): Promise<string | null> {
   try {
     await checkRobots(url);
     const res = await fetchWithTimeout(
@@ -729,6 +730,7 @@ export async function processVenue(
   let allVetted = await vet(openai, venue, homeEvents, home.text, saved);
   await upsertEvents(supabase, venue, homeEvents, venue.website_url, new Date().toISOString(), saved, pagesRead);
 
+  const rawEvents = [...homeResult.events];
   // Follow up to 3 calendar pages the model pointed to.
   const subUrls = readsOnePage(venue.id) ? [] : await calendarPages(homeResult.urls, home.text, venue.website_url, homeEvents.length > 0);
   let calendarEvents: ExtractedEvent[] = [];
@@ -752,6 +754,7 @@ export async function processVenue(
     if (parts.length > 0) {
       const calendarText = parts.join("\n\n---\n\n");
       const raw = await analyzeCalendar(openai, venue.name, calendarText, today, `${venue.id}:${startedAt}`);
+      rawEvents.push(...raw);
       // The calendar often knows more than the homepage, such as a second set or a price, so a
       // show on both is merged and saved again. mergeShows returns the others as the same objects.
       const unchanged = new Set(homeEvents);
@@ -832,6 +835,8 @@ export async function processVenue(
   if (allVetted && total > 0) await recordVetting(supabase, venue.id, finishedAt);
   // Without this note the find-genres task judges the venue's shows.
   if (allJudged) await recordGenres(supabase, venue.id, finishedAt);
+  // For the trial of "no proof, no listing" (proof.ts), and to replay a mistake on the real page.
+  if (total > 0) await saveRead(supabase, venue.id, pagesRead, rawEvents);
 
   return { venueId: venue.id, name: venue.name, status, events: total, removed, provider: home.provider };
 }
