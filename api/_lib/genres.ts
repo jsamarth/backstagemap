@@ -20,6 +20,9 @@ const OWN_PAGE_CHARS = 1200;
 /** Move this up after changing the prompt or the rules, to judge every coming show again. */
 export const GENRES_SINCE = "2026-12-28T20:30:00.000Z";
 
+/** Move this up after changing what stands() refuses, so that the catch-up judges those shows once more. */
+const STANDS_SINCE = "2026-12-30T23:00:00.000Z";
+
 export type Listing = {
   event_name: string;
   artist_name?: string | null;
@@ -112,6 +115,37 @@ export function actsFrom(performers: (SavedPerformer | null)[]): Act[] {
     // A name alone can be another act's, so it would only invite a guess.
     return note ? [{ name: p.name, note, genres }] : [];
   });
+}
+
+/** Karaoke, also as "ka-RAY-oke" at Ray's. */
+const isKaraoke = (name: string) => /karay?oke/.test(name.toLowerCase().replace(/[^a-z]/g, ""));
+
+/** People sing what they like at karaoke, so only a name such as "Punk Rock Karaoke" gives it a genre. */
+function karaokeGenre(name: string): Genre | null {
+  const named = genresIn(name);
+  return named.length === 1 ? named[0] : null;
+}
+
+const NOT_FROM_DECKS: readonly Genre[] = ["folk_country", "blues", "classical"];
+
+/**
+ * Leaves out acts who can't be the ones playing. Sources are matched by name only, so a DJ night with
+ * Dylan Brady of 100 gecs was called country, after a country singer with that name.
+ */
+function withoutNamesakes(eventType: string, acts: Act[]): Act[] {
+  if (eventType !== "dj") return acts;
+  return acts.filter((a) => {
+    const plays = [...a.genres, ...genresIn(a.note)];
+    return plays.length === 0 || plays.some((g) => !NOT_FROM_DECKS.includes(g));
+  });
+}
+
+/** Whether a genre saved earlier can stay: not one that karaoke took from its venue, or a DJ from a namesake. */
+export function stands(show: Pick<Listing, "event_name" | "event_type">, genres: string[], acts: Act[]): boolean {
+  if (genres.length === 0) return true;
+  if (isKaraoke(show.event_name)) return genres.join() === karaokeGenre(show.event_name);
+  const kept = withoutNamesakes(show.event_type, acts);
+  return !acts.some((a) => !kept.includes(a) && [...a.genres, ...genresIn(a.note)].some((g) => genres.includes(g)));
 }
 
 // ── Asking ─────────────────────────────────────────────────────────────────────
@@ -235,8 +269,10 @@ export type Judgment = { genre: Genre | null; clue: string; words: string | null
  * the model skipped is left out. Throws when the model can't be asked.
  */
 export async function judgeGenres(openai: OpenAI, venueName: string, listings: Listing[], venue = ""): Promise<Map<string, Judgment>> {
-  const unique = [...new Map(listings.map((l) => [listingKey(l), l])).values()];
+  const all = [...new Map(listings.map((l) => [listingKey(l), l])).values()];
   const answers = new Map<string, Judgment>();
+  for (const l of all) if (isKaraoke(l.event_name)) answers.set(listingKey(l), { genre: karaokeGenre(l.event_name), clue: "karaoke", words: null });
+  const unique = all.filter((l) => !isKaraoke(l.event_name)).map((l) => ({ ...l, acts: withoutNamesakes(l.event_type, l.acts ?? []) }));
   const askChunk = async (chunk: Listing[]) => {
     const completion = await openai.chat.completions.create(
       {
@@ -286,7 +322,7 @@ export async function judgeGenres(openai: OpenAI, venueName: string, listings: L
     }
   };
   await ask(unique);
-  if (unique.length > 0 && answers.size === 0) throw new Error("The genre model gave no answer");
+  if (unique.length > 0 && !unique.some((l) => answers.has(listingKey(l)))) throw new Error("The genre model gave no answer");
   const skipped = unique.filter((l) => !answers.has(listingKey(l)));
   if (skipped.length > 0) await ask(skipped);
 
@@ -410,9 +446,11 @@ export async function genreBacklog(
     if (last === undefined) return rows;
     const rescraped = v.extracted_at !== null && Date.parse(v.extracted_at) > last;
     // A source's genre always settles a show, so asking again because of one happens once.
-    return rows.filter(
-      (s) => !s.genres?.length && (rescraped || Date.parse(s.performers_checked_at ?? "") > last || actsOf(s).some((a) => a.genres.length > 0)),
-    );
+    return rows.filter((s) => {
+      if (s.genres?.length) return last < Date.parse(STANDS_SINCE) && !stands(s, s.genres, actsOf(s));
+      if (isKaraoke(s.event_name)) return false;
+      return rescraped || Date.parse(s.performers_checked_at ?? "") > last || withoutNamesakes(s.event_type, actsOf(s)).some((a) => a.genres.length > 0);
+    });
   };
   const due = venues
     .filter((v) => !only || v.name.toLowerCase().includes(only.toLowerCase()))
