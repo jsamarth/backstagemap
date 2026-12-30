@@ -32,3 +32,10 @@ URL.canParse ??= (url: string, base?: string) => {
     return false;
   }
 };
+
+// jsdom's AbortSignal lacks this too.
+AbortSignal.timeout ??= (ms: number) => {
+  const controller = new AbortController();
+  setTimeout(() => controller.abort(new DOMException("The operation timed out.", "TimeoutError")), ms);
+  return controller.signal;
+};
