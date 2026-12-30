@@ -7,7 +7,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import OpenAI from "openai";
 import { FirecrawlBudgetError, reserveFirecrawlCall } from "./firecrawlBudget.js";
-import { aboutAct, aboutShow, actsFrom, around, genreFor, judgeGenres, recordGenres, venueWords, wasJudged, type Act, type Judgment, type Listing } from "./genres.js";
+import { aboutAct, aboutShow, actsFrom, around, genreFor, judgeGenres, recordGenres, stands, venueWords, wasJudged, type Act, type Judgment, type Listing } from "./genres.js";
 import { fallbackGenres, isMusicVenue, isQuietArea, prioritizeVenues } from "./musicVenues.js";
 import { ROBOT_NAME, RobotsBlockedError, forgetRobots, robotsAllow } from "./robots.js";
 import {
@@ -597,7 +597,7 @@ async function savedShows(supabase: SupabaseClient, venueId: string, today: stri
   const { data, error } = await supabase
     .from("show_details")
     .select(
-      "date, event_name, hidden_reason, genres, price_type, price_amount, price_confidence, price_checked_at, minimum_spend_required, minimum_spend_amount, event_performers(performers(name, kind, description, evidence))",
+      "date, event_name, event_type, hidden_reason, genres, price_type, price_amount, price_confidence, price_checked_at, minimum_spend_required, minimum_spend_amount, event_performers(performers(name, kind, description, evidence))",
     )
     .eq("venue_id", venueId)
     .gte("date", today);
@@ -606,11 +606,13 @@ async function savedShows(supabase: SupabaseClient, venueId: string, today: stri
   type Row = Price & {
     date: string;
     event_name: string;
+    event_type: string;
     hidden_reason: string | null;
     genres: string[] | null;
     event_performers: { performers: { name: string; kind: string; description: string | null; evidence: string | null } | null }[];
   };
   const rows = (data ?? []) as unknown as Row[];
+  const actsIn = (row: Row) => actsFrom(row.event_performers.map((p) => p.performers));
   return {
     notes: new Map(
       rows.map((row) => [
@@ -618,8 +620,8 @@ async function savedShows(supabase: SupabaseClient, venueId: string, today: stri
         row.event_performers.flatMap(({ performers: p }) => (p?.kind === "musician" && p.description ? [p.description] : [])),
       ]),
     ),
-    acts: new Map(rows.map((row) => [showKey(row), actsFrom(row.event_performers.map((p) => p.performers))])),
-    genres: new Map(judged ? rows.flatMap((row) => (row.genres?.length ? [[showKey(row), row.genres] as const] : [])) : []),
+    acts: new Map(rows.map((row) => [showKey(row), actsIn(row)])),
+    genres: new Map(judged ? rows.flatMap((row) => (row.genres?.length && stands(row, row.genres, actsIn(row)) ? [[showKey(row), row.genres] as const] : [])) : []),
     prices: new Map(rows.map((row) => [showKey(row), row])),
     hidden: error ? null : new Map(rows.map((row) => [showKey(row), row.hidden_reason])),
   };

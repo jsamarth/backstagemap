@@ -193,7 +193,7 @@ const GENRE_WORDS: Record<Genre, RegExp> = {
   hip_hop: /\bhip[- ]?hop\b|\brap\b|\brapper\b/i,
   rnb_soul: /\br ?(?:&|and|n) ?b\b|\brnb\b|\bsoul\b|\bfunk\b|\bgospel\b|\bmotown\b/i,
   latin: /\blatin\b|\bsalsa\b|\bcumbia\b|\bbachata\b|\breggaeton\b|\bmerengue\b|\bbossa nova\b|\bsamba\b|\bflamenco\b|\btango\b|\bmariachi\b/i,
-  folk_country: /\bfolk\b|\bcountry\b|\bbluegrass\b|\bamericana\b|\bhonky[- ]tonk\b|\bseisi[uú]n\b|\bsinger[- ]songwriters?\b/i,
+  folk_country: /\bfolk\b|\bcountry\b|\bbluegrass\b|\bamericana\b|\bhonky[- ]tonk\b|\bbuckin\b|\bseisi[uú]n\b|\bsinger[- ]songwriters?\b/i,
   classical: /\bclassical\b|\bsymphon(?:y|ic)\b|\bstring (?:quartet|orchestra)\b|\bchamber (?:music|orchestra|ensemble)\b|\bopera\b|\bphilharmonic\b/i,
   global: /\bafro-?beats?\b|\breggae\b|\bdancehall\b|\bklezmer\b|\bbalkan\b|\bcalypso\b|\bsoca\b|\bhighlife\b/i,
 };
