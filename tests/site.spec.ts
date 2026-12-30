@@ -122,7 +122,9 @@ test("tonight by the hour puts each show under its hour", async ({ page }) => {
   await expect(hour("3 PM").getByRole("listitem")).toContainText(["Sample Open Mic"]);
   await expect(hour("8 PM").getByRole("listitem")).toContainText(["Sample Quartet", "Wrong Listing"]);
   await expect(hour("11 PM").getByRole("listitem")).toContainText(["Sample Late Set"]);
-  await expect(hour("9 PM")).toContainText("Nothing listed");
+  // Hours without shows aren't there at all.
+  await expect(hour("9 PM")).toHaveCount(0);
+  await expect(main(page).getByText("Nothing listed")).toHaveCount(0);
 });
 
 const filterCases = [

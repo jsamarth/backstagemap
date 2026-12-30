@@ -1,5 +1,5 @@
 import { useEffect, useMemo } from "react";
-import { Column, Columns, NothingHere } from "@/components/Columns";
+import { Column, Columns } from "@/components/Columns";
 import { DayStrip } from "@/components/DayStrip";
 import { FilterStrip } from "@/components/FilterStrip";
 import { Highlight } from "@/components/Highlight";
@@ -30,6 +30,8 @@ export default function TonightPage() {
   useEffect(() => {
     if (!isLoading && !isLocked && !loadFailed) countSight("results_presented", { ...dayAnalytics(date), ...filterAnalytics(filters), result_count: matching.length });
   }, [date, filters, isLoading, isLocked, loadFailed, matching.length]);
+  // Only times of day with shows, once we know them.
+  const jumps = isLoading ? TIMES_OF_DAY : TIMES_OF_DAY.filter(({ key }) => columns.some((c) => c.opens === key));
   const night = nightName(date, tonight);
   usePageTitle(date === tonight ? "Live music tonight in NYC" : `Live music on ${longDay(date)}`);
 
@@ -56,8 +58,8 @@ export default function TonightPage() {
         <DayStrip className="md:max-w-full max-md:-mx-4 max-md:mt-3.5 max-md:border-x-0" />
       </PageHead>
       <FilterStrip shows={shows} availableStyles={availableStyles}>
-        <div role="group" aria-label="Jump to a time of day" className="grid grid-cols-3 pr-4 md:hidden">
-          {TIMES_OF_DAY.map(({ key, label }) => (
+        {jumps.length > 1 && <div role="group" aria-label="Jump to a time of day" className="grid auto-cols-fr grid-flow-col pr-4 md:hidden">
+          {jumps.map(({ key, label }) => (
             <button
               key={key}
               type="button"
@@ -67,7 +69,7 @@ export default function TonightPage() {
               {label}
             </button>
           ))}
-        </div>
+        </div>}
       </FilterStrip>
       {isLoading ? (
         <Columns>
@@ -94,16 +96,12 @@ export default function TonightPage() {
         <>
           <Columns>
             {columns.map(({ opens, hour, shows }) => (
-              <Column key={opens ?? hour} id={opens} big={hour % 12 || 12} small={hour < 12 ? "AM" : "PM"}>
-                {shows.length ? (
-                  <ul>
-                    {shows.map((e) => (
-                      <ShowCell key={e.id} show={e} />
-                    ))}
-                  </ul>
-                ) : (
-                  <NothingHere>Nothing listed</NothingHere>
-                )}
+              <Column key={hour} id={opens} big={hour % 12 || 12} small={hour < 12 ? "AM" : "PM"}>
+                <ul>
+                  {shows.map((e) => (
+                    <ShowCell key={e.id} show={e} />
+                  ))}
+                </ul>
               </Column>
             ))}
           </Columns>
