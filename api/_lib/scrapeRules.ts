@@ -693,9 +693,11 @@ export function repeatingDates(when: string, today: string): string[] | null {
   const start = said.match(STARTING);
   if (start) {
     const month = MONTHS.findIndex((m) => m.toLowerCase().startsWith(start[1].slice(0, 3))) + 1;
-    const from = `${today.slice(0, 4)}-${String(month).padStart(2, "0")}-${start[2].padStart(2, "0")}`;
-    // One that hasn't started yet is left to the date the model read.
-    if (from > today && from < addDays(today, 180)) return null;
+    const day = `${String(month).padStart(2, "0")}-${start[2].padStart(2, "0")}`;
+    // The page gives no year: on December 30, "January 17" is the one to come. One that hasn't started yet is left
+    // to the date the model read.
+    const year = Number(today.slice(0, 4));
+    if ([year, year + 1].some((y) => `${y}-${day}` > today && `${y}-${day}` < addDays(today, 180))) return null;
   }
   const text = said.replace(STARTING, " ");
   const days = weekdaysIn(text);
@@ -851,6 +853,8 @@ function explicitDatesNearTitle(contexts: ListingContext[], today: string): { da
 const DAY_HEADING = /^[\s#*|_:-]*((?:sun|mon|tues|wednes|thurs|fri|satur)days?)[\s#*|_:-]*$/i;
 const WEEKLY = /\bevery (?:sun|mon|tues|wednes|thurs|fri|satur)day\b|\b(?:sun|mon|tues|wednes|thurs|fri|satur)days\b/gi;
 
+const NOT_EVERY_WEEK = new RegExp(`\\b(?:${ORDINAL}|select|some|other|alternate|starting|beginning|since|until|except|month)\\b`, "i");
+
 /**
  * The weekday that a page puts right beside a name, as a heading above it or in words such as "every
  * Friday" after it. Null when it gives none, or more than one. Used when the model quotes no day:
@@ -860,7 +864,11 @@ function dayBesideTitle(contexts: ListingContext[]): string | null {
   const days = new Set<string>();
   for (const { before, after } of contexts) {
     const heading = before.match(DAY_HEADING)?.[1];
-    const said = heading ? [heading] : [...after.slice(0, 160).matchAll(WEEKLY)].map((m) => m[0]);
+    const near = after.slice(0, 160);
+    const found = heading ? [] : [...near.matchAll(WEEKLY)];
+    // "1st & 3rd Mondays", "select Fridays" and "Sundays, starting January 17" are not every week.
+    if (found.some((m) => NOT_EVERY_WEEK.test(near.slice(Math.max(0, m.index - 30), m.index + m[0].length + 50)))) return null;
+    const said = heading ? [heading] : found.map((m) => m[0]);
     for (const d of said) days.add(d.toLowerCase().replace(/^every /, "").replace(/s$/, ""));
   }
   return days.size === 1 ? [...days][0] : null;

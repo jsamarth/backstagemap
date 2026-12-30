@@ -12,6 +12,7 @@ import {
   normalizeName,
   nycToday,
   pageToText,
+  repeatingDates,
   resolveSubUrls,
   showListPages,
   sitemapUrls,
@@ -374,6 +375,16 @@ describe("weekly nights put on the wrong day (check of December 30)", () => {
     const page = "Salsa Social. Sundays from 5pm, starting January 17.";
     const out = read("Salsa Social", "2027-01-17", page, { when_text: "Sundays from 5pm, starting January 17" });
     expect(out.map((e) => e.date)).toEqual(["2027-01-17"]);
+  });
+
+  it("knows that a start in January is still to come at the end of December", () => {
+    expect(repeatingDates("Sundays from 5pm, starting January 17", "2026-12-30")).toBeNull();
+    expect(repeatingDates("Sundays from 5pm, starting December 6", "2027-01-05")).toEqual(["2027-01-10"]);
+  });
+
+  it("doesn't turn a night of some weeks into one of every week", () => {
+    for (const when of ["1st & 3rd Mondays at 8pm", "Mondays from 8pm, starting January 18", "select Mondays"])
+      expect(read("Salsa Social", "2027-01-18", `Salsa Social\n${when}`).map((e) => e.date)).toEqual(["2027-01-18"]);
   });
 
   it("uses the weekday beside the name when the model quotes none", () => {
