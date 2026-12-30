@@ -25,7 +25,7 @@ export const PRICES_SINCE = "2026-12-27T14:20:00.000Z";
 const TICKET_SELLER =
   /(^|\.)(ticketmaster|livenation|ticketweb|axs|eventbrite|dice|seetickets|tixr|resy|opentable|exploretock|ra|residentadvisor|shotgun|posh|partiful|etix|showclix|viewcy|kydlabs)\.[a-z.]+$/;
 const INFO_PATH = /\/[^/]*(faq|about|visit|info|reservation|ticket|admission|cover|policies)[^/]*\/?$/i;
-const NOT_A_PAGE = /\.(jpe?g|png|gif|webp|svg|pdf|ics|mp[34])$|\/(cart|checkout|login|account|feed)(\/|$)/i;
+const NOT_A_PAGE = /\.(jpe?g|png|gif|webp|svg|pdf|ics|mp[34])$|\/(cart|checkout|login|account|feed|_next)(\/|$)/i;
 
 const site = (url: string) => new URL(url).hostname.toLowerCase().split(".").slice(-2).join(".");
 

@@ -17,6 +17,8 @@ import { addDays, normalizeName, stripImageCaptions, type ExtractedEvent } from 
 const MODEL = "gpt-4o-mini";
 const PAGE_READ = "page_read";
 const PROOF_CHECK = "proof_check";
+/** Move this up after changing the rule, and every saved page is judged again. */
+const PROOF_SINCE = "2026-12-30T23:05:00Z";
 const MAX_SAVED_CHARS = 90_000;
 const NAMES_PER_CALL = 20;
 /** Pages of single shows opened per venue, when the calendar doesn't give a show's day. */
@@ -205,7 +207,7 @@ function priceProof(pieces: string[], show: Listed): Proof {
 export const proofPrompt = `You read a venue's web page and copy out what it says about the shows on a list. You are a careful fact checker: you copy, you never work anything out.
 
 For each numbered show, copy the exact words from the page that are about THAT show:
-- day_words: every place where the page says on which day this show is, such as "Fri, Jan 8", "Sundays from 5pm, starting December 6" or "every Friday". When the day is in a heading above the show, copy the heading. When a calendar gives the month in one place and the day in another, join them with " | ", such as "January 2027 | 5". At most 12, the soonest dates first.
+- day_words: every place where the page says on which day this show is. A show can be listed on several dates: copy each of them, such as "Fri, Jan 8", "Sundays from 5pm, starting December 6" or "every Friday". When the day is in a heading above the show, copy the heading. When a calendar gives the month in one place and the day in another, join them with " | ", such as "January 2027 | 5". At most 12, the soonest dates first.
 - time_words: the words that say when this show starts, such as "8PM" or "Doors 7, show 8". When the page gives different times for different days, copy the day with each time, such as "SUNDAY 5PM & 7:30PM".
 - price_words: the venue's own words for what it costs to get in to this show, or to every show there. Never a customer's review, a menu or drink price, or a dinner package.
 - place_words: the name and address of the place, only when the page gives them next to this show.
@@ -301,6 +303,97 @@ async function askWords(openai: OpenAI, venueName: string, names: string[], text
   return words;
 }
 
+// ── What stands beside the name ────────────────────────────────────────────────
+
+/** Lines this short can be a date heading. Longer ones are sentences that happen to name a day. */
+const HEADING_CHARS = 45;
+const LINES_AWAY = 60;
+/** A layout counts only when this many listings agree with it, so that one lucky neighbor proves nothing. */
+const MIN_AGREE = 3;
+
+type Line = { text: string; name: string; dates: boolean };
+/** Where the page puts a show's date: in a line above the name, or below it. */
+type Layout = "above" | "below" | null;
+
+const linesOf = (page: string): Line[] =>
+  readable(page)
+    .replace(/\]\(https?:\/\/[^\s)]*\)/g, "]")
+    .split("\n")
+    .map((l) => l.trim())
+    .filter((l) => l && !/^(?:https?:\/\/|www\.|images?\/)\S*$/i.test(l))
+    .map((text) => ({ text, name: ` ${normalizeName(text)} `, dates: text.length <= HEADING_CHARS && datesNamed(text).size > 0 }));
+
+const isNamed = (line: Line, name: string) => name.length >= 3 && line.name.includes(` ${name} `);
+
+/** The words in the line itself around the name. A page without line breaks is one long line. */
+function around(line: Line, eventName: string): string {
+  const at = line.text.toLowerCase().indexOf(eventName.toLowerCase());
+  return at < 0 || line.text.length <= 200 ? line.text : line.text.slice(Math.max(0, at - 60), at + eventName.length + 60);
+}
+
+const proves = (words: string, show: Listed, today: string) => dayProof([words], show, today) === "proven";
+
+function headingFrom(lines: Line[], at: number, layout: "above" | "below"): number {
+  const step = layout === "above" ? -1 : 1;
+  for (let i = at + step, n = 0; i >= 0 && i < lines.length && n < LINES_AWAY; i += step, n++) if (lines[i].dates) return i;
+  return -1;
+}
+
+/**
+ * Finds dates and times that stand beside a show's name, without a model. In a long calendar the model
+ * loses its place, and of a show with six dates it often quotes one. Weekdays count only in the line
+ * that has the name, because a weekday near a name is how wrong nights were listed in the first place.
+ */
+export function besideNames(pages: PageRead[], shows: Listed[], today: string): (show: Listed) => { day: boolean; time: boolean } {
+  const read = pages.map((p) => {
+    const lines = linesOf(p.text);
+    const distance = (s: Listed, layout: "above" | "below") =>
+      Math.min(
+        ...lines.map((l, i) => {
+          const heading = isNamed(l, normalizeName(s.event_name)) ? headingFrom(lines, i, layout) : -1;
+          return heading >= 0 && proves(lines[heading].text, s, today) ? Math.abs(heading - i) : Infinity;
+        }),
+      );
+    // A page that prints each name twice has the right date on both sides of it, so the closer side gets the vote.
+    let above = 0;
+    let below = 0;
+    for (const s of shows) {
+      const [up, down] = [distance(s, "above"), distance(s, "below")];
+      if (up < down) above++;
+      if (down < up) below++;
+    }
+    const layout: Layout = Math.max(above, below) < MIN_AGREE || above === below ? null : above > below ? "above" : "below";
+    return { lines, layout };
+  });
+  return (show) => {
+    const name = normalizeName(show.event_name);
+    const found = { day: false, time: false };
+    for (const { lines, layout } of read) {
+      lines.forEach((line, i) => {
+        if (!isNamed(line, name)) return;
+        const own = around(line, show.event_name);
+        // The name itself proves nothing: "Sunday Jazz" can be on any day.
+        const inLine = proves(own.toLowerCase().replace(show.event_name.toLowerCase(), " "), show, today);
+        const heading = layout ? headingFrom(lines, i, layout) : -1;
+        if (!inLine && !(heading >= 0 && proves(lines[heading].text, show, today))) return;
+        found.day = true;
+        if (!show.time_start) return;
+        const start = show.time_start.slice(0, 5);
+        const near = [own, ...(heading >= 0 ? [lines[heading].text] : [])];
+        // Above a name the hour is close. Below it, "Buy tickets" and the date in pieces can come first.
+        for (let k = 1; layout === "above" && k <= 3 && i - k > heading; k++) if (lines[i - k].text.length <= HEADING_CHARS) near.push(lines[i - k].text);
+        for (let k = 1; layout === "below" && k <= 10 && lines[i + k] && (i + k <= heading || !lines[i + k].dates); k++) {
+          const hour = timesNamed(lines[i + k].text).size > 0 && lines[i + k].text.length <= HEADING_CHARS;
+          if (hour) near.push(lines[i + k].text);
+          if (hour && i + k > heading) break;
+        }
+        if (near.some((t) => !HOURS.test(t.toLowerCase()) && timesNamed(t).has(start))) found.time = true;
+      });
+    }
+    return found;
+  };
+}
+
 // ── What the rule would do ─────────────────────────────────────────────────────
 
 export type Listed = {
@@ -309,28 +402,37 @@ export type Listed = {
   time_start: string | null;
   price_type: string | null;
   price_amount: number | null;
+  /** High and medium mean that a scrape found the price in the venue's own words. */
+  price_confidence?: string | null;
   event_type: string;
 };
 
 export type Verdict = { hold: string[]; blank: string[] };
 
-/** What the rule would do with one listing. `atMusicPlace` gives a bare name the benefit of the doubt. */
-export function judge(show: Listed, words: Words, venue: { address: string | null; atMusicPlace: boolean }, today: string): Verdict {
+/**
+ * What the rule would do with one listing. `atMusicPlace` gives a bare name the benefit of the doubt, and
+ * `beside` is what the code itself found next to the name.
+ */
+export function judge(show: Listed, words: Words, venue: { address: string | null; atMusicPlace: boolean }, today: string, beside = { day: false, time: false }): Verdict {
   const hold: string[] = [];
   const blank: string[] = [];
-  const day = dayProof(words.day, show, today);
+  const day = beside.day ? "proven" : dayProof(words.day, show, today);
   if (day !== "proven") hold.push(`day ${day}`);
   if (isElsewhere(words.place, venue.address)) hold.push("another address");
   const namesMusic = /\b(?:live music|karaoke|djs?|jazz|band|trio|quartet|quintet|orchestra)\b/i.test(show.event_name);
-  if (words.music === "no" && !namesMusic) hold.push("not music");
-  if (words.music === "unclear" && !namesMusic && !venue.atMusicPlace) hold.push("no sign of music");
+  // Of a band it doesn't know, the model says "no". That takes words beyond the name.
+  const why = normalizeName(words.musicWords ?? "");
+  const saysNo = words.music === "no" && why !== "" && !normalizeName(show.event_name).includes(why);
+  if (saysNo && !namesMusic) hold.push("not music");
+  if (words.music !== "yes" && !saysNo && !namesMusic && !venue.atMusicPlace) hold.push("no sign of music");
   if (show.time_start) {
-    const time = timeProof(words.time, { date: show.date, time_start: show.time_start }, today);
+    const time = beside.time ? "proven" : timeProof(words.time, { date: show.date, time_start: show.time_start }, today);
     if (time !== "proven") blank.push(`time ${time}`);
   }
   if (show.price_amount !== null || show.price_type === "free") {
     const price = priceProof(words.price, show);
-    if (price !== "proven") blank.push(`price ${price}`);
+    const found = show.price_confidence === "high" ? ["missing", "other"] : show.price_confidence === "medium" ? ["missing"] : [];
+    if (price !== "proven" && !found.includes(price)) blank.push(`price ${price}`);
   }
   return { hold, blank };
 }
@@ -374,6 +476,8 @@ export async function checkVenue(
   const music = [...words.values()].filter((w) => w.music === "yes").length;
   const atMusicPlace = isMusicVenue(venue.name) || (names.length >= 4 && music / names.length >= 0.6);
 
+  const beside = besideNames(read.pages, shows, today);
+
   // The show's own page often has the day or the hour that the calendar leaves out.
   const links = showPages(shows as unknown as ExtractedEvent[], read.pages);
   const linkOf = (s: Listed) => links.get(`${s.date}|${normalizeName(s.event_name)}`);
@@ -382,7 +486,7 @@ export async function checkVenue(
     const w = words.get(s.event_name);
     const link = linkOf(s);
     if (!w || !link || own.has(link) || own.size >= MAX_OWN_PAGES) continue;
-    const { hold, blank } = judge(s, w, { address: venue.address, atMusicPlace }, today);
+    const { hold, blank } = judge(s, w, { address: venue.address, atMusicPlace }, today, beside(s));
     if (hold.length > 0 || blank.some((b) => b.startsWith("time"))) own.set(link, s.event_name);
   }
   // By address, because the dates of one show can each have a page of their own.
@@ -406,7 +510,7 @@ export async function checkVenue(
     ownPages: Object.fromEntries(onOwn),
     shows: shows.flatMap((s) => {
       const w = allWords(s);
-      return w ? [{ name: s.event_name, date: s.date, time: s.time_start, page: linkOf(s) ?? null, ...judge(s, w, { address: venue.address, atMusicPlace }, today) }] : [];
+      return w ? [{ name: s.event_name, date: s.date, time: s.time_start, page: linkOf(s) ?? null, ...judge(s, w, { address: venue.address, atMusicPlace }, today, beside(s)) }] : [];
     }),
   };
 }
@@ -427,7 +531,10 @@ export async function checkProof(
   };
   const [reads, checks] = [await logs(PAGE_READ), await logs(PROOF_CHECK)];
   const checkedAt = new Map(checks.map((c) => [c.venue_id, c.created_at]));
-  const queue = reads.filter((r) => (checkedAt.get(r.venue_id) ?? "") < r.created_at);
+  const queue = reads.filter((r) => {
+    const checked = Date.parse(checkedAt.get(r.venue_id) ?? "") || 0;
+    return checked < Date.parse(r.created_at) || checked < Date.parse(PROOF_SINCE);
+  });
   const summary = { due: queue.length, venues: 0, shows: 0, hold: 0, blank: 0, failed: 0 };
   const worker = async () => {
     while (queue.length > 0 && Date.now() - began < budgetMs) {
@@ -436,7 +543,7 @@ export async function checkProof(
         const row = await supabase.from("scrape_logs").select("error, venues(id, name, address)").eq("id", log.id).single();
         const shows = await supabase
           .from("show_details")
-          .select("event_name, date, time_start, price_type, price_amount, event_type")
+          .select("event_name, date, time_start, price_type, price_amount, price_confidence, event_type")
           .eq("venue_id", log.venue_id)
           .gte("date", today)
           .is("hidden_reason", null)

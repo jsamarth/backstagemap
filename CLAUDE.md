@@ -103,7 +103,7 @@ The one-tap filters are the genres marked `oneTap` in `STYLES` (`src/lib/shows.t
 
 ### "No proof, no listing" (on trial)
 
-`api/_lib/proof.ts` asks a model for the venue's own words about each show, without telling it what we list, and the code checks that they are on the page and agree with our day, time, price and place. The `check-proof` task runs it twice an hour and changes no listing. It is only a report until Samarth has seen what it would hide. In `scrape_logs`, `page_read` holds the latest page text and raw model answer per venue, to replay a mistake on the real page, and `proof_check` holds what the rule would hold back (`hold`) or leave blank (`blank`).
+`api/_lib/proof.ts` asks a model for the venue's own words about each show, without telling it what we list, and the code checks that they are on the page and agree with our day, time, price and place. The `check-proof` task runs it twice an hour and changes no listing. Dates and times that stand beside a show's name are found by the code first (`besideNames`), because the model loses its place in long calendars. After changing the rule, move `PROOF_SINCE` up, and every saved page is judged again. It is only a report until Samarth has seen what it would hide. In `scrape_logs`, `page_read` holds the latest page text and raw model answer per venue, to replay a mistake on the real page, and `proof_check` holds what the rule would hold back (`hold`) or leave blank (`blank`).
 
 ### Neighborhoods
 

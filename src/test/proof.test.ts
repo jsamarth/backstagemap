@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type OpenAI from "openai";
-import { checkVenue, datesNamed, dayProof, isElsewhere, judge, onPage, timeProof, timesNamed, type Listed, type Words } from "../../api/_lib/proof";
+import { besideNames, checkVenue, datesNamed, dayProof, isElsewhere, judge, onPage, timeProof, timesNamed, type Listed, type Words } from "../../api/_lib/proof";
 import { quotable } from "../../api/_lib/listingFacts";
 
 const TODAY = "2026-12-30";
@@ -86,7 +86,7 @@ describe("what the rule would do", () => {
   });
   it("holds what isn't music, and a bare name only outside music venues", () => {
     const day = ["Sunday, Jan 3"];
-    expect(judge(show({ event_name: "Haus Jam" }), words({ day, music: "no" }), bar, TODAY).hold).toEqual(["not music"]);
+    expect(judge(show({ event_name: "Haus Jam" }), words({ day, music: "no", musicWords: "An improvised comedy" }), bar, TODAY).hold).toEqual(["not music"]);
     expect(judge(show({}), words({ day, music: "unclear" }), bar, TODAY).hold).toEqual(["no sign of music"]);
     expect(judge(show({}), words({ day, music: "unclear" }), { ...bar, atMusicPlace: true }, TODAY).hold).toEqual([]);
   });
@@ -125,5 +125,83 @@ describe("a venue", () => {
     const report = await checkVenue(client, { id: "v", name: "Bar", address: null }, ["2027-01-01", "2027-01-02"].map((date) => show({ event_name: "The Trio", date })), { pages, raw: [] }, TODAY, readPage);
     expect(readPage).toHaveBeenCalledTimes(2);
     expect(report.shows.map((s) => s.hold)).toEqual([[], []]);
+  });
+});
+
+describe("dates beside a name, on real pages", () => {
+  const seen = (text: string, shows: Partial<Listed>[], of: number) => {
+    const all = shows.map(show);
+    return besideNames([{ url: "https://venue.example/", text }], all, TODAY)(all[of]);
+  };
+
+  // Shrine, read December 30.
+  const shrine = `wednesday, december 30, 2026 9:00pm
+9pm-12am - Farafina Grooves - West African
+Shrine mainstay Farafina Grooves play West African music to make you dance
+wednesday, december 30, 2026 12:00am
+12am: DJ Awesome
+One of the greats, mixing old school with new school.
+saturday, january 2, 2027 10:00pm
+10pm-12am: Bruff Da Crowd Pleaser - R&B / Hip Hop / Rock
+saturday, january 2, 2027 12:00am
+12am-3:45am: Dj Birane - Afro Fusion
+Come enjoy our dance party Saturday with the world renowned Dj Birane.
+sunday, january 3, 2027 4:00pm
+| | January 7
+Yatenga French Bistro & Bar Happy Hour 4pm-8pm (http://www.shrinenyc.com/calendar_main.php#)
+images/2027/01/34105.jpg
+8pm-9pm - Seth Okrend - Blues (http://www.shrinenyc.com/calendar_main.php#)
+images/2027/01/34002.png
+9pm-10pm - Rock'n'Roll Johnny (http://www.shrinenyc.com/calendar_main.php#)
+12am: DJ Awesome (http://www.shrinenyc.com/calendar_main.php#)
+| | January 8`;
+  const atShrine = [
+    { event_name: "Farafina Grooves", date: "2026-12-30", time_start: "21:00:00" },
+    { event_name: "Bruff Da Crowd Pleaser", date: "2027-01-02", time_start: "22:00:00" },
+    { event_name: "Seth Okrend", date: "2027-01-07", time_start: "20:00:00" },
+    { event_name: "DJ Awesome", date: "2027-01-07", time_start: "00:00:00" },
+    { event_name: "Seth Okrend", date: "2027-01-08", time_start: "20:00:00" },
+    { event_name: "Rock'n'Roll Johnny", date: "2027-01-07", time_start: "21:00:00" },
+  ];
+  it("reads headings above the names, and every date of a DJ", () => {
+    for (const i of [0, 1, 2, 3, 5]) expect(seen(shrine, atShrine, i)).toEqual({ day: true, time: true });
+  });
+  it("doesn't take the next heading for the show's", () => expect(seen(shrine, atShrine, 4)).toEqual({ day: false, time: false }));
+
+  // Irving Plaza, read December 30.
+  const irving = ([["The Growlers", "Sun Apr 18, 2027", "7:00PM"], ["Panchiko", "Tue Apr 20, 2027", "6:30PM"], ["Panchiko", "Wed Apr 21, 2027", "6:30PM"], ["Sasha Keable - Act Right Tour", "Sat Apr 24, 2027", "7:00PM"]] as const)
+    .map(([name, day, at]) => `![](https://www.irvingplaza.com/_next/image?url=x)\n\n${name}\n\n${day}\n\n[Buy Tickets](https://www.ticketmaster.com/x)\n\nMore Info\n\n${day.slice(0, 3)}\n\n${day.slice(8, 10)}\n\nApr\n\n[${name}](https://www.ticketmaster.com/x)\n\n${at}`)
+    .join("\n\n");
+  const atIrving = [
+    { event_name: "The Growlers", date: "2027-04-18", time_start: "19:00:00" },
+    { event_name: "Panchiko", date: "2027-04-20", time_start: "18:30:00" },
+    { event_name: "Panchiko", date: "2027-04-21", time_start: "18:30:00" },
+    { event_name: "Sasha Keable - Act Right Tour", date: "2027-04-24", time_start: "19:00:00" },
+    { event_name: "Panchiko", date: "2027-04-18", time_start: "18:30:00" },
+  ];
+  it("reads dates below the names, and not the date of the show before", () => {
+    for (const i of [0, 1, 2, 3]) expect(seen(irving, atIrving, i)).toEqual({ day: true, time: true });
+    expect(seen(irving, atIrving, 4).day).toBe(false);
+  });
+
+  it("reads a night in the same line, as at Friends and Lovers", () => {
+    const text = "3rd sat - Algo Riddim with uproot andy + epic b\n4th fri - sazonao with woof + friends\n4th sat - quench with run p. + friends";
+    expect(seen(text, [{ event_name: "quench with run p. + friends", date: "2027-01-23" }], 0).day).toBe(true);
+    expect(seen(text, [{ event_name: "quench with run p. + friends", date: "2027-01-16" }], 0).day).toBe(false);
+  });
+  it("needs the model for a weekday in another line, or a page with few shows", () => {
+    expect(seen("Mondays\nKaraoke\nTuesdays\nTrivia", [{ event_name: "Karaoke", date: "2027-01-04" }], 0).day).toBe(false);
+    expect(seen("Jan 4\nKaraoke\nJan 5\nTrivia", [{ event_name: "Karaoke", date: "2027-01-05" }], 0).day).toBe(false);
+  });
+  it("doesn't take the day from the show's own name", () => expect(seen("Sunday Jazz\nEvery week", [{ event_name: "Sunday Jazz", date: "2027-01-03" }], 0).day).toBe(false));
+
+  it("doesn't hold a band only because the model doesn't know it", () => {
+    const day = ["Sat 9 Jan 2027"];
+    const band = show({ event_name: "Boundaries", date: "2027-01-09" });
+    expect(judge(band, words({ day, music: "no", musicWords: "Boundaries" }), { ...bar, atMusicPlace: true }, TODAY).hold).toEqual([]);
+    expect(judge(band, words({ day, music: "no", musicWords: null }), { ...bar, atMusicPlace: true }, TODAY).hold).toEqual([]);
+  });
+  it("leaves a price alone that a scrape found in the venue's words", () => {
+    expect(judge(show({ price_type: "free", price_confidence: "medium" }), words({ day: ["every day"] }), bar, TODAY).blank).toEqual([]);
   });
 });
