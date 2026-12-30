@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { isNotAShow, isWrongNight } from "../../api/_lib/listingFacts";
 import { cleanEvents, repeatingDates, runDates, spellOutClub } from "../../api/_lib/scrapeRules";
-import { entriesIn, placeCheck, scheduleOf, startPage, trustedText } from "../../api/_lib/venueRules";
+import { isReread, entriesIn, placeCheck, scheduleOf, startPage, trustedText } from "../../api/_lib/venueRules";
 
 const HI_NOTE = "a76dcff0-b6f3-4e60-a2f0-73caeb768bc4";
 const CANDLELIGHT = "1153c123-200f-4c50-a699-3b6d5f780a95";
@@ -75,6 +75,13 @@ describe("shows at another place", () => {
     expect(at("97 Happy KTV")).toBe(false);
     expect(at("AUX Karaoke Box")).toBe(false);
     expect(at("Karaoke Cave")).toBe(true);
+  });
+
+  it("reads a venue again only until it has been read under the new rules", () => {
+    const pinkFrog = "2b45c36b-6761-463f-9e09-114443f73291";
+    expect(isReread({ id: pinkFrog, last_scraped_at: "2026-12-29T21:25:21Z" })).toBe(true);
+    expect(isReread({ id: pinkFrog, last_scraped_at: "2026-12-30T05:00:00Z" })).toBe(false);
+    expect(isReread({ id: "x", last_scraped_at: "2026-12-29T21:25:21Z" })).toBe(false);
   });
 
   it("gives no time rather than an unlikely midnight", () => {

@@ -41,7 +41,7 @@ export function quoteOnPage(quote: string | null | undefined, page: string): str
  */
 function forEntry(quote: string, page: string): string {
   if (quote === "free") return page.replace(NOT_FREE_ENTRY, " ");
-  return /^\$\s?[\d,.]+$/.test(quote) ? page.replace(PART_OF_PRICE, " ").replace(MENU, " ").replace(MINIMUM, " ").replace(QUALIFIED_MINIMUM, " ") : page;
+  return /^\$\s?[\d,.]+(?:\s*(?:per |\/ ?|a )(?:person|guest|head))?$/.test(quote) ? page.replace(HOURLY, " ").replace(PART_OF_PRICE, " ").replace(MENU, " ").replace(MINIMUM, " ").replace(QUALIFIED_MINIMUM, " ") : page;
 }
 
 // ── Price ──────────────────────────────────────────────────────────────────────
@@ -51,7 +51,11 @@ const NOT_FREE_ENTRY =
   /\bfeel free\b|\b(?:smoke|gluten|sugar|fee|commission|hassle)[- ]free\b|\b(?!cover)\w+-free\b|\bfree (?:[a-z]+ ){0,2}(?:parking|wi-?fi|drinks?|food|pizza|shots?|popcorn|snacks|buffet|gifts?|shipping|before|until|till|for members)\b/g;
 // "$20 minimum", but not "$35 plus a two drink minimum", where $35 is the price.
 const MINIMUM =
-  /\$\s?\d+(?:\.\d+)?(?:(?!\b(?:plus|and(?! drink\b)|with|w\/|cover|entry|admission|tickets?)\b)[^.;,|+&]){0,30}\bmin(?:imum)?\.?\b/g;
+  /\$\s?\d+(?:\.\d+)?(?:\bfood (?:&|and) (?:drinks?|beverages?|bev)\b|(?!\b(?:plus|and(?! drink\b)|with|w\/|cover|entry|admission|tickets?)\b)[^.;,|+&]){0,30}\bmin(?:imum)?\.?\b/g;
+// What a private room costs, such as "$36/hr" or "$9 per person per hour", isn't what a show costs.
+const HOURLY = /\$\s?\d+(?:\.\d+)?\s*(?:(?:\/|per|a)\s*(?:person|people|guest|kid|room)\s*)?(?:\/|per|an)\s*(?:hour|hr)\b/g;
+/** More than this buys a room or a whole venue for a night. The dearest real show we list, on New Year's Eve, is $275. */
+const MAX_ENTRY = 500;
 // A minimum may be stated without a dollar amount (two drinks or one item).
 const ITEM_MINIMUM = /\b(?:a|one|two|three|[1-9]x?)\s*(?:food\s*(?:\/|and|&)\s*drink|drinks?|items?|beverages?)\s+min(?:imum)?\b/gi;
 const QUALIFIED_MINIMUM = /\b(?:minimum(?: spend| purchase)?|min\.?)\s*(?:of\s*)?\$\s?(\d+(?:\.\d+)?)/gi;
@@ -96,7 +100,7 @@ export function priceFromQuote(quote: string | null, said: { type?: string | nul
     ...(minimumSpend(quote).minimum_spend_required ? minimumSpend(quote) : {}),
   });
   if (!quote) return price(null);
-  const entry = withoutNegatedMinimums(quote).replace(MINIMUM, " ").replace(QUALIFIED_MINIMUM, " ").replace(ITEM_MINIMUM, " ").replace(PART_OF_PRICE, " ").replace(MENU, " ").replace(NOT_FREE_ENTRY, " ");
+  const entry = withoutNegatedMinimums(quote).replace(HOURLY, " ").replace(MINIMUM, " ").replace(QUALIFIED_MINIMUM, " ").replace(ITEM_MINIMUM, " ").replace(PART_OF_PRICE, " ").replace(MENU, " ").replace(NOT_FREE_ENTRY, " ");
   // Explicitly required donation is a mandatory admission charge, not a suggestion.
   const mandatoryDonations = [...entry.matchAll(MANDATORY_DONATION)]
     .filter((m) => /donation/i.test(m[0]))
@@ -105,7 +109,8 @@ export function priceFromQuote(quote: string | null, said: { type?: string | nul
   const text = entry.replace(DONATION, " ");
   const amounts = [...mandatoryDonations, ...[...text.matchAll(AMOUNT)].map((m) => Number(m[1].replace(/,/g, "") + (m[2] ?? ""))).filter((n) => n > 0 && n <= 10_000)];
   if (amounts.length > 0) {
-    const amount = said.amount != null && amounts.includes(said.amount) ? said.amount : Math.min(...amounts);
+    if (Math.min(...amounts) > MAX_ENTRY) return price(null);
+    const amount = said.amount != null && said.amount <= MAX_ENTRY && amounts.includes(said.amount) ? said.amount : Math.min(...amounts);
     const cover = said.type === "cover" || /\bcover\b|\bdoor\b/.test(text);
     return price(cover ? "cover" : "ticketed", amount);
   }
@@ -141,6 +146,38 @@ export function belongsToShow(quote: string, name: string, otherNames: string[],
     if (!others.some((n) => between.includes(n))) return true;
   }
   return false;
+}
+
+// ── Weekdays ───────────────────────────────────────────────────────────────────
+
+const DAYS = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
+const DAY = "(sun|mon|tue|wed|thu|fri|sat)(?:day|s|sday|nesday|r|rs|rsday|urday)?s?";
+
+/** Weekdays named in a sentence, 0 for Sunday, or null when it names none. */
+export function weekdaysIn(sentence: string): Set<number> | null {
+  const text = sentence.toLowerCase().replace(/\bweekends?\b/g, "sat sun").replace(/\bweek(?:days|nights)\b/g, "mon-fri");
+  const days = new Set<number>();
+  for (const [, a, b] of text.matchAll(new RegExp(`\\b${DAY}\\b(?:\\s*(?:-|\u2013|to|thru|through)\\s*${DAY}\\b)?`, "g"))) {
+    const last = DAYS.indexOf(b ?? a);
+    for (let d = DAYS.indexOf(a); ; d = (d + 1) % 7) {
+      days.add(d);
+      if (d === last) break;
+    }
+  }
+  return days.size > 0 ? days : null;
+}
+
+/**
+ * Whether the sentence around a quote is only about other weekdays. "For Friday and Saturday evenings
+ * there is a $50 per person minimum" says nothing about a Tuesday. `page` comes from quotable().
+ */
+export function isForOtherDays(quote: string, date: string, page: string): boolean {
+  const at = page.indexOf(quote);
+  if (at < 0) return false;
+  const start = Math.max(0, ...[". ", "! ", "? ", "| "].map((stop) => page.lastIndexOf(stop, at)), at - 120);
+  const end = page.indexOf(". ", at + quote.length);
+  const days = weekdaysIn(page.slice(start, end < 0 ? at + quote.length : Math.min(end, at + quote.length + 60)));
+  return days !== null && !days.has(new Date(`${date}T12:00:00Z`).getUTCDay());
 }
 
 // ── Genre ──────────────────────────────────────────────────────────────────────
@@ -222,6 +259,8 @@ export function isNotAShow(name: string): boolean {
       !/\b(?:live music|live band|jazz|djs?|concert|karaoke|musical performance|songwriters?|music open mic|orchestra)\b/i.test(name)) return true;
   if (/\b(?:music bingo|livestream watch party|live stream watch party|livestream screening)\b/i.test(name)) return true;
   if (NOT_MUSIC.test(name) && !SAYS_MUSIC.test(name)) return true;
+  // Something to book, such as "1 Hour Kids Package" at a karaoke bar.
+  if (/^\W*(?:[\w$-]+ ){1,4}packages?\W*$/i.test(name)) return true;
   return /^\s*(?:this week['’]?s? line-?up|open for (?:cocktails|drinks|dinner|brunch|lunch)|closed\b.*|family bowl|i want to see a show|see a show|open for bowling!?|vip bowling lane add[- ]on.*|rehearsal|(?:buy )?tickets?|.*\bwhen scheduled|game day|dj energy|.*\bwatch party)\s*$/i.test(name);
 }
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { eventTypeFrom, genresIn, priceFromQuote, quotable, quoteOnPage } from "../../api/_lib/listingFacts";
+import { eventTypeFrom, genresIn, isNotAShow, priceFromQuote, quotable, quoteOnPage } from "../../api/_lib/listingFacts";
 import { fallbackGenres } from "../../api/_lib/musicVenues";
 import { extractJsonLdEvents } from "../../api/_lib/scrapeRules";
 
@@ -97,5 +97,22 @@ describe("open mics and jams", () => {
     expect(eventTypeFrom("jam_session", "A Tribute to Pearl Jam")).toBe("live_band");
     expect(eventTypeFrom("jam_session", "Live Music w/ Ivan", "Bring your horn, open jam all night")).toBe("jam_session");
     expect(eventTypeFrom("live_band", "SonAhead: The Birthday Jam")).toBe("live_band");
+  });
+});
+
+describe("prices of rooms", () => {
+  it("aren't the price of a show", () => {
+    for (const words of ["$36/hr", "$36 / hour plus tax", "$9 per person per hour", "One flat fee from $3,150", "$700 per event"])
+      expect(priceFromQuote(words, { type: "ticketed" }).price_amount, words).toBeNull();
+    expect(priceFromQuote("$275 per person", {}).price_amount).toBe(275);
+    expect(priceFromQuote("$20, 1 hour open bar", {}).price_amount).toBe(20);
+    expect(priceFromQuote("$25 General, $900 table", { amount: 900 }).price_amount).toBe(25);
+  });
+});
+
+describe("packages", () => {
+  it("aren't shows", () => {
+    for (const name of ["1 Hour Kids Package", "2 Hour Kids Package", "Muses Silver Package"]) expect(isNotAShow(name), name).toBe(true);
+    for (const name of ["Package", "The Package Tour", "Package Deal with DJ Sam"]) expect(isNotAShow(name), name).toBe(false);
   });
 });

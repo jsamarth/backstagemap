@@ -74,6 +74,7 @@ import {
   startPage,
   canBeEmpty,
   isOutdated,
+  isReread,
   listsNoShows,
   placeCheck,
   readsOnePage,
@@ -717,6 +718,8 @@ export async function processVenue(
   const home = await getPageText(supabase, venue.website_url, likely);
   const homeResult = await analyzeHomepage(openai, home.text, today, `${venue.id}:${startedAt}`);
   const saved = await savedShows(supabase, venue.id, today);
+  // A saved price would outlive the mistake that this scrape is here to correct.
+  if (isReread(venue)) saved.prices.clear();
   const check = await cleanerFor(supabase, venue, today);
   const clean = (raw: unknown[], text: string) =>
     check(raw, text).map((e) => withSavedPrice(e, saved.prices.get(showKey(e)), new Date(startedAt)));
@@ -984,12 +987,11 @@ export async function runScrapeBatch({ limit, concurrency, budgetMs, venueId }: 
       );
   const due = await query;
   if (due.error) throw new Error(`Venue query failed: ${due.error.message}`);
-  const rereads = (v: DueVenue) => REREAD.includes(v.id) && v.last_scraped_at !== null && v.last_scraped_at < RULES_SINCE;
   const byTurn = prioritizeVenues((due.data ?? []) as DueVenue[]);
   // New places go ahead of others, because until their first read they have no shows at all. Where the
   // map is emptiest goes ahead of the rest.
   const place = (v: DueVenue) =>
-    v.last_scraped_at === null ? (isMusicVenue(v.name) || isQuietArea(v.address ?? null) ? 0 : 3) : rereads(v) ? 1 : isQuietArea(v.address ?? null) ? 2 : 4;
+    v.last_scraped_at === null ? (isMusicVenue(v.name) || isQuietArea(v.address ?? null) ? 0 : 3) : isReread(v) ? 1 : isQuietArea(v.address ?? null) ? 2 : 4;
   const venues = [...byTurn].sort((a, b) => place(a) - place(b)).slice(0, limit);
 
   // Claim the batch first so an overlapping run picks different venues.
