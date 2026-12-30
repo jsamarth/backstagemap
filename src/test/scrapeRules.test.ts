@@ -387,6 +387,11 @@ describe("weekly nights put on the wrong day (check of December 30)", () => {
       expect(read("Salsa Social", "2027-01-18", `Salsa Social\n${when}`).map((e) => e.date)).toEqual(["2027-01-18"]);
   });
 
+  it("still reads 'every Friday' when the words after it only give a time", () => {
+    for (const words of ["Every Friday starting at 8pm", "Every Friday until 2am", "Every Friday at 8pm. First drink free"])
+      expect(read("Sunset Jazz", "2026-12-30", `Sunset Jazz\n${words}`).map((e) => e.date)).toEqual(["2027-01-01"]);
+  });
+
   it("uses the weekday beside the name when the model quotes none", () => {
     const page = "Open Wednesday to Sunday.\n\nSunset Jazz\nAlways free and open to the community, every Friday at 8pm.";
     expect(read("Sunset Jazz", "2026-12-30", page).map((e) => e.date)).toEqual(["2027-01-01"]);
