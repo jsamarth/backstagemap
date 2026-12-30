@@ -119,9 +119,9 @@ describe("packages", () => {
 
 describe("names of acts", () => {
   it("knows a kind of night from someone who performs", () => {
-    const nobody = ["[Karaoke]", "[PIXIE’S BIG ADVENTURE]", "Karaoke Night", "Karaoke Wednesday", "Live Music Nightly", "Live Jazz", "DJs", "Live Dj’s", "DJ Nights", "DJs Spinning Vinyl Live", "DJ’s & Dancing", "Dance Party", "Open Mic", "NYC's Premier Jazz artists"];
+    const nobody = ["[Karaoke]", "[PIXIE’S BIG ADVENTURE]", "Karaoke Night", "Karaoke Wednesday", "Live Music Nightly", "Live Jazz", "DJs", "Live Dj’s", "DJ Nights", "DJ Set", "DJ Dance Party", "The Jazz Jam", "DJs Spinning Vinyl Live", "DJ’s & Dancing", "Dance Party", "Open Mic", "NYC's Premier Jazz artists"];
     expect(nobody.filter(isNamedAct)).toEqual([]);
-    const acts = ["DJ Ray", "DJR", "Rae The Band", "Birdland Big Band", "THE HOT TODDIES JAZZ BAND", "The Cafe Wha? House Band", "NY Night Train", "Salsa Na'Ma", "Amethyst Valentino", "Live", "The Late Show Band of Ana", "SANFORD:"];
+    const acts = ["DJ Premier", "DJ Vinyl", "The Band", "The Music", "DJ Ray", "DJR", "Rae The Band", "Birdland Big Band", "THE HOT TODDIES JAZZ BAND", "The Cafe Wha? House Band", "NY Night Train", "Salsa Na'Ma", "Amethyst Valentino", "Live", "The Late Show Band of Ana", "SANFORD:"];
     expect(acts.filter((a) => !isNamedAct(a))).toEqual([]);
   });
 });
