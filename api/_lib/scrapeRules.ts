@@ -853,7 +853,12 @@ function explicitDatesNearTitle(contexts: ListingContext[], today: string): { da
 const DAY_HEADING = /^[\s#*|_:-]*((?:sun|mon|tues|wednes|thurs|fri|satur)days?)[\s#*|_:-]*$/i;
 const WEEKLY = /\bevery (?:sun|mon|tues|wednes|thurs|fri|satur)day\b|\b(?:sun|mon|tues|wednes|thurs|fri|satur)days\b/gi;
 
-const NOT_EVERY_WEEK = new RegExp(`\\b(?:${ORDINAL}|select|some|other|alternate|starting|beginning|since|until|except|month)\\b`, "i");
+const DAY_WORD = "(?:sun|mon|tue|wed|thu|fri|sat)[a-z]*";
+/** Words that make it less than every week. "Every Friday starting at 8pm" and "until 2am" only give the time. */
+const NOT_EVERY_WEEK = new RegExp(
+  `\\b(?:${ORDINAL}|select|some|other|alternate)\\s+${DAY_WORD}\\b|\\bof (?:the|each|every) month\\b|\\bexcept\\b|\\b(?:starting|beginning|since|from|until|till|through)\\s+(?:on\\s+)?(?:${DAY_WORD},?\\s+)?(?:(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\\b|\\d{1,2}[/.]\\d{1,2}\\b)`,
+  "i",
+);
 
 /**
  * The weekday that a page puts right beside a name, as a heading above it or in words such as "every
