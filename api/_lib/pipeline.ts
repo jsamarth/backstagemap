@@ -268,9 +268,26 @@ export async function analyzeCalendar(openai: OpenAI, venueName: string, text: s
 
 type Clean = (raw: unknown[], text: string) => ExtractedEvent[];
 
+const KEEP_VENUES_MS = 10 * 60_000;
+const keptVenues = new WeakMap<SupabaseClient, { until: number; list: Promise<KnownVenue[]> }>();
+
+/** Every venue's name and address, read once for a whole batch. */
+function knownVenues(supabase: SupabaseClient): Promise<KnownVenue[]> {
+  const kept = keptVenues.get(supabase);
+  if (kept && kept.until > Date.now()) return kept.list;
+  const list = fetchAll<KnownVenue>((from, to) => supabase.from("venues").select("id, name, address").order("id").range(from, to));
+  const entry = { until: Date.now() + KEEP_VENUES_MS, list };
+  keptVenues.set(supabase, entry);
+  // A failed load must not be remembered.
+  list.catch(() => {
+    if (keptVenues.get(supabase) === entry) keptVenues.delete(supabase);
+  });
+  return list;
+}
+
 /** Checks what the model found against the page and against what we know about this venue. */
 async function cleanerFor(supabase: SupabaseClient, venue: { id: string; name: string }, today: string): Promise<Clean> {
-  const list = await fetchAll<KnownVenue>((from, to) => supabase.from("venues").select("id, name, address").order("id").range(from, to)).catch((err) => {
+  const list = await knownVenues(supabase).catch((err) => {
     // Without the list, only shows at another venue we know get through.
     console.warn(`[pipeline] venue names failed for ${venue.name}: ${(err as Error).message}`);
     return [];

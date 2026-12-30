@@ -6,7 +6,7 @@
 import type OpenAI from "openai";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { jamNames } from "./jams.js";
-import { fetchAll } from "./listings.js";
+import { fetchAll, fetchOfVenues } from "./listings.js";
 import { genresIn, isNotAShow } from "./listingFacts.js";
 import { isMusicVenue } from "./musicVenues.js";
 
@@ -279,18 +279,7 @@ export async function vetBacklog(
 ) {
   const began = Date.now();
   const since = new Date(began - LOG_DAYS * 86_400_000).toISOString();
-  const [shows, venues, logs] = await Promise.all([
-    fetchAll<SavedShow>((from, to) =>
-      supabase
-        .from("show_details")
-        .select(
-          "id, venue_id, event_name, artist_name, event_type, description, hidden_reason, event_performers(performers(kind, description))",
-        )
-        .gte("date", today)
-        .order("id")
-        .range(from, to)
-        .returns<SavedShow[]>(),
-    ),
+  const [venues, logs] = await Promise.all([
     fetchAll<{ id: string; name: string; extracted_at: string | null }>((from, to) =>
       supabase.from("venues").select("id, name, extracted_at").order("id").range(from, to),
     ),
@@ -306,17 +295,30 @@ export async function vetBacklog(
     ),
   ]);
   const vettedAt = new Map(logs.map((l) => [l.venue_id, Date.parse(l.created_at)]));
+  const isDue = (v: { id: string; extracted_at: string | null }) => {
+    const vetted = vettedAt.get(v.id);
+    return vetted === undefined || vetted < Date.parse(v.extracted_at ?? RULES_SINCE) || vetted < Date.parse(RULES_SINCE);
+  };
+  const maybeDue = venues.filter(isDue);
+  const shows = await fetchOfVenues<SavedShow>(maybeDue.map((v) => v.id), (ids, from, to) =>
+    supabase
+      .from("show_details")
+      .select(
+        "id, venue_id, event_name, artist_name, event_type, description, hidden_reason, event_performers(performers(kind, description))",
+      )
+      .in("venue_id", ids)
+      .gte("date", today)
+      .order("id")
+      .range(from, to)
+      .returns<SavedShow[]>(),
+  );
   const byVenue = new Map<string, SavedShow[]>();
   for (const show of shows) {
     // Jams checked by hand don't need it.
     if (jamNames(show.venue_id).includes(show.event_name)) continue;
     byVenue.set(show.venue_id, [...(byVenue.get(show.venue_id) ?? []), show]);
   }
-  const isDue = (v: { id: string; extracted_at: string | null }) => {
-    const vetted = vettedAt.get(v.id);
-    return vetted === undefined || vetted < Date.parse(v.extracted_at ?? RULES_SINCE) || vetted < Date.parse(RULES_SINCE);
-  };
-  const due = venues.filter((v) => byVenue.has(v.id) && isDue(v));
+  const due = maybeDue.filter((v) => byVenue.has(v.id));
 
   const summary = { due: due.length, vetted: 0, failed: 0, hidden: [] as string[], shown: [] as string[] };
   const queue = [...due];
