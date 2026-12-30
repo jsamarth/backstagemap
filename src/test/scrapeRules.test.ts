@@ -360,3 +360,39 @@ describe("a minimum for some nights only", () => {
   });
 });
 
+describe("weekly nights put on the wrong day (check of December 30)", () => {
+  const read = (event_name: string, date: string, page: string, more: object = {}) =>
+    cleanEvents([{ event_name, date, event_type: "live_band", is_music_event: true, ...more }], "2026-12-30", page);
+
+  it("reads the weekday in 'Sundays from 5pm, starting December 6', even when the page writes the model's date for something else", () => {
+    const page = "New Year's Eve, December 31. Elsie Rewind. Sundays from 5pm, starting December 6. Free with RSVP.";
+    const out = read("Elsie Rewind", "2026-12-31", page, { event_type: "dj", when_text: "Sundays from 5pm, starting December 6" });
+    expect(out.map((e) => e.date)).toEqual(["2027-01-03"]);
+  });
+
+  it("leaves a night that starts later to the date the model read", () => {
+    const page = "Salsa Social. Sundays from 5pm, starting January 17.";
+    const out = read("Salsa Social", "2027-01-17", page, { when_text: "Sundays from 5pm, starting January 17" });
+    expect(out.map((e) => e.date)).toEqual(["2027-01-17"]);
+  });
+
+  it("uses the weekday beside the name when the model quotes none", () => {
+    const page = "Open Wednesday to Sunday.\n\nSunset Jazz\nAlways free and open to the community, every Friday at 8pm.";
+    expect(read("Sunset Jazz", "2026-12-30", page).map((e) => e.date)).toEqual(["2027-01-01"]);
+    const list = "Friday\nLive DJ Night with drinks\nSaturday\nSing Along Brunch\nBottomless mimosas and throwback karaoke";
+    expect(read("Sing Along Brunch", "2027-01-01", list).map((e) => e.date)).toEqual(["2027-01-02"]);
+  });
+
+  it("lists no night for a show whose page gives it no day, whatever the opening hours say", () => {
+    const filler = "Drinks, food and good company in the heart of Queens. ".repeat(8);
+    const page = `Come for a Soul to Soul session, and ask us when the band plays next. ${filler} Hours: Friday 6pm to 4am. Saturday 6pm to 4am.`;
+    expect(read("Soul to Soul session", "2027-01-02", page)).toEqual([]);
+    expect(read("Soul to Soul session", "2027-01-02", `Saturday: Soul to Soul session. ${filler}`)).toHaveLength(1);
+  });
+
+  it("doesn't take a bar's opening hours for a set", () => {
+    const page = "Live music every Sunday. Sunday 12pm to 3am";
+    expect(read("Live music", "2027-01-03", page, { when_text: "every Sunday", time_start: "12:00", time_end: "03:00" })[0]).toMatchObject({ time_start: null, time_end: null });
+    expect(read("Live music", "2027-01-03", page, { when_text: "every Sunday", time_start: "14:00", time_end: "17:00" })[0]).toMatchObject({ time_start: "14:00", time_end: "17:00" });
+  });
+});

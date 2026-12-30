@@ -71,6 +71,9 @@ describe("vetting", () => {
 
   it("shows an unclear one only with a sign of music", () => {
     expect(vetReason(show("New Year's Eve"), "unclear", null, false)).toBe("Vetting: no sign of music");
+    // Improv and drag, found in the check of December 30.
+    expect(vetReason(show("Haus Jam"), "jam_or_open_mic", null, true)).toBe("Vetting: theater or variety");
+    expect(vetReason(show("Red Lantern District"), "act", null, true)).toBe("Vetting: theater or variety");
     expect(vetReason(show("New Year's Eve", { genres: ["jazz"] }), "unclear", null, false)).toBeNull();
     expect(vetReason(show("New Year's Eve"), "unclear", null, true)).toBeNull();
   });
