@@ -169,7 +169,11 @@ test("a link opens the lists with its filters on", async ({ page }) => {
   await expect(main(page).getByRole("listitem")).toContainText(["Sample Open Mic", "Tomorrow Session"]);
   // Days without any aren't there.
   await expect(main(page).getByRole("button", { name: "Open this night" })).toHaveCount(2);
-  await page.goto("/week?styles=classical");
+  // A link nothing fits drops its filters, so these are picked by hand.
+  await page.goto("/week?styles=jazz");
+  await page.getByRole("button", { name: /^Filters/ }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Bushwick", exact: true }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Show 0 shows" }).click();
   await expect(main(page).getByText("No show this week fits every filter you picked.")).toBeVisible();
   await main(page).getByRole("button", { name: "Clear filters" }).click();
   await expect(main(page).getByRole("button", { name: "Open this night" })).toHaveCount(7);

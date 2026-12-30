@@ -27,13 +27,15 @@ const sample = (shows: EventWithVenue[]) =>
   sortEvents([...shows].sort((a, b) => Number(isActuallyFree(b)) - Number(isActuallyFree(a))).slice(0, SHOWN));
 
 export default function WeekPage() {
-  const { tonight, filters, setDate, openSheet } = useSite();
+  const { tonight, filters, isLooking, setDate, openSheet } = useSite();
   const navigate = useNavigate();
   const [params] = useSearchParams();
   const isWeekend = params.get("weekend") === "1";
   const range = isWeekend ? weekend(tonight) : { start: tonight, end: addDaysISO(tonight, 6) };
   const first = range.start, last = range.end;
-  const { shows, isLoading, isLimited, variant, matchedCounts, availableStyles, loadFailed, retry } = useShows(first, last, true, { filters });
+  const { shows, isLoading: isFetching, isLimited, variant, matchedCounts, availableStyles, loadFailed, retry } = useShows(first, last, true, { filters });
+  // While a link looks for a night that fits, it may still drop its filters.
+  const isLoading = isFetching || isLooking;
   const nights = useMemo(
     () => Array.from({ length: Math.round((Date.parse(last) - Date.parse(first)) / 86_400_000) + 1 }, (_, i) => {
       const night = addDaysISO(first, i);
