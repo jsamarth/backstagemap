@@ -193,6 +193,13 @@ images/2027/01/34002.png
     expect(seen("Mondays\nKaraoke\nTuesdays\nTrivia", [{ event_name: "Karaoke", date: "2027-01-04" }], 0).day).toBe(false);
     expect(seen("Jan 4\nKaraoke\nJan 5\nTrivia", [{ event_name: "Karaoke", date: "2027-01-05" }], 0).day).toBe(false);
   });
+  it("doesn't take the hour of the act before", () => {
+    const shows = ["Alpha", "Bravo", "Charlie", "Delta"].map((event_name, i) => ({ event_name, date: "2027-01-03", time_start: `${17 + i}:00:00` }));
+    const text = "Jan 3\n5pm\nAlpha\n6pm\nBravo\n7pm\nCharlie\n8pm\nDelta\nJan 4";
+    expect(seen(text, shows, 3)).toEqual({ day: true, time: true });
+    expect(seen(text, [...shows.slice(0, 3), { ...shows[3], time_start: "19:00:00" }], 3)).toEqual({ day: true, time: false });
+  });
+  it("doesn't take the day from a name that the page punctuates in its own way", () => expect(seen("Sunday **Jazz**\nEvery week", [{ event_name: "Sunday Jazz", date: "2027-01-03" }], 0).day).toBe(false));
   it("doesn't take the day from the show's own name", () => expect(seen("Sunday Jazz\nEvery week", [{ event_name: "Sunday Jazz", date: "2027-01-03" }], 0).day).toBe(false));
 
   it("doesn't hold a band only because the model doesn't know it", () => {

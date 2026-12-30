@@ -18,7 +18,7 @@ const MODEL = "gpt-4o-mini";
 const PAGE_READ = "page_read";
 const PROOF_CHECK = "proof_check";
 /** Move this up after changing the rule, and every saved page is judged again. */
-const PROOF_SINCE = "2026-12-30T23:05:00Z";
+const PROOF_SINCE = "2026-12-30T23:15:00Z";
 const MAX_SAVED_CHARS = 90_000;
 const NAMES_PER_CALL = 20;
 /** Pages of single shows opened per venue, when the calendar doesn't give a show's day. */
@@ -308,6 +308,7 @@ async function askWords(openai: OpenAI, venueName: string, names: string[], text
 /** Lines this short can be a date heading. Longer ones are sentences that happen to name a day. */
 const HEADING_CHARS = 45;
 const LINES_AWAY = 60;
+const HOUR_LINES_AWAY = 10;
 /** A layout counts only when this many listings agree with it, so that one lucky neighbor proves nothing. */
 const MIN_AGREE = 3;
 
@@ -329,6 +330,12 @@ const isNamed = (line: Line, name: string) => name.length >= 3 && line.name.incl
 function around(line: Line, eventName: string): string {
   const at = line.text.toLowerCase().indexOf(eventName.toLowerCase());
   return at < 0 || line.text.length <= 200 ? line.text : line.text.slice(Math.max(0, at - 60), at + eventName.length + 60);
+}
+
+/** Takes the name out, however the page punctuates it. */
+function withoutName(text: string, name: string): string {
+  const plain = text.normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  return plain.replace(new RegExp(`(?<![a-z0-9])${name.split(" ").join("[^a-z0-9]+")}(?![a-z0-9])`, "g"), " ");
 }
 
 const proves = (words: string, show: Listed, today: string) => dayProof([words], show, today) === "proven";
@@ -365,6 +372,7 @@ export function besideNames(pages: PageRead[], shows: Listed[], today: string): 
     const layout: Layout = Math.max(above, below) < MIN_AGREE || above === below ? null : above > below ? "above" : "below";
     return { lines, layout };
   });
+  const names = [...new Set(shows.map((s) => normalizeName(s.event_name)))];
   return (show) => {
     const name = normalizeName(show.event_name);
     const found = { day: false, time: false };
@@ -373,19 +381,21 @@ export function besideNames(pages: PageRead[], shows: Listed[], today: string): 
         if (!isNamed(line, name)) return;
         const own = around(line, show.event_name);
         // The name itself proves nothing: "Sunday Jazz" can be on any day.
-        const inLine = proves(own.toLowerCase().replace(show.event_name.toLowerCase(), " "), show, today);
+        const inLine = proves(withoutName(own, name), show, today);
         const heading = layout ? headingFrom(lines, i, layout) : -1;
         if (!inLine && !(heading >= 0 && proves(lines[heading].text, show, today))) return;
         found.day = true;
         if (!show.time_start) return;
         const start = show.time_start.slice(0, 5);
         const near = [own, ...(heading >= 0 ? [lines[heading].text] : [])];
-        // Above a name the hour is close. Below it, "Buy tickets" and the date in pieces can come first.
-        for (let k = 1; layout === "above" && k <= 3 && i - k > heading; k++) if (lines[i - k].text.length <= HEADING_CHARS) near.push(lines[i - k].text);
-        for (let k = 1; layout === "below" && k <= 10 && lines[i + k] && (i + k <= heading || !lines[i + k].dates); k++) {
-          const hour = timesNamed(lines[i + k].text).size > 0 && lines[i + k].text.length <= HEADING_CHARS;
-          if (hour) near.push(lines[i + k].text);
-          if (hour && i + k > heading) break;
+        // The nearest hour on the date's side is the show's, unless another show stands in between.
+        const step = layout === "above" ? -1 : 1;
+        for (let k = i + step; layout && Math.abs(k - i) <= HOUR_LINES_AWAY && lines[k]; k += step) {
+          if (lines[k].dates && k !== heading) break;
+          if (names.some((n) => n !== name && isNamed(lines[k], n))) break;
+          if (k === heading || lines[k].text.length > HEADING_CHARS || timesNamed(lines[k].text).size === 0) continue;
+          near.push(lines[k].text);
+          break;
         }
         if (near.some((t) => !HOURS.test(t.toLowerCase()) && timesNamed(t).has(start))) found.time = true;
       });
