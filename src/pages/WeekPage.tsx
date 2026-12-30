@@ -2,10 +2,11 @@ import { isActuallyFree } from "@api/_lib/listingFacts";
 import { useEffect, useMemo } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { weekend } from "@api/_lib/topics";
-import { Column, Columns, NothingHere } from "@/components/Columns";
+import { Column, Columns } from "@/components/Columns";
 import { FilterStrip } from "@/components/FilterStrip";
 import { Highlight } from "@/components/Highlight";
 import { LoadError } from "@/components/LoadError";
+import { NoMatches } from "@/components/NoMatches";
 import { PageHead } from "@/components/PageHead";
 import { BARS_KEY } from "@/components/Price";
 import { ShowCell } from "@/components/ShowCell";
@@ -41,6 +42,9 @@ export default function WeekPage() {
     [shows, first, last, filters],
   );
   usePageTitle(isWeekend ? "Live music this weekend in NYC" : "Live music this week in NYC");
+  // Nights with nothing on aren't mentioned, once we know. A guest in the control group isn't told how many a night has.
+  const listed = isLoading ? nights : nights.filter(({ night, shows }) =>
+    isLimited && night > tonight ? variant !== "preview" || !matchedCounts || (matchedCounts[night] ?? 0) > 0 : shows.length > 0);
   const resultCount = nights.reduce((sum, night) => sum + night.shows.length, 0);
   useEffect(() => {
     if (!isLoading && !loadFailed) countSight("results_presented", { ...filterAnalytics(filters), result_count: resultCount });
@@ -71,9 +75,11 @@ export default function WeekPage() {
       <FilterStrip shows={shows} availableStyles={availableStyles} />
       {loadFailed ? (
         <LoadError onRetry={retry} />
+      ) : listed.length === 0 ? (
+        <NoMatches nights={isWeekend ? "weekend" : "week"} />
       ) : (
         <Columns>
-          {nights.map(({ night, shows }) => {
+          {listed.map(({ night, shows }) => {
             const [day, number] = shortDay(night).split(" ");
             return (
               <Column key={night} big={day} small={number} compact>
@@ -99,15 +105,11 @@ export default function WeekPage() {
                   </div>
                 ) : (
                   <>
-                    {shows.length ? (
-                      <ul>
-                        {sample(shows).map((e) => (
-                          <ShowCell key={e.id} show={e} />
-                        ))}
-                      </ul>
-                    ) : (
-                      <NothingHere>Nothing matches</NothingHere>
-                    )}
+                    <ul>
+                      {sample(shows).map((e) => (
+                        <ShowCell key={e.id} show={e} />
+                      ))}
+                    </ul>
                     <button
                       type="button"
                       onClick={() => {

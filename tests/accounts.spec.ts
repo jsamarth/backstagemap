@@ -121,8 +121,10 @@ test("a link to a later night previews it, and a filtered link preserves its fil
   await expect(main(page).getByText("Showing: Jazz.")).toBeVisible();
   await page.goto("/week?styles=classical");
   await expect(main(page).getByText("Showing: Classical.")).toBeVisible();
+  // No night has any, so none is mentioned and nobody is asked to sign in for them.
+  await expect(main(page).getByRole("heading", { name: "Nothing matches all of that" })).toBeVisible();
   await expect(main(page).getByText("Sample Quartet")).toHaveCount(0);
-  await expect(main(page).getByRole("button", { name: /Sign in to see them|Unlock full lineup/ })).toHaveCount(6);
+  await expect(main(page).getByRole("button", { name: /Sign in to see them|Unlock full lineup/ })).toHaveCount(0);
 });
 
 test("a show or venue page opens for everyone on any date", async ({ page }) => {

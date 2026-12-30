@@ -167,6 +167,12 @@ test("a link opens the lists with its filters on", async ({ page }) => {
   await page.goto("/week?styles=jam");
   await expect(main(page).getByText("Showing: Open mics and jams.")).toBeVisible();
   await expect(main(page).getByRole("listitem")).toContainText(["Sample Open Mic", "Tomorrow Session"]);
+  // Days without any aren't there.
+  await expect(main(page).getByRole("button", { name: "Open this night" })).toHaveCount(2);
+  await page.goto("/week?styles=classical");
+  await expect(main(page).getByText("No show this week fits every filter you picked.")).toBeVisible();
+  await main(page).getByRole("button", { name: "Clear filters" }).click();
+  await expect(main(page).getByRole("button", { name: "Open this night" })).toHaveCount(7);
 });
 
 for (const path of ["/", "/tonight"]) {
