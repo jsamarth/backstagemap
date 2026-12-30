@@ -59,6 +59,11 @@ describe("the time", () => {
   it("reads start times only", () => {
     expect([...timesNamed("7-10pm")]).toContain("19:00");
     expect([...timesNamed("7-10pm")]).not.toContain("22:00");
+    expect([...timesNamed("6:30 - 8:30pm")]).toEqual(["18:30"]);
+    expect([...timesNamed("7-10am")]).toEqual(["07:00"]);
+    expect([...timesNamed("10 - 2am")]).toEqual(["22:00"]);
+    expect([...timesNamed("11 - 3pm")]).toEqual(["11:00"]);
+    expect([...timesNamed("7 & 9pm")]).toEqual(["19:00", "21:00"]);
     expect([...timesNamed("7PM & 9PM")]).toEqual(["19:00", "21:00"]);
     expect([...timesNamed("Doors 7, show 8")]).toEqual(expect.arrayContaining(["19:00", "20:00"]));
     expect([...timesNamed("performs until 12:30 am")]).toEqual([]);
@@ -111,5 +116,14 @@ describe("a venue", () => {
     expect(readPage).toHaveBeenCalledTimes(1);
     expect(report.shows.map((s) => s.hold)).toEqual([["day other"], []]);
     expect(JSON.stringify(create.mock.calls)).not.toContain("2027-01-03");
+  });
+
+  it("reads each date's own page when they have one each", async () => {
+    const { client } = openai([[{ number: 1, ...none }], [{ number: 1, ...none, day_words: ["Jan 1"] }], [{ number: 1, ...none, day_words: ["Jan 2"] }]]);
+    const pages = [{ url: "https://bar.example/shows", text: "The Trio (https://bar.example/show/trio-2027-01-01)\nThe Trio (https://bar.example/show/trio-2027-01-02)" }];
+    const readPage = vi.fn(async (url: string) => `The Trio\nJan ${Number(url.slice(-2))}`);
+    const report = await checkVenue(client, { id: "v", name: "Bar", address: null }, ["2027-01-01", "2027-01-02"].map((date) => show({ event_name: "The Trio", date })), { pages, raw: [] }, TODAY, readPage);
+    expect(readPage).toHaveBeenCalledTimes(2);
+    expect(report.shows.map((s) => s.hold)).toEqual([[], []]);
   });
 });

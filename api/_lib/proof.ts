@@ -149,10 +149,13 @@ export function timesNamed(words: string): Set<string> {
     let half = m[3];
     if (!half) {
       const next = found[i + 1];
-      const joined = next && /^\s*(?:[-\u2013\u2014,/&+]|to|and)\s*$/.test(text.slice(m.index + m[0].length, next.index));
+      const between = next ? text.slice(m.index + m[0].length, next.index) : "";
+      const joined = next && /^\s*(?:[-\u2013\u2014,/&+]|to|and)\s*$/.test(between);
       // A bare number counts only next to a time, or after a word that announces one.
       if (!m[2] && !(joined && next[3]) && !/\b(?:at|doors?:?|shows?:?|from|music:?|starts?:?|@)\s*$/.test(before)) return;
-      half = "";
+      // "6:30 - 8:30pm" starts in the evening too, and "10 - 2am" the evening before.
+      const end = joined ? next[3] : undefined;
+      half = !end ? "" : RANGE.test(between) && hour % 12 >= Number(next[1]) % 12 ? (end === "p" ? "a" : "p") : end;
     }
     const put = (h: number) => times.add(`${String(h).padStart(2, "0")}:${m[2] ?? "00"}`);
     if (half !== "a" && hour <= 12) put((hour % 12) + 12);
@@ -373,29 +376,37 @@ export async function checkVenue(
 
   // The show's own page often has the day or the hour that the calendar leaves out.
   const links = showPages(shows as unknown as ExtractedEvent[], read.pages);
+  const linkOf = (s: Listed) => links.get(`${s.date}|${normalizeName(s.event_name)}`);
   const own = new Map<string, string>();
   for (const s of shows) {
     const w = words.get(s.event_name);
-    const link = links.get(`${s.date}|${normalizeName(s.event_name)}`);
-    if (!w || !link || own.has(s.event_name) || own.size >= MAX_OWN_PAGES) continue;
+    const link = linkOf(s);
+    if (!w || !link || own.has(link) || own.size >= MAX_OWN_PAGES) continue;
     const { hold, blank } = judge(s, w, { address: venue.address, atMusicPlace }, today);
-    if (hold.length > 0 || blank.some((b) => b.startsWith("time"))) own.set(s.event_name, link);
+    if (hold.length > 0 || blank.some((b) => b.startsWith("time"))) own.set(link, s.event_name);
   }
-  for (const [name, url] of own) {
+  // By address, because the dates of one show can each have a page of their own.
+  const onOwn = new Map<string, Words>();
+  for (const [url, name] of own) {
     const text = await readPage(url, read.pages);
-    const more = text ? (await askWords(openai, venue.name, [name], readable(text).slice(0, 20_000))).get(name) : undefined;
-    const w = words.get(name)!;
-    if (more) words.set(name, { day: [...w.day, ...more.day], time: [...w.time, ...more.time], price: [...w.price, ...more.price], place: [...w.place, ...more.place], music: more.music === "unclear" ? w.music : more.music, musicWords: more.musicWords ?? w.musicWords });
+    const said = text ? (await askWords(openai, venue.name, [name], readable(text).slice(0, 20_000))).get(name) : undefined;
+    if (said) onOwn.set(url, said);
   }
+  const allWords = (s: Listed): Words | undefined => {
+    const w = words.get(s.event_name);
+    const more = onOwn.get(linkOf(s) ?? "");
+    if (!w || !more) return w;
+    return { day: [...w.day, ...more.day], time: [...w.time, ...more.time], price: [...w.price, ...more.price], place: [...w.place, ...more.place], music: more.music === "unclear" ? w.music : more.music, musicWords: more.musicWords ?? w.musicWords };
+  };
 
   return {
     atMusicPlace,
     unanswered: names.filter((n) => !words.has(n)),
     words: Object.fromEntries(words),
-    ownPages: Object.fromEntries(own),
+    ownPages: Object.fromEntries(onOwn),
     shows: shows.flatMap((s) => {
-      const w = words.get(s.event_name);
-      return w ? [{ name: s.event_name, date: s.date, time: s.time_start, ...judge(s, w, { address: venue.address, atMusicPlace }, today) }] : [];
+      const w = allWords(s);
+      return w ? [{ name: s.event_name, date: s.date, time: s.time_start, page: linkOf(s) ?? null, ...judge(s, w, { address: venue.address, atMusicPlace }, today) }] : [];
     }),
   };
 }
