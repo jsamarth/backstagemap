@@ -1,8 +1,9 @@
 // Pure helpers that turn venue and event rows into crawlable HTML.
 // Files under api/_lib are not deployed as functions (leading underscore).
 
-import { labelFromName } from "./listingFacts.js";
+import { isActuallyFree, labelFromName } from "./listingFacts.js";
 import { addDays } from "./scrapeRules.js";
+import { MINIMUM_SPEND_FIELDS } from "./showFields.js";
 import { neighborhoodLabel } from "./topics.js";
 
 export const SITE_URL = "https://www.backstagemap.com";
@@ -21,10 +22,12 @@ export interface SeoVenue {
 
 // No description on purpose: it can be the venue's own copyrighted text, so no page repeats it.
 export const SEO_EVENT_FIELDS =
-  "id, event_name, artist_name, date, time_start, time_end, later_times, event_type, price_type, price_amount, source_url, hidden_reason";
+  "id, recurring_id, event_name, artist_name, date, time_start, time_end, later_times, event_type, price_type, price_amount, source_url, hidden_reason" + MINIMUM_SPEND_FIELDS;
 
 export interface SeoEvent {
   id: string;
+  /** The same for every date of one event. */
+  recurring_id?: string | null;
   event_name: string;
   artist_name: string | null;
   date: string; // YYYY-MM-DD
@@ -34,6 +37,8 @@ export interface SeoEvent {
   event_type: string;
   price_type: string | null; // null when the venue's page states no price
   price_amount: number | null;
+  minimum_spend_required?: boolean | null;
+  minimum_spend_amount?: number | null;
   source_url: string | null;
   hidden_reason?: string | null;
   venues: SeoVenue | null;
@@ -107,8 +112,12 @@ export function formatTime(t: string | null): string | null {
   return mStr && mStr !== "00" ? `${h12}:${mStr} ${suffix}` : `${h12} ${suffix}`;
 }
 
-function priceText(e: Pick<SeoEvent, "price_type" | "price_amount">): string {
-  if (e.price_type === "free") return "Free";
+function priceText(e: Pick<SeoEvent, "price_type" | "price_amount" | "minimum_spend_required" | "minimum_spend_amount">): string {
+  if (e.minimum_spend_required || e.minimum_spend_amount) {
+    const min = e.minimum_spend_amount == null ? "Purchase minimum" : `$${e.minimum_spend_amount} minimum`;
+    return e.price_amount ? `$${e.price_amount} + ${min}` : min;
+  }
+  if (isActuallyFree(e)) return "Free";
   return e.price_amount != null ? `$${e.price_amount}` : "";
 }
 
@@ -168,10 +177,10 @@ function eventLd(e: SeoEvent) {
     ld.organizer = { "@type": "Organization", name: e.venues.name, url: e.venues.website_url ?? venueUrl(e.venues) };
   }
   if (e.artist_name) ld.performer = { "@type": "PerformingGroup", name: e.artist_name };
-  if (e.price_type === "free" || e.price_amount != null) {
+  if (isActuallyFree(e) || (!e.minimum_spend_required && e.price_amount != null)) {
     ld.offers = {
       "@type": "Offer",
-      price: e.price_type === "free" ? 0 : e.price_amount,
+      price: isActuallyFree(e) ? 0 : e.price_amount,
       priceCurrency: "USD",
       url: e.source_url ?? eventUrl(e),
     };

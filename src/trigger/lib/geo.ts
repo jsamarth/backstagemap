@@ -1,8 +1,8 @@
 import { booleanPointInPolygon } from '@turf/boolean-point-in-polygon'
 import { point } from '@turf/helpers'
 import type { FeatureCollection, Polygon, MultiPolygon } from 'geojson'
-import NTA_GEO_RAW from './nta.geojson.json'
-import JC_GEO_RAW from './jc.geojson.json'
+import NTA_GEO_RAW from '@/trigger/lib/nta.geojson.json'
+import JC_GEO_RAW from '@/trigger/lib/jc.geojson.json'
 
 const NTA_GEO = NTA_GEO_RAW as unknown as FeatureCollection<Polygon | MultiPolygon>
 const JC_GEO = JC_GEO_RAW as unknown as FeatureCollection<Polygon | MultiPolygon>
@@ -27,7 +27,7 @@ export function toSlug(name: string): string {
   return name
     .toLowerCase()
     .replace(/['']/g, '')
-    .replace(/[\s\-\/\.]+/g, '_')
+    .replace(/[\s\-/.]+/g, '_')
     .replace(/_+/g, '_')
     .replace(/^_|_$/g, '')
 }

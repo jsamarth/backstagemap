@@ -3,7 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { pageAbout, showKey, type ExtractedEvent } from "../../api/_lib/scrapeRules";
 import { actSites } from "../../api/_lib/showPrices";
-import { aboutAct, aboutShow, actsFrom, around, genreBacklog, genreFor, holds, judgeGenres, venueWords, type Listing } from "../../api/_lib/genres";
+import { aboutAct, aboutShow, actsFrom, around, genreBacklog, genreFor, holds, judgeGenres, stands, venueWords, type Act, type Listing } from "../../api/_lib/genres";
 import { processVenue } from "../../api/_lib/pipeline";
 import { genresOfLabels, genresOfPerformers } from "../../api/_lib/performers";
 
@@ -21,6 +21,39 @@ function model(answers: Record<string, Answer>, asked: string[] = []) {
   };
   return { chat: { completions: { create } } } as unknown as OpenAI;
 }
+
+describe("karaoke and singer-songwriters", () => {
+  const act = (name: string, description: string, ...genres: Act["genres"]): Act => ({ name, note: `${description}; genres: ${genres.join(", ").replace(/_/g, " ")}`, genres });
+  const brady = act("Dylan Brady", "American music producer and singer-songwriter", "electronic", "pop");
+
+  it("gives karaoke a genre only when its name has one, without asking the model", async () => {
+    const asked: string[] = [];
+    const names = ["Karaoke", "ka-RAY-oke", "Punk Rock Karaoke", "BUCKIN' KARAOKE NY"];
+    const answers = await judgeGenres(model({ Karaoke: { genre: "rock", clue: "venue", words: "Rock House" } }, asked), "The Rock House", names.map((n) => listing(n)));
+    expect(names.map((n) => genreFor(listing(n), answers))).toEqual([[], [], ["rock"], ["folk_country"]]);
+    expect(asked).toEqual([]);
+  });
+
+  it("doesn't take an act's job for a genre", async () => {
+    const judge = async (acts: Act[]) => {
+      const l = listing(`${acts[0].name}, Nick León`, { acts });
+      return genreFor(l, await judgeGenres(model({ [l.event_name]: { genre: "folk_country", clue: "known_act", words: acts[0].name } }), "Elsewhere", [l]));
+    };
+    expect(await judge([brady])).toEqual(["electronic"]);
+    expect(await judge([act("Jack Kays", "American singer-songwriter")])).toEqual([]);
+    expect(await judge([act("Jess Williamson", "American singer-songwriter", "folk_country")])).toEqual(["folk_country"]);
+    expect(await judge([act("Mariel Buckley", "Canadian country music singer-songwriter")])).toEqual(["folk_country"]);
+  });
+
+  it("refuses only the saved genres that came from those", () => {
+    expect(stands(listing("ka-RAY-oke"), ["electronic"], [])).toBe(false);
+    expect(stands(listing("BUCKIN' KARAOKE NY"), ["folk_country"], [])).toBe(true);
+    expect(stands(listing("Dylan Brady"), ["folk_country"], [brady])).toBe(false);
+    expect(stands(listing("Dylan Brady"), ["electronic"], [brady])).toBe(true);
+    expect(stands(listing("Hank Doe"), ["folk_country"], [])).toBe(true);
+    expect(stands(listing("Jess Williamson"), ["folk_country"], [act("Jess Williamson", "American singer-songwriter", "folk_country")])).toBe(true);
+  });
+});
 
 describe("evidence", () => {
   it("takes a listing's words up to the next show, not a neighbour's", () => {
@@ -128,41 +161,92 @@ describe("the catch-up run", () => {
     ...listing(event_name), id, venue_id, genres, artist_name: null, description: "thrash", performers_checked_at: "2026-12-29T09:00:00Z", event_performers: [],
   });
   const tables: Record<string, unknown[]> = {
-    events: [event("1", "v1", "Grave Tenants", ["jazz"]), event("2", "v2", "Iron Larder", null), event("3", "v2", "Settled", ["pop"]), event("4", "v3", "Quiet", [])],
+    show_details: [event("1", "v1", "Grave Tenants", ["jazz"]), event("2", "v2", "Iron Larder", null), event("3", "v2", "Settled", ["pop"]), event("4", "v3", "Quiet", [])],
     venues: ["v1", "v2", "v3"].map((id) => ({ id, name: id, extracted_at: "2026-12-28T10:00:00Z" })),
     scrape_logs: [{ venue_id: "v2", created_at: "2026-12-29T01:00:00Z" }, { venue_id: "v3", created_at: "2026-12-30T01:00:00Z" }],
   };
   const run = async (dryRun: boolean) => {
     const updates: unknown[] = [];
+    const asked: string[][] = [];
     const logged: { venue_id: string }[] = [];
     const db = {
       from: (table: string) => {
         const answer = { data: tables[table], error: null };
+        const keep = (test: (r: { venue_id: string; genres: string[] | null }) => boolean) => {
+          answer.data = (answer.data as { venue_id: string; genres: string[] | null }[]).filter(test);
+          return read;
+        };
         const read: Record<string, unknown> = { range: () => Object.assign(Promise.resolve(answer), { returns: async () => answer }) };
-        for (const m of ["gte", "eq", "is", "in", "order"]) read[m] = () => read;
+        for (const m of ["gte", "eq", "is", "order"]) read[m] = () => read;
+        read.or = () => keep((r) => !r.genres?.length);
+        read.in = (column: string, ids: string[]) => {
+          if (column !== "venue_id") return read;
+          asked.push(ids);
+          return keep((r) => ids.includes(r.venue_id));
+        };
         return {
           select: () => read,
-          update: (values: object) => ({ in: async (_: string, ids: string[]) => (updates.push({ ...values, ids }), { error: null }) }),
           insert: async (row: { venue_id: string }) => (logged.push(row), { error: null }),
         };
       },
+      rpc: async (_: string, { p_ids, p_genres }: { p_ids: string[]; p_genres: string[] }) => (updates.push({ genres: p_genres, ids: p_ids }), { error: null }),
     } as unknown as SupabaseClient;
     const metal = { genre: "metal", clue: "listing", words: "thrash" };
     const summary = await genreBacklog(db, model({ "Grave Tenants": metal, "Iron Larder": metal }), "2026-12-28", { dryRun });
-    return { summary, updates, logged: logged.map((l) => l.venue_id) };
+    return { summary, updates, asked, logged: logged.map((l) => l.venue_id) };
   };
 
   it("judges venues never judged, and shows without a genre whose acts were looked up since", async () => {
-    const { summary, updates, logged } = await run(false);
+    const { summary, updates, asked, logged } = await run(false);
     expect(summary).toMatchObject({ due: 2, judged: 2, failed: 0, shows: 2, counts: { metal: 2 } });
     expect(updates).toEqual([{ genres: ["metal"], ids: ["1"] }, { genres: ["metal"], ids: ["2"] }]);
     expect(logged.sort()).toEqual(["v1", "v2"]);
+    // Nothing more is read about the venue with nothing new.
+    expect(asked).toEqual([["v1", "v2"]]);
   });
 
   it("saves nothing in a dry run", async () => {
     const { summary, updates, logged } = await run(true);
     expect(summary.lines).toHaveLength(2);
     expect([updates, logged]).toEqual([[], []]);
+  });
+});
+
+describe("saved genres that can't be right", () => {
+  const run = async (loggedAt: string, later = false) => {
+    const shows = [
+      { id: "1", event_name: "ka-RAY-oke", genres: ["electronic"], event_type: "live_band" },
+      { id: "2", event_name: "Iron Larder", genres: ["rock"], event_type: "live_band" },
+      { id: "3", event_name: "Karaoke", genres: [], event_type: "live_band" },
+      { id: "4", event_name: "Punk Rock Karaoke", genres: later ? ["rock"] : [], event_type: "live_band" },
+      { id: "5", event_name: "Jack Kays", genres: ["folk_country"], event_type: "live_band", source: "Wikidata; genres: none" },
+      { id: "6", event_name: "Ruth B.", genres: ["folk_country"], event_type: "live_band", source: "Wikidata; genres: pop, rnb_soul" },
+    ].map((s) => ({
+      ...s, venue_id: "v1", artist_name: null, description: null, performers_checked_at: null,
+      event_performers: s.source ? [{ performers: { name: s.event_name, kind: "musician", description: "American singer-songwriter", evidence: s.source } }] : [],
+    }));
+    const tables: Record<string, unknown[]> = {
+      show_details: shows,
+      venues: [{ id: "v1", name: "Ray's", extracted_at: "2026-12-29T00:00:00Z" }],
+      scrape_logs: [{ venue_id: "v1", created_at: loggedAt }],
+    };
+    const updates: unknown[] = [];
+    const db = {
+      from: (table: string) => {
+        const chain: Record<string, unknown> = { then: (done: (r: unknown) => unknown) => Promise.resolve({ data: tables[table], error: null }).then(done) };
+        for (const m of ["select", "gte", "is", "in", "or", "order", "range", "returns"]) chain[m] = () => chain;
+        chain.insert = async () => ({ error: null });
+        return chain;
+      },
+      rpc: async (_: string, args: { p_ids: string[]; p_genres: string[] }) => (updates.push([args.p_ids, args.p_genres]), { error: null }),
+    } as unknown as SupabaseClient;
+    await genreBacklog(db, model({ "Ruth B.": { genre: "folk_country", clue: "known_act", words: "Ruth B." } }), "2026-12-30");
+    return updates;
+  };
+
+  it("clears them once, fills in karaoke named after a genre, and leaves the other shows alone", async () => {
+    expect(await run("2026-12-29T12:00:00Z")).toEqual([[["1"], []], [["4"], ["rock"]], [["6"], ["pop"]]]);
+    expect(await run("2027-01-01T12:00:00Z", true)).toEqual([]);
   });
 });
 
@@ -242,17 +326,18 @@ describe("a scrape", () => {
     const logged: { workflow: string }[] = [];
     const db = {
       from: (table: string) => {
-        const data = table === "events" ? [{ id: "e1", date: "2026-12-30", event_name: "Blue Spruce", hidden_reason: null, genres: saved, event_performers: [] }] : [];
+        const data = table === "show_details" || table === "events" ? [{ id: "e1", date: "2026-12-30", event_name: "Blue Spruce", hidden_reason: null, genres: saved, event_performers: [] }] : [];
         let workflow: unknown;
         const answer = () => (table === "scrape_logs" && judgedBy && workflow === judgedBy ? [{ created_at: "2026-12-29T00:00:00Z" }] : data);
         const chain: Record<string, unknown> = { then: (done: (r: unknown) => unknown) => Promise.resolve({ data: answer(), error: null }).then(done) };
         chain.eq = (column: string, value: unknown) => (column === "workflow" && (workflow = value), chain);
         for (const m of ["select", "delete", "gte", "lt", "or", "not", "is", "in", "limit", "order"]) chain[m] = () => chain;
-        chain.update = (values: object) => ("genres" in values && updates.push(values), chain);
+        chain.update = () => chain;
         chain.upsert = async () => ({ error: null });
         chain.insert = async (row: { workflow: string }) => (logged.push(row), { error: null });
         return chain;
       },
+      rpc: async (_: string, args: { p_genres: string[] }) => (updates.push({ genres: args.p_genres }), { error: null }),
     } as unknown as SupabaseClient;
     const venue = { id: "v1", name: "The Pit", website_url: "https://bar.example/", scrape_status: "extracted", scrape_fail_count: 0, last_scraped_at: null, extracted_at: null };
     await processVenue(db, { chat: { completions: { create } } } as unknown as OpenAI, venue, "2026-12-28");
@@ -261,7 +346,7 @@ describe("a scrape", () => {
   }
 
   it("opens the show's own page and saves the genre it finds there", async () => {
-    expect(await scrape([], null)).toEqual({ updates: [{ genres: ["metal"] }], logged: ["vetting", "genres-scrape"] });
+    expect(await scrape([], null)).toEqual({ updates: [{ genres: ["metal"] }], logged: ["vetting", "genres-scrape", "page_read"] });
   });
 
   it("corrects what the catch-up guessed without the page, and keeps what a scrape settled", async () => {

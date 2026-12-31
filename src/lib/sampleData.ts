@@ -109,6 +109,7 @@ export function makeSample(tonight = nycTonight()): { venues: Venue[]; shows: Ev
         shows.push({
           id: id(2, (day + night) * 1000 + v * 4 + i),
           venue_id: venue.id,
+          recurring_id: null,
           event_name: pickTonight(kind.names),
           artist_name: null,
           date: addDaysISO(tonight, night),
@@ -125,6 +126,54 @@ export function makeSample(tonight = nycTonight()): { venues: Venue[]; shows: Ev
           venues: venue,
         });
       }
+      // Every sixth venue has a night that repeats every week.
+      if (v % 6 === 0 && (day + night) % 7 === (v / 6) % 7) {
+        shows.push({
+          id: id(2, (day + night) * 1000 + v * 4 + 3),
+          venue_id: venue.id,
+          recurring_id: id(3, v),
+          event_name: v % 12 ? "Weekly Jazz Jam" : "House Band Residency",
+          artist_name: null,
+          date: addDaysISO(tonight, night),
+          time_start: "20:00:00",
+          time_end: null,
+          later_times: null,
+          price_type: "free",
+          price_amount: null,
+          price_confidence: "high",
+          genres: ["jazz"],
+          event_type: v % 12 ? "jam_session" : "live_band",
+          source_url: "https://example.com",
+          hidden_reason: null,
+          venues: venue,
+        });
+      }
+    });
+    // Show required minimums explicitly in the demo, independent of the night's random mix.
+    // Reserved slot +2 keeps stable IDs and cannot collide with the normal +0/+1 or recurring +3.
+    [20, null, 15].forEach((minimum, v) => {
+      const venue = venues[v];
+      shows.push({
+        id: id(2, (day + night) * 1000 + v * 4 + 2),
+        venue_id: venue.id,
+        recurring_id: null,
+        event_name: ["Late Jazz Trio", "Open Stage Jam", "After Dark Blues"][v],
+        artist_name: null,
+        date: addDaysISO(tonight, night),
+        time_start: ["21:00:00", "20:00:00", "22:00:00"][v],
+        time_end: null,
+        later_times: null,
+        price_type: "free",
+        price_amount: null,
+        minimum_spend_required: true,
+        minimum_spend_amount: minimum,
+        price_confidence: "high",
+        genres: [v === 2 ? "blues" : "jazz"],
+        event_type: v === 1 ? "jam_session" : "live_band",
+        source_url: "https://example.com",
+        hidden_reason: null,
+        venues: venue,
+      });
     });
   }
   const order = (e: EventWithVenue) => `${e.date} ${e.time_start ?? "99"} ${e.id}`;
@@ -156,7 +205,7 @@ export function answerWithSample(databaseUrl: string) {
     if (table === "bookmarks") {
       const saved: string[] = JSON.parse(sessionStorage.getItem(SAVED_KEY) ?? "[]");
       const keep = (ids: string[]) => sessionStorage.setItem(SAVED_KEY, JSON.stringify(ids));
-      if (request.method === "GET") return json(saved.map((id) => ({ events: shows.find((e) => e.id === id) })).filter((row) => row.events).reverse());
+      if (request.method === "GET") return json(saved.map((id) => ({ shows: shows.find((e) => e.id === id) })).filter((row) => row.shows).reverse());
       if (request.method === "POST") {
         const added: { event_id: string }[] = await request.json();
         keep([...new Set([...saved, ...added.map((row) => row.event_id)])]);
@@ -174,7 +223,7 @@ export function answerWithSample(databaseUrl: string) {
       );
     }
 
-    const rows: object[] = table === "events" ? shows : table === "venues" ? venues : [];
+    const rows: object[] = table === "shows" ? shows : table === "venues" ? venues : [];
     const wanted = rows.filter((row) =>
       [...url.searchParams].every(([column, test]) => {
         const oneOf = test.match(/^in\.\((.*)\)$/)?.[1].split(",");

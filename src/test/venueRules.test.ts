@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { isNotAShow, isWrongNight } from "../../api/_lib/listingFacts";
 import { cleanEvents, repeatingDates, runDates, spellOutClub } from "../../api/_lib/scrapeRules";
-import { entriesIn, placeCheck, scheduleOf, trustedText } from "../../api/_lib/venueRules";
+import { isReread, entriesIn, placeCheck, scheduleOf, startPage, trustedText } from "../../api/_lib/venueRules";
 
 const HI_NOTE = "a76dcff0-b6f3-4e60-a2f0-73caeb768bc4";
 const CANDLELIGHT = "1153c123-200f-4c50-a699-3b6d5f780a95";
@@ -70,9 +70,29 @@ describe("shows at another place", () => {
     expect([0, 1, 2].map(at)).toEqual([[true, false, false], [false, true, false], [false, false, true]]);
   });
 
+  it("lists nothing at karaoke by the room", () => {
+    const at = (name: string) => placeCheck({ id: "x", name }, [])({ event_name: "Karaoke", place: null });
+    expect(at("97 Happy KTV")).toBe(false);
+    expect(at("AUX Karaoke Box")).toBe(false);
+    expect(at("Karaoke Cave")).toBe(true);
+  });
+
+  it("reads a venue again only until it has been read under the new rules", () => {
+    const pinkFrog = "2b45c36b-6761-463f-9e09-114443f73291";
+    expect(isReread({ id: pinkFrog, last_scraped_at: "2026-12-29T21:25:21Z" })).toBe(true);
+    expect(isReread({ id: pinkFrog, last_scraped_at: "2026-12-30T05:00:00Z" })).toBe(false);
+    expect(isReread({ id: "x", last_scraped_at: "2026-12-29T21:25:21Z" })).toBe(false);
+  });
+
+  it("gives no time rather than an unlikely midnight", () => {
+    const at = (more: object, page: string) => cleanEvents([show("Trio", { time_start: "00:00", ...more })], TODAY, page)[0].time_start;
+    expect(at({}, "Dec 30\nTrio")).toBeNull();
+    expect(at({ when_text: "Dec 30, 12 AM" }, "Dec 30, 12 AM\nTrio")).toBe("00:00");
+  });
+
   it("knows the venues that need their own rule", () => {
     const candlelight = placeCheck({ id: CANDLELIGHT, name: "Candlelight Concerts" }, known);
-    const page = "Candlelight: Vivaldi St. Ann & the Holy Trinity Church 4.8\nCandlelight: ABBA Sony Hall 4.8\nCandlelight: Queen";
+    const page = "Candlelight: Vivaldi St. Ann & the Holy Trinity Church 4.8\nCandlelight: ABBA Sony Hall 4.8\nCandlelight: Queen\nTonight";
     const raw = [
       show("Candlelight: Vivaldi", { place_text: "St. Ann & the Holy Trinity Church" }),
       show("Candlelight: ABBA", { place_text: "Sony Hall" }),
@@ -87,7 +107,7 @@ describe("shows at another place", () => {
 
 describe("listings that aren't shows", () => {
   it("spots headings and notices", () => {
-    for (const name of ["This Week’s Lineup", "Open for Cocktails", "Closed", "Superbowl watch party"]) {
+    for (const name of ["This Week’s Lineup", "Open for Cocktails", "Closed", "Superbowl watch party", "tickets", "Live music and DJs when scheduled", "Game Day", "Mahjong & Martinis", "Music Bingo Tuesdays", "Frozen Movie Screening & Sing-Along"]) {
       expect(isNotAShow(name)).toBe(true);
     }
     for (const name of ["Live Music", "Open Decks w/ Steen"]) expect(isNotAShow(name)).toBe(false);
@@ -100,9 +120,12 @@ describe("listings that aren't shows", () => {
     expect(isWrongNight("Friday Artist Showcase @ Unveiled", "2027-01-06")).toBe(true);
     expect(isWrongNight("Friday Artist Showcase @ Unveiled", "2027-01-08")).toBe(false);
     expect(isWrongNight("THURSDAY: Full City Devolucion", "2027-01-19")).toBe(false);
+    expect(isWrongNight("Karaoke Wednesday", "2027-01-04")).toBe(true);
     expect(isWrongNight("Latin Wednesdays", "2026-12-28")).toBe(true);
     expect(isWrongNight("Latin Wednesdays", "2026-12-30")).toBe(false);
     expect(isWrongNight("Happy Mondays", "2026-12-30")).toBe(false);
+    expect(isWrongNight("LoFi Jazz Remix Night – Every Monday", "2027-01-02")).toBe(true);
+    expect(isWrongNight("WEDNESDAY OPEN DECKS", "2027-01-04")).toBe(true);
   });
 });
 
@@ -113,10 +136,13 @@ describe("nights that repeat", () => {
     expect(repeatingDates("last Friday of the month", TODAY)).toEqual(["2027-01-29"]);
     expect(repeatingDates("Mondays, 7 PM", TODAY)).toEqual(["2026-12-28"]);
     expect(repeatingDates("saturday", TODAY)).toEqual([TODAY]);
+    expect(repeatingDates("every Wednesday - Saturday", TODAY)).toEqual([TODAY, "2026-12-30", "2026-12-31", "2027-01-01"]);
+    expect(repeatingDates("Fri & Sat, 9 PM", TODAY)).toEqual([TODAY, "2027-01-01"]);
+    expect(repeatingDates("Sun-Thu", TODAY)).toHaveLength(5);
   });
 
   it("leaves real dates alone", () => {
-    for (const when of ["Mon, Jan 4", "Mon 1/4", "Monday 4", "Mondays in January", "Monday to Friday", "nightly"]) {
+    for (const when of ["Mon, Jan 4", "Mon 1/4", "Monday 4", "Mondays in January", "nightly", "Sun Mon Tue Wed", "Fri: 9 PM, Sat"]) {
       expect(repeatingDates(when, TODAY)).toBeNull();
     }
   });
@@ -142,7 +168,41 @@ describe("nights that repeat", () => {
   it("puts Desert 5 Spot's Sunday classes on Sunday", () => {
     const desert = "ca06d06b-c170-44c0-98ee-64325a64a48d";
     expect(dates(show("BUCKAROO", { date: "2026-12-31" }), "SUNDAYS\nBUCKAROO", desert)).toEqual(["2026-12-27"]);
-    expect(dates(show("BABY BUCK LINE DANCING", { date: "2026-12-30" }), "BABY BUCK LINE DANCING", desert)).toEqual(["2026-12-30"]);
+    expect(dates(show("BABY BUCK LINE DANCING", { date: "2026-12-30" }), "Dec 30\nBABY BUCK LINE DANCING", desert)).toEqual(["2026-12-30"]);
+  });
+
+  it("lists no music on a day that the page doesn't name", () => {
+    const night = (name: string, more = {}) => show(name, { date: "2026-12-29", ...more });
+    // Radegast got a show on whichever day we read its page.
+    const radegast = "LIVE MUSIC FIVE DAYS A WEEK. NO COVER.\nFor Saturday Reservations";
+    expect(dates(night("LIVE MUSIC", { when_text: "FIVE DAYS A WEEK" }), radegast)).toEqual([]);
+    expect(dates(night("LIVE MUSIC", { date: TODAY }), radegast)).toEqual([]);
+    expect(dates(night("DJs"), "Cocktails and DJs")).toEqual([]);
+    expect(dates(night("DJs"), "Dec 29\nDJs")).toEqual(["2026-12-29"]);
+    expect(dates(night("DJs"), "29\nDJs")).toEqual(["2026-12-29"]);
+    expect(dates(night("Live Jazz", { when_text: "nightly" }), "Live Jazz nightly")).toEqual(["2026-12-29"]);
+    expect(dates(night("Rock the Bronx"), "Rock the Bronx\nThe Word: January 14, 2027")).toEqual([]);
+    expect(dates(night("Trio"), "Trio\nJan 8 Quartet 29 Main St")).toEqual([]);
+    expect(dates(night("Trio"), "28 Quartet\n29 Trio")).toEqual(["2026-12-29"]);
+    expect(dates(night("Trio", { when_text: "after Christmas" }), "Trio after Christmas")).toEqual(["2026-12-29"]);
+    expect(dates(night("DJs", { when_text: "every Wednesday - Saturday" }), "DJs every Wednesday - Saturday")).toHaveLength(4);
+  });
+
+  it("doesn't take opening hours for the days of live music", () => {
+    const hours = "Simple Italian cooking and live jazz.\n" + "Our pasta is made by hand every morning in our own kitchen. ".repeat(3) + "\nVisit us\nMon-Thu: 5:30pm-10pm\nFri: 5:30pm-11pm";
+    const jazz = (more: object) => show("Live Jazz", { date: "2026-12-29", time_start: "17:30", ...more });
+    expect(dates(jazz({ when_text: "Mon-Thu" }), hours)).toEqual([]);
+    expect(dates(jazz({ date: "2027-01-01" }), hours)).toEqual([]);
+    expect(dates(jazz({ when_text: "Mon-Thu" }), "Live Jazz\nMon-Thu: 5:30pm-10pm")).toHaveLength(4);
+  });
+
+  it("lists a party that ends after midnight on one night", () => {
+    const range = { date: "2027-01-08", when_text: "January 8, 2027 - January 9, 2027" };
+    const page = "Emo Party January 8, 2027 - January 9, 2027";
+    expect(dates(show("Emo Party", { ...range, time_start: "22:00" }), page)).toEqual(["2027-01-08"]);
+    expect(dates(show("Emo Party", { ...range, date: "2027-01-09", time_start: "20:00", time_end: "02:00" }), page)).toEqual(["2027-01-08"]);
+    // Two nights at a jazz club.
+    expect(dates(show("Emo Party", { ...range, time_start: "19:00", time_end: "20:30" }), page)).toEqual(["2027-01-08", "2027-01-09"]);
   });
 
   it("moves a night whose name gives its day", () => {
@@ -162,7 +222,7 @@ describe("nights that repeat", () => {
     expect(dates(trio, "Friday\n12/30\nTrio")).toEqual(["2026-12-30"]);
     expect(dates({ ...trio, when_text: "Wednesdays" }, "Wednesdays\nTrio")).toEqual(["2026-12-30"]);
     expect(dates({ ...trio, date: "2027-01-06", when_text: "Wednesdays" }, "Wednesdays\nTrio")).toEqual(["2027-01-06"]);
-    expect(dates({ ...trio, when_text: "Monday" }, "Trio")).toEqual(["2026-12-30"]);
+    expect(dates({ ...trio, when_text: "Monday" }, "Dec 30\nTrio")).toEqual(["2026-12-30"]);
   });
 });
 
@@ -205,12 +265,33 @@ describe("Elsewhere", () => {
 
   it("tells the model that a club night is a DJ night", () => {
     expect(spellOutClub("New Year's Day: Soul Summit - club - Full Venue")).toBe("New Year's Day: Soul Summit - DJ night - Full Venue");
+    expect(spellOutClub("Dylan Brady\nclub\nFull Venue\n10:30 PM")).toContain("DJ night\nFull Venue");
     expect(spellOutClub("Birdland Jazz Club - Jan 5")).toBe("Birdland Jazz Club - Jan 5");
   });
 
   it("leaves out the parties it puts on at 99 Scott", () => {
     const isHere = placeCheck(ELSEWHERE, []);
     expect(isHere({ event_name: "Elsewhere Presents New Years Eve at 99 Scott: Tinzo + Jojo, DJ Minx", place: null })).toBe(false);
+    expect(isHere({ event_name: "Elsewhere Presents: camoufly @ 99 Scott", place: null })).toBe(false);
     expect(isHere({ event_name: "Elsewhere New Year's Eve: San Pacho", place: "Full Venue" })).toBe(true);
+  });
+});
+
+describe("shared and hidden calendars", () => {
+  it("keeps only shows that the Bowery Presents calendar puts at the venue", () => {
+    const isHere = placeCheck({ id: "648cd017-595d-409e-848d-d9625a9c9d68", name: "Music Hall of Williamsburg" }, []);
+    expect(isHere({ event_name: "Dark Star Orchestra", place: "The Capitol Theatre" })).toBe(false);
+    expect(isHere({ event_name: "Dark Star Orchestra", place: null })).toBe(false);
+    expect(isHere({ event_name: "Kitchen Dwellers", place: "music hall of williamsburg" })).toBe(true);
+  });
+
+  it("starts at Smoke's ticket page", () => {
+    expect(startPage("a24ac54c-8ce7-4270-a835-2527a285ea5e", "http://x")).toBe("https://tickets.smokejazz.com/");
+    expect(startPage("another venue", "http://x")).toBe("http://x");
+  });
+
+  it("leaves out bowling", () => {
+    for (const name of ["Family Bowl", "Open for Bowling!", "VIP Bowling Lane Add On (Ripe)"]) expect(isNotAShow(name)).toBe(true);
+    expect(isNotAShow("The Dust Bowl Choir")).toBe(false);
   });
 });

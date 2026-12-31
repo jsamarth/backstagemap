@@ -1,25 +1,29 @@
 import { useEffect, useMemo, useState, type CSSProperties } from "react";
-import { Link, useNavigate, useParams } from "react-router-dom";
-import spotifyGreen from "@/assets/spotify-green.svg";
-import spotifyWhite from "@/assets/spotify-white.svg";
-import { GenreSwatch } from "@/components/GenreSwatch";
+import { ArrowLeft, Bookmark, CalendarPlus, ExternalLink, MapPin, Share2 } from "lucide-react";
+import { isActuallyFree } from "@api/_lib/listingFacts";
+import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
+import { OtherDates } from "@/components/OtherDates";
 import { Highlight } from "@/components/Highlight";
 import { LoadError } from "@/components/LoadError";
 import { ConfidenceBars } from "@/components/Price";
 import { ShowRow } from "@/components/ShowRow";
 import { Skeleton } from "@/components/Skeleton";
-import { VenueMap } from "@/components/VenueMap";
 import { useEventAnalytics } from "@/hooks/useEventAnalytics";
 import { eventTitle } from "@api/_lib/seo";
 import { usePageTitle } from "@/hooks/usePageTitle";
 import { performerLinks, usePerformers } from "@/hooks/usePerformers";
-import { useShow, useShows, useVenue } from "@/hooks/useShows";
+import { useEventDates, useShow, useShows, useVenue } from "@/hooks/useShows";
 import { useSite } from "@/hooks/useSite";
 import { useToast } from "@/hooks/use-toast";
+import { downloadCalendarEvent } from "@/lib/calendar";
 import { dayLabel, formatTime, knownPrice, longDay, priceConfidence, priceLabel, timesLabel, type Confidence } from "@/lib/eventFormat";
-import { genreLook } from "@/lib/genreLook";
-import { countHumanAction } from "@/lib/humanVisits";
+import { countHumanAction, countSight, listingAnalytics, showAnalytics } from "@/lib/humanVisits";
 import { areaOf, genreLabel, placeOf, typeLabel } from "@/lib/shows";
+import spotifyGreen from "@/assets/spotify-green.svg";
+import spotifyWhite from "@/assets/spotify-white.svg";
+import { GenreSwatch } from "@/components/GenreSwatch";
+import { VenueMap } from "@/components/VenueMap";
+import { genreLook } from "@/lib/genreLook";
 import { button, H1, H2, LINK } from "@/lib/ui";
 import { cn, directionsUrl, venuePath } from "@/lib/utils";
 import type { EventWithVenue } from "@/types";
@@ -37,7 +41,7 @@ function PriceDetails({ show }: { show: EventWithVenue }) {
   return (
     <dd>
       <span className="flex flex-wrap items-baseline gap-x-3">
-        {price === "Free" ? (
+        {isActuallyFree(show) ? (
           <Highlight>
             <strong>Free</strong>
           </Highlight>
@@ -59,14 +63,14 @@ function PriceDetails({ show }: { show: EventWithVenue }) {
 }
 
 /** Spotify's rules: its full logo, green only on plain white, and room around it. */
-function SpotifyLink({ name, url, isSearch }: { name: string; url: string; isSearch: boolean }) {
+function SpotifyLink({ name, url, isSearch, showId }: { name: string; url: string; isSearch: boolean; showId: string }) {
   return (
     <a
       href={url}
       target="_blank"
       rel="noopener noreferrer"
       aria-label={isSearch ? `Search for ${name} on Spotify` : `${name} on Spotify`}
-      onClick={() => countHumanAction("listen")}
+      onClick={() => countHumanAction("listen", { event_id: showId })}
       className="flex-none border-[1.5px] border-foreground p-[18px]"
     >
       <img src={spotifyGreen} alt="" width={112} height={35} className="block dark:hidden" />
@@ -100,14 +104,14 @@ function Listen({ showId, className }: { showId: string; className?: string }) {
               {others.length > 0 && (
                 <span className="flex flex-wrap gap-x-3.5">
                   {others.map(({ label, url }) => (
-                    <a key={label} href={url} target="_blank" rel="noopener noreferrer" onClick={() => countHumanAction("listen")} className={`${LINK} py-1.5 text-base`}>
+                    <a key={label} href={url} target="_blank" rel="noopener noreferrer" onClick={() => countHumanAction("listen", { event_id: showId })} className={`${LINK} py-1.5 text-base`}>
                       {label}
                     </a>
                   ))}
                 </span>
               )}
             </div>
-            {spotify && <SpotifyLink name={name} url={spotify.url} isSearch={spotify.label === "Search Spotify"} />}
+            {spotify && <SpotifyLink showId={showId} name={name} url={spotify.url} isSearch={spotify.label === "Search Spotify"} />}
           </li>
         ))}
       </ul>
@@ -123,13 +127,13 @@ function NextAtVenue({ show }: { show: EventWithVenue }) {
     <section className="max-w-[1240px] px-4 pt-9 md:px-7">
       <div className="flex items-baseline justify-between gap-4 pb-4">
         <h2 className={H2}>Next at {show.venues.name}</h2>
-        <Link to={venuePath(show.venues)} onClick={() => countHumanAction("open_venue")} className={`${LINK} flex-none`}>
+        <Link to={venuePath(show.venues)} onClick={() => countHumanAction("open_venue", { venue_id: show.venue_id })} className={`${LINK} flex-none`}>
           All shows
         </Link>
       </div>
       <ul>
         {next.map((e) => (
-          <ShowRow key={e.id} show={e} dated hideVenue colored />
+          <ShowRow key={e.id} show={e} dated hideVenue />
         ))}
       </ul>
     </section>
@@ -145,7 +149,7 @@ function Vote({ showId }: { showId: string }) {
   if (voted) return <span>Thanks for checking.</span>;
   const vote = (v: "up" | "down") => {
     setVoted(true);
-    countHumanAction(v === "up" ? "vote_right" : "vote_wrong");
+    countHumanAction(v === "up" ? "vote_right" : "vote_wrong", { event_id: showId });
     void submitVote(showId, v);
   };
   return (
@@ -174,7 +178,7 @@ function LaterThatNight({ show }: { show: EventWithVenue }) {
       <h2 className={`${H2} pb-4`}>Later that night{area && ` in ${area}`}</h2>
       <ul>
         {list.map((e) => (
-          <ShowRow key={e.id} show={e} colored />
+          <ShowRow key={e.id} show={e} />
         ))}
       </ul>
     </section>
@@ -184,10 +188,12 @@ function LaterThatNight({ show }: { show: EventWithVenue }) {
 export default function ShowPage() {
   const { eventId = "" } = useParams();
   const navigate = useNavigate();
+  const location = useLocation();
   const { toast } = useToast();
   const { isSaved, toggleSaved, openSheet, rememberOpened } = useSite();
   const { trackView, trackSourceClick } = useEventAnalytics();
   const { data: show, isPending, isError, refetch } = useShow(eventId);
+  const dates = useEventDates(show?.recurring_id);
   const gone = show === null;
   usePageTitle(show ? eventTitle(show) : undefined, true);
 
@@ -200,6 +206,7 @@ export default function ShowPage() {
   useEffect(() => {
     if (!show) return;
     void trackView(show.id);
+    countSight("view_show", showAnalytics(show));
     rememberOpened(show);
     // Once per show, not whenever the data is refreshed.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -222,12 +229,18 @@ export default function ShowPage() {
   const genre = genreLabel(show);
   const type = typeLabel(show);
   const listing = show.source_url ?? show.venues.website_url;
-  const term = "text-muted-foreground";
+  const link_kind = listingAnalytics(show.source_url, show.venues.website_url);
+  const listingLabel = link_kind === "ticket" ? "Tickets" : link_kind === "venue_site" ? "Venue website" : "Venue listing";
+  const term = "text-sm font-semibold text-muted-foreground";
 
   return (
     <>
-      {/* On a computer the time and the map share the left column. On a phone everything is one column, in this order. */}
-      <article className="grid gap-7 px-4 pb-7 pt-[18px] md:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] md:grid-rows-[auto_1fr_auto_auto] md:gap-x-7 md:px-7 md:pb-10 md:pt-8 xl:gap-x-14">
+      <article className="mx-auto max-w-[1440px] px-4 pb-7 pt-[18px] md:px-7 md:pb-10 md:pt-7">
+        <button type="button" onClick={() => location.state?.fromResults ? navigate(-1) : navigate("/")} className="mb-4 inline-flex min-h-11 items-center gap-2 text-sm font-bold hover:underline">
+          <ArrowLeft aria-hidden className="size-4" /> Back to results
+        </button>
+        {/* On a computer the time and the map share the left column. On a phone everything is one column, in this order. */}
+        <div className="grid gap-7 md:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] md:grid-rows-[auto_1fr_auto_auto] md:gap-x-7 xl:gap-x-14">
         <div aria-hidden className="flex items-center gap-3.5">
           <p className="min-w-0 flex-1 [container-type:inline-size]">
             <span
@@ -247,22 +260,33 @@ export default function ShowPage() {
         </div>
         <div className="min-w-0 md:col-start-2 md:row-span-2 md:row-start-1">
           <div className="flex items-start gap-7">
-            <h1 className={cn(H1, "min-w-0 flex-1 [overflow-wrap:anywhere] md:text-[clamp(44px,4.8vw,72px)]")}>
-              {show.price_type === "free" ? <mark className="box-decoration-clone bg-accent px-[.08em] text-accent-foreground">{show.event_name}</mark> : show.event_name}
-            </h1>
+            <header className="min-w-0 flex-1">
+              <p className="mb-3 text-xs font-bold uppercase tracking-[.18em] text-muted-foreground">{placeOf(show)} · Gig guide</p>
+              <h1 className={cn(H1, "[overflow-wrap:anywhere] md:text-[clamp(44px,4.8vw,72px)]")}>
+                {isActuallyFree(show) ? <mark className="box-decoration-clone bg-accent px-[.08em] text-accent-foreground">{show.event_name}</mark> : show.event_name}
+              </h1>
+              {show.artist_name && show.artist_name !== show.event_name && <p className="pt-3 text-lg font-semibold">{show.artist_name}</p>}
+            </header>
             <img src={look.picture} alt="" className="hidden h-[246px] w-[200px] flex-none object-cover lg:block" />
           </div>
-          {show.artist_name && show.artist_name !== show.event_name && <p className="pt-3 text-xl font-bold">{show.artist_name}</p>}
-          <dl className="grid grid-cols-[78px_1fr] gap-x-3 gap-y-2.5 py-[26px] text-[17px] md:grid-cols-[110px_1fr] md:gap-x-4 md:gap-y-3 md:text-lg">
+          <dl className="grid grid-cols-[70px_minmax(0,1fr)] items-baseline gap-x-3 gap-y-3 border-y border-soft bg-muted/60 px-4 py-5 text-base mt-6 md:grid-cols-[85px_minmax(0,1fr)] md:gap-x-4 md:gap-y-4 md:px-5 md:py-6 md:text-[17px] [overflow-wrap:anywhere]">
             <dt className={term}>When</dt>
             <dd>
-              {longDay(show.date)}
-              {time ? ` at ${time}` : ". Start time not listed"}
-              {time && until && ` until ${until}`}
+              <span className="block font-bold">{longDay(show.date)}</span>
+              {time ? <span className="block text-2xl font-extrabold tracking-tight stretch-tight">{time}</span> : <span>Start time not listed</span>}
+              {time && until && <span className="block text-sm text-muted-foreground">Until {until}</span>}
             </dd>
+            {dates.some((e) => e.id !== show.id) && (
+              <>
+                <dt className={term}>Repeats</dt>
+                <dd>
+                  <OtherDates key={show.id} dates={dates} except={show.id} className="-my-2.5" />
+                </dd>
+              </>
+            )}
             <dt className={term}>Where</dt>
             <dd>
-              <Link to={venuePath(show.venues)} onClick={() => countHumanAction("open_venue")} className={LINK}>
+              <Link to={venuePath(show.venues)} onClick={() => countHumanAction("open_venue", showAnalytics(show))} className={LINK}>
                 {show.venues.name}
               </Link>
               <br />
@@ -288,7 +312,9 @@ export default function ShowPage() {
               </>
             )}
           </dl>
-          <div className="grid grid-cols-2 gap-2 md:flex md:flex-wrap">
+          <div className="mt-6">
+            <p className="mb-2 text-xs font-bold uppercase tracking-widest text-muted-foreground">Make a night of it</p>
+            <div className="flex flex-wrap gap-2">
             {listing && (
               <a
                 href={listing}
@@ -296,41 +322,52 @@ export default function ShowPage() {
                 rel="noopener noreferrer"
                 onClick={() => {
                   void trackSourceClick(show.id);
-                  countHumanAction("open_tickets");
+                  countHumanAction(link_kind === "ticket" ? "open_tickets" : "open_venue_listing", { ...showAnalytics(show), link_kind });
                 }}
                 className={button("solid")}
               >
-                Venue listing
+                {listingLabel}
+                <ExternalLink aria-hidden className="size-4" />
               </a>
             )}
             <button type="button" aria-pressed={saved} onClick={() => toggleSaved(show)} className={button()}>
-              {saved ? "Saved" : "Save"}
+              <Bookmark aria-hidden className={cn("size-4", saved && "fill-current")} /> {saved ? "Saved" : "Save"}
             </button>
             <button type="button" onClick={() => openSheet({ name: "share", show })} className={button()}>
-              Share
+              <Share2 aria-hidden className="size-4" /> Share
             </button>
             <a
               href={directionsUrl(show.venues)}
               target="_blank"
               rel="noopener noreferrer"
-              onClick={() => countHumanAction("get_directions")}
+              onClick={() => countHumanAction("get_directions", showAnalytics(show))}
               className={button()}
             >
-              Directions
+              <MapPin aria-hidden className="size-4" /> Directions
             </a>
+            <button type="button" className={button()} onClick={() => {
+              downloadCalendarEvent(show);
+              countHumanAction("add_calendar", showAnalytics(show));
+              toast({ title: "Calendar file downloaded", description: "Open it in your calendar app." });
+            }}>
+              <CalendarPlus aria-hidden className="size-4" /> Add to calendar
+            </button>
+            </div>
+            <p className="mt-3 text-xs text-muted-foreground">{link_kind === "ticket" ? "Check ticket availability and details with the provider." : link_kind === "event_source" ? "Check the venue listing for changes and ticket details." : "Check the venue website for show details and changes."}</p>
           </div>
         </div>
         <VenueMap venue={show.venues} color={look.color} on={look.on} className="md:col-start-1 md:row-span-3 md:row-start-2" />
         <Listen showId={show.id} className="min-w-0 md:col-start-2" />
-        <div className="flex flex-wrap items-center gap-2 md:col-start-2">
-          <Vote key={show.id} showId={show.id} />
-          <button
-            type="button"
-            onClick={() => openSheet({ name: "listing", about: `${show.event_name} at ${show.venues.name}, ${show.date}` })}
-            className={`${LINK} min-h-11`}
-          >
-            Correct or remove this listing
-          </button>
+          <div className="flex flex-wrap items-center gap-2 border-t border-soft pt-4 text-sm text-muted-foreground md:col-start-2">
+            <Vote key={show.id} showId={show.id} />
+            <button
+              type="button"
+              onClick={() => openSheet({ name: "listing", about: `${show.event_name} at ${show.venues.name}, ${show.date}` })}
+              className={`${LINK} min-h-11`}
+            >
+              Correct or remove this listing
+            </button>
+          </div>
         </div>
       </article>
       <NextAtVenue show={show} />

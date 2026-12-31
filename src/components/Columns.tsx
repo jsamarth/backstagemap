@@ -38,7 +38,3 @@ export function Column({ id, big, small, compact, children }: ColumnProps) {
     </section>
   );
 }
-
-export function NothingHere({ children }: { children: ReactNode }) {
-  return <p className="text-sm text-muted-foreground max-md:pt-[22px] md:border-t md:py-3">{children}</p>;
-}

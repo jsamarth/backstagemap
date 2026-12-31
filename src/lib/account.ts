@@ -7,7 +7,9 @@
 import type { Session } from "@supabase/supabase-js";
 import { toast } from "@/hooks/use-toast";
 import { supabase } from "@/integrations/supabase/client";
-import type { Filters } from "@/lib/shows";
+import { analyticsRule, startAllowed } from "@/lib/consent";
+import { countSight, dayAnalytics, filterAnalytics, screenAnalytics, setAnalyticsAuthState, type Sight } from "@/lib/humanVisits";
+import type { Filters, TimeOfDay } from "@/lib/shows";
 
 export interface Account {
   id: string;
@@ -28,6 +30,7 @@ const SAMPLE_ACCOUNT: Account = { id: "sample", email: "you@example.com" };
 
 let account: Account | null | undefined = SIGN_IN_ON && localStorage.getItem(SESSION_KEY) ? undefined : null;
 if (IS_SAMPLE && sessionStorage.getItem(SAMPLE_KEY)) account = SAMPLE_ACCOUNT;
+setAnalyticsAuthState(account ? "signed_in" : account === null ? "guest" : "unknown");
 let isFinishing = false;
 const listeners = new Set<() => void>();
 
@@ -43,6 +46,7 @@ function setAccount(next: Account | null) {
   // The session is renewed every hour, which changes nothing on the page.
   if (next?.id === account?.id && next?.email === account?.email && account !== undefined) return;
   account = next;
+  setAnalyticsAuthState(next ? "signed_in" : "guest");
   listeners.forEach((tell) => tell());
 }
 
@@ -60,9 +64,12 @@ interface Place {
   path: string;
   date: string;
   filters: Filters;
+  time?: TimeOfDay | null;
+  searchQuery?: string;
 }
 interface Attempt extends Place {
   state: string;
+  startedAt?: number;
   verifier: string;
   nonce: string;
 }
@@ -82,7 +89,7 @@ export async function startSignIn(place: Place) {
     setAccount(SAMPLE_ACCOUNT);
     return;
   }
-  const attempt: Attempt = { ...place, state: random(), verifier: random(), nonce: random() };
+  const attempt: Attempt = { ...place, state: random(), startedAt: Date.now(), verifier: random(), nonce: random() };
   sessionStorage.setItem(ATTEMPT_KEY, JSON.stringify(attempt));
   const ask = new URLSearchParams({
     client_id: CLIENT_ID,
@@ -101,7 +108,7 @@ export async function startSignIn(place: Place) {
 }
 
 /** The night and filters from before the trip to Google, on the page load that comes back from it. */
-export let cameBackWith: Pick<Place, "date" | "filters"> | null = null;
+export let cameBackWith: Pick<Place, "date" | "filters" | "time" | "searchQuery"> | null = null;
 
 function takeAttempt(): Attempt | null {
   try {
@@ -113,6 +120,12 @@ function takeAttempt(): Attempt | null {
   }
 }
 
+/** Waits for the page's own start of Google Analytics, because the visitor has only just come back to the site. */
+const countOutcome = (outcome: Sight, attempt: Attempt) => void analyticsRule().then((rule) => {
+  startAllowed(rule);
+  countSight(outcome, { ...screenAnalytics(attempt.path.split("?")[0]), ...dayAnalytics(attempt.date), ...filterAnalytics(attempt.filters) });
+});
+
 /** Call once as the app loads. On the way back from Google it returns to the page the visitor left, signed in. */
 export async function finishSignIn() {
   if (window.location.pathname !== "/signed-in") return;
@@ -122,10 +135,11 @@ export async function finishSignIn() {
   if (!attempt) return;
   cameBackWith = attempt;
   // They changed their mind on Google's page.
-  if (answer.get("error") === "access_denied") return;
+  if (answer.get("error") === "access_denied") { countOutcome("sign_in_cancelled", attempt); return; }
 
   isFinishing = true;
   account = undefined;
+  setAnalyticsAuthState("unknown");
   try {
     const code = answer.get("code");
     if (!code || answer.get("state") !== attempt.state) throw new Error("Not the answer to this sign-in");
@@ -136,13 +150,19 @@ export async function finishSignIn() {
     });
     if (!res.ok) throw new Error(`Google sign-in: ${res.status}`);
     const { token } = await res.json();
-    const { error } = await supabase.auth.signInWithIdToken({ provider: "google", token, nonce: attempt.nonce });
+    const { error, data } = await supabase.auth.signInWithIdToken({ provider: "google", token, nonce: attempt.nonce });
     if (error) throw error;
+    countOutcome("finish_sign_in", attempt);
+    // Supabase doesn't return an explicit new-account flag for this call. Count only a user record
+    // created during the current OAuth attempt; the auth table remains the authoritative signup count.
+    const created = Date.parse(data.user?.created_at ?? "");
+    if (attempt.startedAt && created >= attempt.startedAt && created <= Date.now()) countOutcome("account_created", attempt);
     toast({ title: "You're signed in", description: "Every coming night is open, and your saved shows follow you." });
   } catch (err) {
     console.error(err);
     const { data } = await supabase.auth.getSession();
     setAccount(data.session && accountOf(data.session));
+    countOutcome("sign_in_failed", attempt);
     toast({ title: "Sign-in didn't work", description: "Please try again.", variant: "destructive" });
   } finally {
     isFinishing = false;

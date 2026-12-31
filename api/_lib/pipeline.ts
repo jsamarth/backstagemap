@@ -7,8 +7,8 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import OpenAI from "openai";
 import { FirecrawlBudgetError, reserveFirecrawlCall } from "./firecrawlBudget.js";
-import { aboutAct, aboutShow, actsFrom, around, genreFor, judgeGenres, recordGenres, venueWords, wasJudged, type Act, type Judgment, type Listing } from "./genres.js";
-import { fallbackGenres, isMusicVenue, prioritizeVenues } from "./musicVenues.js";
+import { aboutAct, aboutShow, actsFrom, around, genreFor, judgeGenres, recordGenres, stands, venueWords, wasJudged, type Act, type Judgment, type Listing } from "./genres.js";
+import { fallbackGenres, isMusicVenue, isQuietArea, prioritizeVenues } from "./musicVenues.js";
 import { ROBOT_NAME, RobotsBlockedError, forgetRobots, robotsAllow } from "./robots.js";
 import {
   FAIL_THRESHOLD,
@@ -21,13 +21,19 @@ import {
   homepageSystemPrompt,
   htmlToText,
   identifyCalendarUrlsTool,
+  linksIn,
   mergeShows,
   nycToday,
   pageAbout,
   pageToText,
   resolveSubUrls,
   showKey,
+  showListPages,
+  sitemapUrls,
   spellOutClub,
+  stripImageCaptions,
+  isGrounded,
+  normalizeName,
   subUrlsSystemPrompt,
   viewcyTimesToNewYork,
   type ExtractedEvent,
@@ -38,8 +44,11 @@ import {
   actSites,
   canBeActsSite,
   housePrice,
+  houseMinimum,
+  explicitHouseMinimumLines,
   houseRules,
   infoPages,
+  namesDate,
   onOwnSite,
   priceFromShowPage,
   priceLines,
@@ -54,13 +63,20 @@ import {
   type ShowPage,
 } from "./showPrices.js";
 import { serviceClient } from "./supabase.js";
+import { readGoogleCalendars } from "./googleCalendars.js";
 import { jamNames, saveJams } from "./jams.js";
+import { ALL_ITS_OWN, foldRecurring, setGenres } from "./recurring.js";
+import { fetchAll } from "./listings.js";
+import { saveRead } from "./proof.js";
 import { mergeReason, recordVetting, vetShows, type Candidate } from "./vetting.js";
 import {
   REREAD,
   RULES_SINCE,
+  startPage,
   canBeEmpty,
   isOutdated,
+  isReread,
+  listsNoShows,
   placeCheck,
   readsOnePage,
   scheduleOf,
@@ -72,6 +88,8 @@ const MODEL = "gpt-4o-mini";
 export const USER_AGENT = "Mozilla/5.0 (compatible; BackstageMapBot/1.0; +https://www.backstagemap.com)";
 const MIN_PAGE_CHARS = 1200; // Shorter plain-fetch pages are usually JavaScript shells.
 const MAX_MODEL_CHARS = 60_000;
+// Some calendars ask another site for their shows after the page has loaded.
+const RENDER_WAIT_MS = 5_000;
 const VENUE_TIMEOUT_MS = 150_000;
 // Reading more pages for prices starts only this early into a venue, and stops in time for the rest.
 const PRICES_START_BY_MS = 90_000;
@@ -88,7 +106,7 @@ export function openaiClient(): OpenAI {
   return new OpenAI({ apiKey });
 }
 
-async function fetchWithTimeout(url: string, init: RequestInit, ms: number): Promise<Response> {
+export async function fetchWithTimeout(url: string, init: RequestInit, ms: number): Promise<Response> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), ms);
   try {
@@ -98,7 +116,7 @@ async function fetchWithTimeout(url: string, init: RequestInit, ms: number): Pro
   }
 }
 
-function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
+export function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error(`${label} timed out after ${ms / 1000}s`)), ms);
     promise.then(
@@ -135,7 +153,7 @@ async function renderPage(supabase: SupabaseClient, url: string, likely = true):
     {
       method: "POST",
       headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ url, formats: ["markdown"], onlyMainContent: false }),
+      body: JSON.stringify({ url, formats: ["markdown"], onlyMainContent: false, waitFor: RENDER_WAIT_MS }),
     },
     60_000,
   );
@@ -167,9 +185,10 @@ export async function getPageText(supabase: SupabaseClient, url: string, likely 
     const type = res.headers.get("content-type") ?? "";
     if (res.ok && type.includes("html")) {
       const html = await res.text();
-      const text = pageToText(html, res.url || url);
+      const calendar = await readGoogleCalendars(html);
+      const text = [calendar, pageToText(html, res.url || url)].filter(Boolean).join("\n\n");
       about = pageAbout(html);
-      if (text.length >= MIN_PAGE_CHARS) return { text, about, provider: "fetch" };
+      if (calendar || text.length >= MIN_PAGE_CHARS) return { text, about, provider: "fetch" };
       thinText = text;
       fetchProblem = `thin page (${text.length} chars)`;
     } else {
@@ -204,17 +223,18 @@ function argsOf(call: OpenAI.Chat.Completions.ChatCompletionMessageFunctionToolC
   }
 }
 
-async function analyzeHomepage(openai: OpenAI, text: string, today: string) {
+async function analyzeHomepage(openai: OpenAI, text: string, today: string, trace?: string) {
   const completion = await openai.chat.completions.create({
     model: MODEL,
     temperature: 0,
     messages: [
       { role: "system", content: homepageSystemPrompt(today) },
-      { role: "user", content: spellOutClub(text).slice(0, MAX_MODEL_CHARS) },
+      { role: "user", content: spellOutClub(stripImageCaptions(text)).slice(0, MAX_MODEL_CHARS) },
     ],
     tools: [extractEventsTool, identifyCalendarUrlsTool],
     tool_choice: "auto",
   });
+  console.info(JSON.stringify({ workflow: "scrape", stage: "home_model", trace, model: MODEL, usage: completion.usage }));
   let events: unknown[] = [];
   let urls: string[] = [];
   for (const call of completion.choices[0]?.message?.tool_calls ?? []) {
@@ -228,17 +248,18 @@ async function analyzeHomepage(openai: OpenAI, text: string, today: string) {
   return { events, urls };
 }
 
-async function analyzeCalendar(openai: OpenAI, venueName: string, text: string, today: string): Promise<unknown[]> {
+export async function analyzeCalendar(openai: OpenAI, venueName: string, text: string, today: string, trace?: string): Promise<unknown[]> {
   const completion = await openai.chat.completions.create({
     model: MODEL,
     temperature: 0,
     messages: [
       { role: "system", content: subUrlsSystemPrompt(today, venueName) },
-      { role: "user", content: spellOutClub(text).slice(0, MAX_MODEL_CHARS) },
+      { role: "user", content: spellOutClub(stripImageCaptions(text)).slice(0, MAX_MODEL_CHARS) },
     ],
     tools: [extractEventsTool],
     tool_choice: { type: "function", function: { name: "extract_events" } },
   });
+  console.info(JSON.stringify({ workflow: "scrape", stage: "calendar_model", trace, venue: venueName, model: MODEL, usage: completion.usage }));
   const call = completion.choices[0]?.message?.tool_calls?.[0];
   if (!call || call.type !== "function") return [];
   const args = argsOf(call);
@@ -247,13 +268,32 @@ async function analyzeCalendar(openai: OpenAI, venueName: string, text: string, 
 
 type Clean = (raw: unknown[], text: string) => ExtractedEvent[];
 
+const KEEP_VENUES_MS = 10 * 60_000;
+const keptVenues = new WeakMap<SupabaseClient, { until: number; list: Promise<KnownVenue[]> }>();
+
+/** Every venue's name and address, read once for a whole batch. */
+function knownVenues(supabase: SupabaseClient): Promise<KnownVenue[]> {
+  const kept = keptVenues.get(supabase);
+  if (kept && kept.until > Date.now()) return kept.list;
+  const list = fetchAll<KnownVenue>((from, to) => supabase.from("venues").select("id, name, address").order("id").range(from, to));
+  const entry = { until: Date.now() + KEEP_VENUES_MS, list };
+  keptVenues.set(supabase, entry);
+  // A failed load must not be remembered.
+  list.catch(() => {
+    if (keptVenues.get(supabase) === entry) keptVenues.delete(supabase);
+  });
+  return list;
+}
+
 /** Checks what the model found against the page and against what we know about this venue. */
 async function cleanerFor(supabase: SupabaseClient, venue: { id: string; name: string }, today: string): Promise<Clean> {
-  const { data, error } = await supabase.from("venues").select("id, name, address").limit(1000);
-  // Without the list, only shows at another venue we know get through.
-  if (error) console.warn(`[pipeline] venue names failed for ${venue.name}: ${error.message}`);
+  const list = await knownVenues(supabase).catch((err) => {
+    // Without the list, only shows at another venue we know get through.
+    console.warn(`[pipeline] venue names failed for ${venue.name}: ${(err as Error).message}`);
+    return [];
+  });
   const known = {
-    isHere: placeCheck(venue, (data ?? []) as KnownVenue[]),
+    isHere: placeCheck(venue, list),
     scheduleOf: (eventName: string) => scheduleOf(venue.id, eventName),
   };
   return (raw, text) => cleanEvents(raw, today, trustedText(venue.id, text), known);
@@ -286,8 +326,44 @@ export async function rereadWithBrowser(
   }
 }
 
+/**
+ * Pages that list shows, found without the model: among the links of a page, or else in the site's
+ * sitemap. Some sites draw their menu with JavaScript, so their homepage seems to link nowhere.
+ */
+export async function findShowPages(text: string, url: string): Promise<string[]> {
+  let found = showListPages(linksIn(text), url);
+  if (found.length === 0) found = showListPages(await readSitemap(url), url);
+  const allowed = await Promise.all(found.map((u) => robotsAllow(u, USER_AGENT)));
+  return found.filter((_, i) => allowed[i]);
+}
+
+async function readSitemap(url: string): Promise<string[]> {
+  const read = async (address: string): Promise<string[]> => {
+    try {
+      if (!(await robotsAllow(address, USER_AGENT))) return [];
+      const res = await fetchWithTimeout(address, { headers: { "user-agent": USER_AGENT }, redirect: "follow" }, 8_000);
+      return res.ok ? sitemapUrls((await res.text()).slice(0, 2_000_000)) : [];
+    } catch {
+      return [];
+    }
+  };
+  const urls = await read(new URL("/sitemap.xml", url).toString());
+  // Large sites split it. The part about pages is the one with the calendar.
+  const part = urls.length > 0 && urls.every((u) => /\.xml\b/i.test(u)) ? (urls.find((u) => /page/i.test(u)) ?? urls[0]) : null;
+  return part && URL.canParse(part) && new URL(part).hostname.replace(/^www\./, "") === new URL(url).hostname.replace(/^www\./, "")
+    ? read(part)
+    : urls;
+}
+
+/** The pages to read after the homepage. Looks further when the model saw no calendar and the homepage lists no shows. */
+async function calendarPages(picked: string[], homeText: string, url: string, homeHasShows: boolean): Promise<string[]> {
+  const chosen = resolveSubUrls(picked, url);
+  if (homeHasShows || showListPages(chosen, url).length > 0) return chosen;
+  return resolveSubUrls([...(await findShowPages(homeText, url)), ...chosen], url);
+}
+
 /** A page on the venue's own site, by plain fetch only. Null when it can't or shouldn't be read. */
-async function readOwnPage(url: string, pages: PageRead[]): Promise<string | null> {
+export async function readOwnPage(url: string, pages: PageRead[]): Promise<string | null> {
   try {
     await checkRobots(url);
     const res = await fetchWithTimeout(
@@ -342,13 +418,15 @@ export async function findPrices(
   const links = showPages(events, pages);
   const queue = showsToCheck(events, links);
   const unpriced = events.filter((e) => !isSettled(e));
-  if (queue.length === 0 && unpriced.length === 0) return [];
+  const needsMinimum = events.some((e) => !e.minimum_spend_required && !e.price_checked_at);
+  if (queue.length === 0 && unpriced.length === 0 && !needsMinimum) return [];
 
-  const info = unpriced.length > 0 ? await Promise.all(infoPages(pages).map((url) => readOwnPage(url, pages))) : [];
+  const info = unpriced.length > 0 || needsMinimum ? await Promise.all(infoPages(pages).map((url) => readOwnPage(url, pages))) : [];
   const venueLines = [...pages.map((p) => p.text), ...info].map((t) => priceLines(t ?? "", 15)).filter(Boolean).join("\n");
 
   const read: ShowPage[] = [];
   const looked: ExtractedEvent[] = [];
+  const verifiedSources = new Map<string, string>();
   const reader = async () => {
     while (queue.length > 0 && Date.now() < stopAt) {
       const event = queue.shift()!;
@@ -356,7 +434,8 @@ export async function findPrices(
       if (!texts.has(url)) texts.set(url, readOwnPage(url, pages));
       const text = await texts.get(url)!;
       looked.push(event);
-      if (text && priceLines(text)) read.push({ event, text });
+      if (text && isGrounded(event, normalizeName(text)) && namesDate(text, event.date)) verifiedSources.set(showKey(event), url);
+      if (text && priceLines(text)) read.push({ event, text, otherNames: events.map((e) => e.event_name) });
     }
   };
   await Promise.all(Array.from({ length: 3 }, reader));
@@ -386,13 +465,15 @@ export async function findPrices(
     const price = page && priceFromShowPage(page, row.price_text);
     if (price) found.set(showKey(page.event), price);
   }
-  const rules = houseRules(said.house, venueLines);
+  const rules = houseRules([...(Array.isArray(said.house) ? said.house : []), ...explicitHouseMinimumLines(venueLines)], venueLines);
   const sold = soldElsewhere(events, pages);
   const wasLookedAt = new Set(looked.map(showKey));
   return events.flatMap((e) => {
     const price = found.get(showKey(e)) ?? (isSettled(e) || sold.has(showKey(e)) ? null : housePrice(e, rules));
-    if (!price && !wasLookedAt.has(showKey(e))) return [];
-    return [{ ...e, ...price, price_checked_at: now.toISOString() }];
+    const minimum = houseMinimum(e, rules);
+    if (!price && !minimum && !wasLookedAt.has(showKey(e))) return [];
+    const admission = price && (isSettled(price) || !isSettled(e)) ? price : null;
+    return [{ ...e, ...admission, source_url_hint: verifiedSources.get(showKey(e)), minimum_spend_required: e.minimum_spend_required || price?.minimum_spend_required || minimum?.minimum_spend_required, minimum_spend_amount: e.minimum_spend_amount ?? price?.minimum_spend_amount ?? minimum?.minimum_spend_amount, price_checked_at: now.toISOString() }];
   });
 }
 
@@ -466,6 +547,7 @@ export type DueVenue = {
   scrape_fail_count: number | null;
   last_scraped_at: string | null;
   extracted_at: string | null;
+  address?: string | null;
 };
 
 export type VenueResult = {
@@ -495,12 +577,15 @@ type Saved = {
  */
 async function vet(openai: OpenAI, venue: Pick<DueVenue, "name">, events: ExtractedEvent[], page: string, { hidden, notes }: Saved) {
   if (!hidden) return false;
+  const pending = () => { for (const e of events) if (!hidden.has(showKey(e))) hidden.set(showKey(e), "Vetting: pending source check"); };
   if (events.length === 0) return true;
   try {
     const reasons = await vetShows(openai, venue.name, events.map((e) => ({ ...e, notes: notes.get(showKey(e)), hidden_reason: hidden.get(showKey(e)) }) as Candidate), page);
-    for (const e of events) hidden.set(showKey(e), mergeReason(hidden.get(showKey(e)) ?? null, reasons.get(e.event_name)));
-    return true;
+    for (const e of events) if (reasons.has(e.event_name)) hidden.set(showKey(e), mergeReason(hidden.get(showKey(e)) ?? null, reasons.get(e.event_name)));
+    pending();
+    return events.every((e) => reasons.has(e.event_name));
   } catch (err) {
+    pending();
     console.warn(`[pipeline] vetting failed for ${venue.name}: ${(err as Error).message}`);
     return false;
   }
@@ -510,9 +595,9 @@ async function vet(openai: OpenAI, venue: Pick<DueVenue, "name">, events: Extrac
 async function savedShows(supabase: SupabaseClient, venueId: string, today: string): Promise<Saved> {
   const judged = await wasJudged(supabase, venueId);
   const { data, error } = await supabase
-    .from("events")
+    .from("show_details")
     .select(
-      "date, event_name, hidden_reason, genres, price_type, price_amount, price_confidence, price_checked_at, event_performers(performers(name, kind, description, evidence))",
+      "date, event_name, event_type, hidden_reason, genres, price_type, price_amount, price_confidence, price_checked_at, minimum_spend_required, minimum_spend_amount, event_performers(performers(name, kind, description, evidence))",
     )
     .eq("venue_id", venueId)
     .gte("date", today);
@@ -521,11 +606,13 @@ async function savedShows(supabase: SupabaseClient, venueId: string, today: stri
   type Row = Price & {
     date: string;
     event_name: string;
+    event_type: string;
     hidden_reason: string | null;
     genres: string[] | null;
     event_performers: { performers: { name: string; kind: string; description: string | null; evidence: string | null } | null }[];
   };
   const rows = (data ?? []) as unknown as Row[];
+  const actsIn = (row: Row) => actsFrom(row.event_performers.map((p) => p.performers));
   return {
     notes: new Map(
       rows.map((row) => [
@@ -533,8 +620,8 @@ async function savedShows(supabase: SupabaseClient, venueId: string, today: stri
         row.event_performers.flatMap(({ performers: p }) => (p?.kind === "musician" && p.description ? [p.description] : [])),
       ]),
     ),
-    acts: new Map(rows.map((row) => [showKey(row), actsFrom(row.event_performers.map((p) => p.performers))])),
-    genres: new Map(judged ? rows.flatMap((row) => (row.genres?.length ? [[showKey(row), row.genres] as const] : [])) : []),
+    acts: new Map(rows.map((row) => [showKey(row), actsIn(row)])),
+    genres: new Map(judged ? rows.flatMap((row) => (row.genres?.length && stands(row, row.genres, actsIn(row)) ? [[showKey(row), row.genres] as const] : [])) : []),
     prices: new Map(rows.map((row) => [showKey(row), row])),
     hidden: error ? null : new Map(rows.map((row) => [showKey(row), row.hidden_reason])),
   };
@@ -547,6 +634,7 @@ async function upsertEvents(
   sourceUrl: string,
   parsedAt: string,
   { notes, genres, hidden }: Saved,
+  pages: PageRead[] = [],
 ) {
   if (events.length === 0) return;
   const rows = events.map((e) => ({
@@ -561,19 +649,22 @@ async function upsertEvents(
     price_amount: e.price_amount,
     price_confidence: e.price_confidence,
     price_checked_at: e.price_checked_at,
+    minimum_spend_required: e.minimum_spend_required ?? false,
+    minimum_spend_amount: e.minimum_spend_amount ?? null,
     // Words in the listing stand in until the genre step has judged the show.
     genres: genres.get(showKey(e)) ?? (e.genres.length > 0 ? e.genres : fallbackGenres(venue.name, notes.get(showKey(e)))),
     description: e.description ?? null,
     event_type: e.event_type,
-    source_url: sourceUrl,
+    source_url: e.source_url_hint ?? pages.find((p) => isGrounded(e, normalizeName(p.text)) && namesDate(p.text, e.date))?.url ?? pages.find((p) => isGrounded(e, normalizeName(p.text)))?.url ?? sourceUrl,
     parsed_at: parsedAt,
-    ...(hidden && { hidden_reason: hidden.get(showKey(e)) ?? null }),
+    ...ALL_ITS_OWN,
+    hidden_reason: hidden ? hidden.get(showKey(e)) ?? null : "Vetting: pending source check",
   }));
   const { error } = await supabase.from("events").upsert(rows, { onConflict: "venue_id,date,event_name" });
   if (error) throw new Error(`Event upsert failed: ${error.message}`);
 }
 
-/** Saves what the genre step decided, with one update per genre. */
+/** Saves what the genre step decided. */
 async function saveGenres(supabase: SupabaseClient, venueId: string, today: string, shows: ExtractedEvent[], judgments: Map<string, Judgment>) {
   const { data, error } = await supabase.from("events").select("id, date, event_name").eq("venue_id", venueId).gte("date", today);
   if (error) throw new Error(error.message);
@@ -584,12 +675,7 @@ async function saveGenres(supabase: SupabaseClient, venueId: string, today: stri
     const id = ids.get(showKey(e));
     if (genre !== undefined && id) byGenre.set(genre, [...(byGenre.get(genre) ?? []), id]);
   }
-  for (const [genre, rows] of byGenre) {
-    for (let i = 0; i < rows.length; i += 100) {
-      const { error } = await supabase.from("events").update({ genres: genre ? [genre] : [] }).in("id", rows.slice(i, i + 100));
-      if (error) throw new Error(error.message);
-    }
-  }
+  for (const [genre, rows] of byGenre) await setGenres(supabase, rows, genre ? [genre] : []);
 }
 
 /** Deletes this venue's future events that the latest scrape did not confirm. */
@@ -630,6 +716,7 @@ export async function processVenue(
   today: string,
 ): Promise<VenueResult> {
   const startedAt = new Date().toISOString();
+  venue = { ...venue, website_url: startPage(venue.id, venue.website_url) };
   if (isOutdated(venue.id)) {
     const removed = await removeUnconfirmed(supabase, venue.id, today, startedAt);
     await supabase
@@ -638,21 +725,33 @@ export async function processVenue(
       .eq("id", venue.id);
     return { venueId: venue.id, name: venue.name, status: "no_events", events: 0, removed };
   }
+  // Nothing to read, and hideRepeats keeps what was saved for it off the site.
+  if (listsNoShows(venue)) {
+    await supabase
+      .from("venues")
+      .update({ scrape_status: "no_events", extracted_at: startedAt, scrape_error: null, scrape_fail_count: 0 })
+      .eq("id", venue.id);
+    return { venueId: venue.id, name: venue.name, status: "no_events", events: 0, removed: 0 };
+  }
   // Music venues, and any venue whose last scrape found shows, get first call on Firecrawl.
   const likely = isMusicVenue(venue.name) || venue.scrape_status === "extracted" || REREAD.includes(venue.id);
   const home = await getPageText(supabase, venue.website_url, likely);
-  const homeResult = await analyzeHomepage(openai, home.text, today);
+  const homeResult = await analyzeHomepage(openai, home.text, today, `${venue.id}:${startedAt}`);
   const saved = await savedShows(supabase, venue.id, today);
+  // A saved price would outlive the mistake that this scrape is here to correct.
+  if (isReread(venue)) saved.prices.clear();
   const check = await cleanerFor(supabase, venue, today);
   const clean = (raw: unknown[], text: string) =>
     check(raw, text).map((e) => withSavedPrice(e, saved.prices.get(showKey(e)), new Date(startedAt)));
   const homeEvents = clean(homeResult.events, home.text);
+  console.info(JSON.stringify({ workflow: "scrape", stage: "home_clean", trace: `${venue.id}:${startedAt}`, source: venue.website_url, provider: home.provider, candidates: homeResult.events.length, accepted: homeEvents.length }));
   const pagesRead: PageRead[] = [{ url: venue.website_url, text: home.text, about: home.about }];
   let allVetted = await vet(openai, venue, homeEvents, home.text, saved);
-  await upsertEvents(supabase, venue, homeEvents, venue.website_url, new Date().toISOString(), saved);
+  await upsertEvents(supabase, venue, homeEvents, venue.website_url, new Date().toISOString(), saved, pagesRead);
 
+  const rawEvents = [...homeResult.events];
   // Follow up to 3 calendar pages the model pointed to.
-  const subUrls = readsOnePage(venue.id) ? [] : resolveSubUrls(homeResult.urls, venue.website_url);
+  const subUrls = readsOnePage(venue.id) ? [] : await calendarPages(homeResult.urls, home.text, venue.website_url, homeEvents.length > 0);
   let calendarEvents: ExtractedEvent[] = [];
   let calendarSource = venue.website_url;
   // Why a calendar page went unread, if one did.
@@ -673,24 +772,30 @@ export async function processVenue(
     });
     if (parts.length > 0) {
       const calendarText = parts.join("\n\n---\n\n");
-      const raw = await analyzeCalendar(openai, venue.name, calendarText, today);
+      const raw = await analyzeCalendar(openai, venue.name, calendarText, today, `${venue.id}:${startedAt}`);
+      rawEvents.push(...raw);
       // The calendar often knows more than the homepage, such as a second set or a price, so a
       // show on both is merged and saved again. mergeShows returns the others as the same objects.
       const unchanged = new Set(homeEvents);
-      calendarEvents = mergeShows([...homeEvents, ...clean(raw, calendarText)]).filter((e) => !unchanged.has(e));
+      const cleaned = clean(raw, calendarText);
+      console.info(JSON.stringify({ workflow: "scrape", stage: "calendar_clean", trace: `${venue.id}:${startedAt}`, sources: subUrls, candidates: raw.length, accepted: cleaned.length }));
+      calendarEvents = mergeShows([...homeEvents, ...cleaned]).filter((e) => !unchanged.has(e));
       allVetted = (await vet(openai, venue, calendarEvents, calendarText, saved)) && allVetted;
-      await upsertEvents(supabase, venue, calendarEvents, calendarSource, new Date().toISOString(), saved);
+      await upsertEvents(supabase, venue, calendarEvents, calendarSource, new Date().toISOString(), saved, pagesRead);
     }
   }
 
-  if (homeEvents.length + calendarEvents.length === 0 && !calendarSkipped) {
+  // A New Year's party without music, say, is no sign that we could read the venue's calendar.
+  if ([...homeEvents, ...calendarEvents].every((e) => saved.hidden?.get(showKey(e))) && !calendarSkipped) {
     const second = await rereadWithBrowser(supabase, openai, venue, subUrls, readByFetch, today, check);
     if (second) {
-      calendarEvents = second.events.map((e) => withSavedPrice(e, saved.prices.get(showKey(e)), new Date(startedAt)));
+      const known = calendarEvents;
+      const found = second.events.map((e) => withSavedPrice(e, saved.prices.get(showKey(e)), new Date(startedAt)));
       calendarSource = second.source;
       pagesRead.push({ url: second.source, text: second.text });
-      allVetted = (await vet(openai, venue, calendarEvents, second.text, saved)) && allVetted;
-      await upsertEvents(supabase, venue, calendarEvents, second.source, new Date().toISOString(), saved);
+      allVetted = (await vet(openai, venue, found, second.text, saved)) && allVetted;
+      await upsertEvents(supabase, venue, found, second.source, new Date().toISOString(), saved, pagesRead);
+      calendarEvents = mergeShows([...known, ...found]);
     }
   }
 
@@ -704,8 +809,8 @@ export async function processVenue(
       const homeOnly = homeEvents.filter((e) => !onCalendar.has(showKey(e)));
       const priced = await findPrices(openai, [...homeOnly, ...calendarEvents], pagesRead, began + PRICES_STOP_BY_MS, new Date(), showTexts);
       const parsedAt = new Date().toISOString();
-      await upsertEvents(supabase, venue, priced.filter((e) => !onCalendar.has(showKey(e))), venue.website_url, parsedAt, saved);
-      await upsertEvents(supabase, venue, priced.filter((e) => onCalendar.has(showKey(e))), calendarSource, parsedAt, saved);
+      await upsertEvents(supabase, venue, priced.filter((e) => !onCalendar.has(showKey(e))), venue.website_url, parsedAt, saved, pagesRead);
+      await upsertEvents(supabase, venue, priced.filter((e) => onCalendar.has(showKey(e))), calendarSource, parsedAt, saved, pagesRead);
     } catch (err) {
       console.warn(`[pipeline] prices failed for ${venue.name}: ${(err as Error).message}`);
     }
@@ -749,6 +854,8 @@ export async function processVenue(
   if (allVetted && total > 0) await recordVetting(supabase, venue.id, finishedAt);
   // Without this note the find-genres task judges the venue's shows.
   if (allJudged) await recordGenres(supabase, venue.id, finishedAt);
+  // For the trial of "no proof, no listing" (proof.ts), and to replay a mistake on the real page.
+  if (total > 0) await saveRead(supabase, venue.id, pagesRead, rawEvents);
 
   return { venueId: venue.id, name: venue.name, status, events: total, removed, provider: home.provider };
 }
@@ -773,11 +880,11 @@ export async function previewVenue(venueId?: string) {
   const check = await cleanerFor(supabase, venue, today);
   const home = await getPageText(supabase, venue.website_url);
   const homeResult = await analyzeHomepage(openai, home.text, today);
-  const subUrls = readsOnePage(venue.id) ? [] : resolveSubUrls(homeResult.urls, venue.website_url);
+  const homepageEvents = check(homeResult.events, home.text);
+  const subUrls = readsOnePage(venue.id) ? [] : await calendarPages(homeResult.urls, home.text, venue.website_url, homepageEvents.length > 0);
   let rawEvents = homeResult.events;
   let calendar: ExtractedEvent[] = [];
   let droppedAsUngrounded = 0;
-  const homepageEvents = check(homeResult.events, home.text);
   const pagesRead: PageRead[] = [{ url: venue.website_url, text: home.text, about: home.about }];
   const readByFetch = new Set(home.provider === "fetch" ? [venue.website_url] : []);
   if (subUrls.length > 0) {
@@ -893,7 +1000,7 @@ export async function runScrapeBatch({ limit, concurrency, budgetMs, venueId }: 
   // Everything that is due, sorted here because the database can't tell music venues from bars.
   let query = supabase
     .from("venues")
-    .select("id, name, website_url, scrape_status, scrape_fail_count, last_scraped_at, extracted_at")
+    .select("id, name, address, website_url, scrape_status, scrape_fail_count, last_scraped_at, extracted_at")
     .not("website_url", "is", null)
     .not("website_url", "ilike", "%facebook.com%")
     .not("website_url", "ilike", "%instagram.com%")
@@ -904,9 +1011,12 @@ export async function runScrapeBatch({ limit, concurrency, budgetMs, venueId }: 
       );
   const due = await query;
   if (due.error) throw new Error(`Venue query failed: ${due.error.message}`);
-  const rereads = (v: DueVenue) => REREAD.includes(v.id) && v.last_scraped_at !== null && v.last_scraped_at < RULES_SINCE;
   const byTurn = prioritizeVenues((due.data ?? []) as DueVenue[]);
-  const venues = [...byTurn.filter(rereads), ...byTurn.filter((v) => !rereads(v))].slice(0, limit);
+  // New places go ahead of others, because until their first read they have no shows at all. Where the
+  // map is emptiest goes ahead of the rest.
+  const place = (v: DueVenue) =>
+    v.last_scraped_at === null ? (isMusicVenue(v.name) || isQuietArea(v.address ?? null) ? 0 : 3) : isReread(v) ? 1 : isQuietArea(v.address ?? null) ? 2 : 4;
+  const venues = [...byTurn].sort((a, b) => place(a) - place(b)).slice(0, limit);
 
   // Claim the batch first so an overlapping run picks different venues.
   if (venues.length > 0) {
@@ -935,7 +1045,8 @@ export async function runScrapeBatch({ limit, concurrency, budgetMs, venueId }: 
         } else if (deferred) {
           await supabase
             .from("venues")
-            .update({ last_scraped_at: deferredScrapedAt(venue.scrape_status, now) })
+            // The note also replaces an old Apify error, which would make the venue due again at once.
+            .update({ last_scraped_at: deferredScrapedAt(venue.scrape_status, now), scrape_error: message.slice(0, 1000) })
             .eq("id", venue.id);
         } else {
           await recordFailure(supabase, venue, message);
@@ -967,10 +1078,20 @@ export async function runScrapeBatch({ limit, concurrency, budgetMs, venueId }: 
     console.warn(`[pipeline] jams failed: ${jams.error}`);
   }
 
+  // Last, once every show of this batch is saved. Until then each date has its own details, which is as right.
+  let recurring: Awaited<ReturnType<typeof foldRecurring>> | { error: string };
+  try {
+    recurring = await foldRecurring(supabase);
+  } catch (err) {
+    recurring = { error: (err as Error).message };
+    console.warn(`[pipeline] ${recurring.error}`);
+  }
+
   return {
     today,
     pruned,
     jams,
+    recurring,
     picked: venues.length,
     processed: results.length,
     events: results.reduce((n, r) => n + r.events, 0),

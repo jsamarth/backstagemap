@@ -1,9 +1,11 @@
 import { queue, schedules, schemaTask } from "@trigger.dev/sdk";
 import { z } from "zod";
 import { coverageReport, robotsReport } from "../../api/_lib/coverage";
+import { findVenues as findNewVenues } from "../../api/_lib/findVenues";
 import { genreBacklog } from "../../api/_lib/genres";
-import { openaiClient, previewVenue, runScrapeBatch } from "../../api/_lib/pipeline";
+import { openaiClient, previewVenue, readOwnPage, runScrapeBatch } from "../../api/_lib/pipeline";
 import { noteGenres } from "../../api/_lib/performers";
+import { checkProof as checkListings } from "../../api/_lib/proof";
 import { hideRepeats } from "../../api/_lib/repeats";
 import { nycToday } from "../../api/_lib/scrapeRules";
 import { serviceClient } from "../../api/_lib/supabase";
@@ -15,7 +17,7 @@ import { vetBacklog } from "../../api/_lib/vetting";
 const scraper = queue({ name: "scraper", concurrencyLimit: 1 });
 
 // A batch stops starting new venues at 200 seconds, and a venue takes at most 150.
-const BATCH = { concurrency: 3, budgetMs: 200_000 };
+const BATCH = { concurrency: 6, budgetMs: 200_000 };
 const MAX_SECONDS = 420;
 
 async function scrape(options: { limit: number; venueId?: string }) {
@@ -35,7 +37,8 @@ export const scrapeVenues = schedules.task({
   queue: scraper,
   maxDuration: MAX_SECONDS,
   retry: { maxAttempts: 1 },
-  run: () => scrape({ limit: 6 }),
+  // More than fit in the time. The ones not reached stay first in line.
+  run: () => scrape({ limit: 60 }),
 });
 
 /**
@@ -77,6 +80,40 @@ export const findGenres = schedules.task({
     });
     const summary = { acts: acts.length, ...(await genreBacklog(supabase, openaiClient(), nycToday(), { budgetMs: 200_000 })) };
     console.log("[find-genres]", summary);
+    return summary;
+  },
+});
+
+/**
+ * Looks for places with music that we don't list yet, and adds them. It has a queue of its own because it
+ * never uses Firecrawl or reads a venue that scrape-venues reads. Once through the list, it rests for a month.
+ */
+export const findVenues = schedules.task({
+  id: "find-venues",
+  cron: { pattern: "10,40 * * * *", timezone: "America/New_York", environments: ["PRODUCTION"] },
+  queue: { concurrencyLimit: 1 },
+  maxDuration: MAX_SECONDS,
+  retry: { maxAttempts: 1 },
+  run: async () => {
+    const summary = await findNewVenues({ budgetMs: 240_000, concurrency: 12 });
+    console.log("[find-venues]", summary);
+    return summary;
+  },
+});
+
+/**
+ * The trial of "no proof, no listing": checks every listing against the page it came from, and saves what
+ * the rule would hide or leave blank under `proof_check` in scrape_logs. It changes no listing.
+ */
+export const checkProof = schedules.task({
+  id: "check-proof",
+  cron: { pattern: "20,50 * * * *", timezone: "America/New_York", environments: ["PRODUCTION"] },
+  queue: { concurrencyLimit: 1 },
+  maxDuration: MAX_SECONDS,
+  retry: { maxAttempts: 1 },
+  run: async () => {
+    const summary = await checkListings(serviceClient(), openaiClient(), nycToday(), readOwnPage);
+    console.log("[check-proof]", summary);
     return summary;
   },
 });

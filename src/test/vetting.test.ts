@@ -71,6 +71,9 @@ describe("vetting", () => {
 
   it("shows an unclear one only with a sign of music", () => {
     expect(vetReason(show("New Year's Eve"), "unclear", null, false)).toBe("Vetting: no sign of music");
+    // Improv and drag, found in the check of December 30.
+    expect(vetReason(show("Haus Jam"), "jam_or_open_mic", null, true)).toBe("Vetting: theater or variety");
+    expect(vetReason(show("Red Lantern District"), "act", null, true)).toBe("Vetting: theater or variety");
     expect(vetReason(show("New Year's Eve", { genres: ["jazz"] }), "unclear", null, false)).toBeNull();
     expect(vetReason(show("New Year's Eve"), "unclear", null, true)).toBeNull();
   });
@@ -159,7 +162,7 @@ describe("the catch-up run", () => {
     event_performers: [],
   });
   const tables: Record<string, unknown[]> = {
-    events: [
+    show_details: [
       event("1", "v1", "$1 Wing Mondays"),
       event("2", "v1", "Quiet Night"),
       event("3", "v1", "Chess Club", "Not a music show"),
@@ -179,11 +182,18 @@ describe("the catch-up run", () => {
 
   it("hides what isn't music at venues that weren't vetted since their last scrape", async () => {
     const updates: unknown[] = [];
+    const asked: string[][] = [];
     const logged: { venue_id: string }[] = [];
     const db = {
       from: (table: string) => {
-        const read: Record<string, unknown> = { range: () => Object.assign(Promise.resolve({ data: tables[table], error: null }), { returns: () => Promise.resolve({ data: tables[table], error: null }) }) };
+        let data = tables[table];
+        const read: Record<string, unknown> = { range: () => Object.assign(Promise.resolve({ data, error: null }), { returns: () => Promise.resolve({ data, error: null }) }) };
         for (const m of ["gte", "eq", "order"]) read[m] = () => read;
+        read.in = (column: string, ids: string[]) => {
+          asked.push(ids);
+          data = data.filter((r) => ids.includes((r as Record<string, string>)[column]));
+          return read;
+        };
         return {
           select: () => read,
           update: (values: object) => ({ in: async (_: string, ids: string[]) => (updates.push({ ...values, ids }), { error: null }) }),
@@ -199,6 +209,8 @@ describe("the catch-up run", () => {
       { hidden_reason: 'Vetting: no sign of music ("House Special")', ids: ["5"] },
     ]);
     expect(logged.map((l) => l.venue_id)).toEqual(["v1"]);
+    // The shows of the vetted venue aren't even read.
+    expect(asked).toEqual([["v1"]]);
   });
 });
 
@@ -220,7 +232,7 @@ describe("a scrape", () => {
     const logged: unknown[] = [];
     const db = {
       from: (table: string) => {
-        const data = table === "events" ? [{ date: "2026-12-30", event_name: "Joe Smith", hidden_reason: "Not a music show", event_performers: [] }] : [];
+        const data = table === "show_details" ? [{ date: "2026-12-30", event_name: "Joe Smith", hidden_reason: "Not a music show", event_performers: [] }] : [];
         const chain: Record<string, unknown> = { then: (done: (r: unknown) => unknown) => Promise.resolve({ data, error: null }).then(done) };
         for (const m of ["select", "update", "delete", "eq", "gte", "lt", "or", "not", "is", "in", "limit", "order"]) chain[m] = () => chain;
         chain.upsert = async (rows: typeof saved) => (saved.push(...rows), { error: null });
@@ -236,6 +248,6 @@ describe("a scrape", () => {
       "Oyster Hour": 'Vetting: food or drink ("Oyster Hour")',
       "Joe Smith": "Not a music show",
     });
-    expect(logged).toMatchObject([{ venue_id: "v1", workflow: "vetting" }]);
+    expect(logged).toMatchObject([{ venue_id: "v1", workflow: "vetting" }, { venue_id: "v1", workflow: "page_read" }]);
   });
 });

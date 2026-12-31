@@ -15,6 +15,8 @@ bun run test:e2e     # Run the Playwright browser and security tests against tha
 bun tests/load.ts    # Send a crowd, some signing in, at that database (never at the live site: Vercel forbids load tests)
 ```
 
+`.github/workflows/tests.yml` runs the linter, the unit tests, the build and the browser tests on every pull request and on `main`.
+
 ## Architecture
 
 **BackstageMap** is a single-page React app for discovering music events in NYC. The stack is React 18 + TypeScript + Vite, with Supabase as the backend (PostgreSQL + PostGIS), Tailwind CSS + shadcn/ui for styling, react-map-gl + MapLibre for the map, and TanStack React Query for data fetching.
@@ -26,21 +28,23 @@ Each page in `src/pages/` is a route (see `src/App.tsx`), inside `Layout` (heade
 - `useShows` loads lists through `api/shows.ts`, whose answers Vercel keeps for everyone (10 minutes), so a crowd doesn't reach the database. `bun run dev` and made-up previews ask Supabase directly, because `api/` isn't there. `useShow` / `useVenue` read one show or venue through `api/listing.ts`. `src/lib/shows.ts` filters, groups and searches them, and splits a night into afternoon, evening (6 PM) and late night (11 PM).
 - `useBookmarks` keeps saved shows in the browser, or in the `bookmarks` table for someone signed in. Signing in moves the browser's shows into the account. A show the scraper deletes also leaves the accounts that saved it. `useOpened` keeps opened shows, always in the browser. Picks are based on both.
 
+The database has about 0.4 GB of memory and failed on December 30, 2026, so read lightly. Jobs find out first which venues have work and load only those (`fetchOfVenues` in `api/_lib/listings.ts`). Pages keep the older list when the database fails, and `listingsClient` gives up after 8 seconds, so that visits don't pile up.
+
 "Tonight" lasts until 3 AM in New York (`NIGHT_ENDS_HOUR` in `api/_lib/nights.ts`).
 
 ### Accounts
 
-Two levels: without an account, visitors see all of tonight; signing in with Google (free) opens every date. `SIGN_IN_ON` turns this on when `VITE_GOOGLE_CLIENT_ID` is set, for the app (`src/lib/account.ts`) and the server (`api/_lib/signInOn.ts`). Without it every night is open.
+Two levels: without an account, visitors see all of tonight and up to three matching shows per night for the next six nights. Signing in with Google (free) opens every date. `SIGN_IN_ON` turns this on when `VITE_GOOGLE_CLIENT_ID` is set, for the app (`src/lib/account.ts`) and the server (`api/_lib/signInOn.ts`). Without it every night is open.
 
-- The limit is enforced three times: `useShows` stops at tonight and reports `isLimited` / `isLocked`, `api/shows.ts` gives later dates only for `full=1` with a valid token (never in the shared cache), and row-level security stops the public key at tonight. So the functions in `api/` read with `listingsClient`, which uses the service role: name the columns, and leave out hidden shows.
-- Single shows and venues (`api/listing.ts`) and the plain pages stay open on every date, because people share them and search engines read them.
+- `api/shows.ts?preview=1` applies date, style, price, area, time and search filters before sampling, returns real matching counts separately, and never returns more than three shows per future night or any beyond six nights. Free-text search uses a private POST body. `full=1` requires a valid token (never shared in the cache). Row-level security still stops the public key at tonight; the server functions use the service role and explicit fields.
+- Individual event details, the sitemap and venue metadata stay open because people share them and search engines read them. Bulk venue, recurring dates and SEO listings are capped. This is a discovery/conversion gate, not a mechanism to make public event information secret: a different filter may reveal a different sample. `VITE_GATE_EXPERIMENT=1` enables persistent device-randomized control (tonight only) versus preview; otherwise preview is the default.
 - Sign-in goes to Google and back to `/signed-in`, then through `api/google.ts` to Supabase. We ask only for the email address. `api/account.ts` deletes an account.
 - `bun run dev` asks Supabase directly, so without signing in, a link to a later show says it's gone there. In previews with made-up shows the button signs in at once, without Google.
 - Tests sign in with `tests/signIn.ts`.
 
 ### Links that open with filters on
 
-`/`, `/tonight` and `/week` read `styles`, `prices`, `areas` and `night` from the address when the site loads (`src/lib/siteLinks.ts`), as in `/week?styles=jam`. Our ads use these links, so don't rename them. A linked night with nothing that fits moves to the next one that has something (`useLinkedView`). Filters set by a link are not counted as something the visitor did.
+`/`, `/tonight` and `/week` read `styles`, `prices`, `areas` and `night` from the address when the site loads (`src/lib/siteLinks.ts`), as in `/week?styles=jam`. Our ads use these links, so don't rename them. A linked night with nothing that fits moves to the next one that has something (`useLinkedView`); a guest preview does not discard the requested filters or imply absence beyond its window. Filters set by a link are not counted as something the visitor did.
 
 ### Short links people share
 
@@ -48,9 +52,13 @@ The Share button gives `backstagemap.com/s/<code>`. The code is the start of the
 
 ### Counting what visitors do
 
-`src/lib/humanVisits.ts` lists every action the site counts. `countHumanAction` sends it to Google Analytics and, for some, adds to our own `daily_usage` totals; `countSight` reports places people get stuck, such as a page with no shows. Add new buttons to that list, and keep `src/pages/Privacy.tsx` accurate when what is sent changes.
+`src/lib/humanVisits.ts` lists every action the site counts. `countHumanAction` sends it to Google Analytics and, for some, adds to our own `daily_usage` totals; `countSight` reports what happens to them: places they get stuck, such as a page with no shows, and how a sign-in ended. Add new buttons to that list, and keep `src/pages/Privacy.tsx` accurate when what is sent changes.
 
 Google Analytics and screen recordings (Microsoft Clarity) load only through `src/lib/consent.ts`, which follows the visitor's country (`api/country.ts`). In the US, Analytics is always on. In Europe, the UK or an unknown country it waits for a yes. Elsewhere it is on until turned off. Recordings always wait for a yes, and Global Privacy Control turns both off. `src/lib/consentPanel.ts` asks on arrival, on the plain pages too, and must never suggest a choice that a visitor doesn't have. Never load either another way. Text people type must stay out of page addresses, because recordings and analytics include them.
+
+### When the site breaks
+
+`src/lib/browserErrors.ts` reports errors in our own scripts, and lists that don't load, to the `browser_errors` table. It leaves out what `isCounted` leaves out, and never says who the visitor was. `api/health.ts` gives only their number, and the daily `health-check.yml` workflow fails when there were any in the last day, so GitHub emails. To see them: `select * from public.browser_errors order by hour desc;`
 
 ### Prices
 
@@ -58,7 +66,13 @@ The site shows "Free" or an amount with confidence bars, or "Check venue for pri
 
 ### Dates and places the scraper corrects
 
-`api/_lib/scrapeRules.ts` turns UTC times in page data into New York times, and works out the dates of nights that a page only calls "Mondays" or "1st & 3rd Mondays" (`repeatingDates`). A run such as "Jan 12 - Jan 17" is listed on each night, up to a week; of a longer range only the two days it names (`runDates`). A show that a calendar lists at another venue we know is dropped (`placeCheck`). What we know about single venues, such as a calendar that is years old, is in `api/_lib/venueRules.ts`.
+`api/_lib/scrapeRules.ts` turns UTC times in page data into New York times, and works out the dates of nights that a page only calls "Mondays" or "1st & 3rd Mondays" (`repeatingDates`), or "Wednesday - Saturday". "Live music five days a week" names no day, so it lists nothing (`isGuessedDay`). A run such as "Jan 12 - Jan 17" is listed on each night, up to a week; of a longer range only the two days it names (`runDates`). A show that a calendar lists at another venue we know is dropped (`placeCheck`). What we know about single venues, such as a calendar that is years old, is in `api/_lib/venueRules.ts`.
+
+### Finding places we don't list
+
+The `find-venues` task goes through `api/_lib/nycPlaces.json`: every open bar, club and music space in the city that has a website, from Overture Maps (never Google, whose terms don't allow storing it). It adds a place only when its own site lists a coming music show and gives the address we have. `api/_lib/findVenues.ts` explains the rest. What it added, and the "leads" that name music but list nothing we can read, are in `scrape_logs` under `find_venues`. When every place is done it rests for 30 days. After changing the list, change `LIST`. A place someone names goes near the top of the list, and into `ADD_ANYWAY` once its music is confirmed by hand on its own site. A venue deleted on purpose must go into `EXCLUDED_VENUES`, or it comes back.
+
+A scrape whose homepage shows no calendar looks for one itself, among the page's links and in the site's sitemap (`findShowPages`). Shows in a Google Calendar embedded in a page are read through Google's API (`api/_lib/googleCalendars.ts`), which needs `GOOGLE_CALENDAR_API_KEY` in Trigger.dev.
 
 ### Only music is listed
 
@@ -74,15 +88,28 @@ DJ nights and karaoke count as music. Before a scrape saves its shows, `api/_lib
 
 The Spotify logo follows Spotify's rules: the whole logo, at least 70px wide, never recolored or inside a sentence, green only on pure black or white.
 
+### Shows that repeat
+
+Shows with one name at one venue on two or more dates are one event, whether weekly or six nights in a row. `recurring_events` stores what its dates share (artist, description, type, genre, price, source) once. Each date keeps its row in `events`, whose id saved shows, votes and shared links use, and `own_details` names what that date doesn't share, such as a dearer night.
+
+- Read shows from the views, never details from `events`: `shows` for visitors, `show_details` for the server (it has descriptions).
+- A full write to `events` includes `ALL_ITS_OWN` (`api/_lib/recurring.ts`), so the row counts as it is. After each batch `foldRecurring` moves what is shared. Change only a genre with `setGenres`.
+- Venue pages and search name an event once with its dates (`api/_lib/eventDates.ts`). Lists for one night show it on each night.
+- `unfold_recurring_events()` in the database undoes it, which going back to older code needs.
+
 ### One genre per show
 
-`api/_lib/genres.ts` gives each show its one most likely genre, judged per show and never copied from the venue's other nights. After prices, a scrape opens the pages of shows whose listing names no genre, and a model reads the listing, that page, the act's own website when the calendar links to it (`actSites`), what Wikidata and MusicBrainz say the acts play (`noteGenres` in `api/_lib/performers.ts`), and how the venue describes itself. It must copy the words that show the genre, and `holds` checks that they are there. Without evidence `genres` stays empty and the site shows no genre: "Live music" is never one. Open mic, jam and DJ are a show's type, shown apart from its genre. Spotify is not a source: its API lists no genres and its terms forbid it. The `find-genres` task does the shows that no scrape has judged. It doesn't read venue pages, so the next scrape judges those shows again. After changing the prompt or rules, move `GENRES_SINCE` up. To try a change on a preview, open `/api/cron/performers?dryRun=1&genres=Union+Pool`, which saves nothing.
+`api/_lib/genres.ts` gives each show its one most likely genre, judged per show and never copied from the venue's other nights. After prices, a scrape opens the pages of shows whose listing names no genre, and a model reads the listing, that page, the act's own website when the calendar links to it (`actSites`), what Wikidata and MusicBrainz say the acts play (`noteGenres` in `api/_lib/performers.ts`), and how the venue describes itself. It must copy the words that show the genre, and `holds` checks that they are there. Without evidence `genres` stays empty and the site shows no genre: "Live music" is never one. Open mic, jam and DJ are a show's type, shown apart from its genre. Karaoke gets a genre only from its own name, and "singer-songwriter" in what a source says about an act is a job, not folk or country (`stands`). Spotify is not a source: its API lists no genres and its terms forbid it. The `find-genres` task does the shows that no scrape has judged. It doesn't read venue pages, so the next scrape judges those shows again. After changing the prompt or rules, move `GENRES_SINCE` up. To try a change on a preview, open `/api/cron/performers?dryRun=1&genres=Union+Pool`, which saves nothing.
 
 The one-tap filters are the genres marked `oneTap` in `STYLES` (`src/lib/shows.ts`). The rest are under Filters.
 
 ### Jams checked by hand
 
 `api/_lib/jams.ts` lists jam sessions that repeat and that the scraper can't read, each confirmed on the venue's or host's own page, and the venues we list only for their jams. Every scraper run saves their dates for the next 6 weeks (`saveJams`). A jam on the venue's own calendar replaces ours. A jam not checked again within 90 days (`checked`) stops being listed. Other jam directories are only leads.
+
+### "No proof, no listing" (on trial)
+
+`api/_lib/proof.ts` asks a model for the venue's own words about each show, without telling it what we list, and the code checks that they are on the page and agree with our day, time, price and place. The `check-proof` task runs it twice an hour and changes no listing. Dates and times that stand beside a show's name are found by the code first (`besideNames`), because the model loses its place in long calendars. After changing the rule, move `PROOF_SINCE` up, and every saved page is judged again. It is only a report until Samarth has seen what it would hide. In `scrape_logs`, `page_read` holds the latest page text and raw model answer per venue, to replay a mistake on the real page, and `proof_check` holds what the rule would hold back (`hold`) or leave blank (`blank`).
 
 ### Neighborhoods
 
@@ -102,6 +129,7 @@ The Supabase client is initialized in `src/integrations/supabase/client.ts` usin
 
 - `/`, `/event/...` and `/venue/...?map=1` fill in `app.html`, which then starts the React app.
 - `/venue/...` and topic pages such as `/open-mics/brooklyn` fill in `page.html`: plain HTML with no React, only `src/plainPage.ts` for visit counts.
+- `/venues` fills in `app.html` with every venue that has a show coming up (`api/_lib/venueList.ts`). The app's list and search read the same venues from `/api/listing?venues=1`, on every date for everyone. A new venue joins it and the sitemap by itself with its first show.
 - `api/_lib/topics.ts` decides which topic pages exist and which shows are on them. Free pages stay off until `FREE_IS_RELIABLE` is true.
 - `bun run dev` doesn't run `api/`, so venue links open the app and topic pages aren't there. The same goes for previews with made-up listings.
 - `/venue/...?map=1` ("Open the map" on a venue page) opens the map with that venue picked. The app's own pages, such as `/tonight`, are `noindex` in `vercel.json`: the topic pages are the ones meant for search results.

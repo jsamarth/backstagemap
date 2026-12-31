@@ -10,6 +10,9 @@ const EMPTY = "00000000-0000-4000-8000-0000000000aa";
 test.use({ baseURL: PAGES_URL });
 test.beforeEach(async ({ page }) => {
   await page.route((url) => !["localhost", "127.0.0.1"].includes(url.hostname), (route) => route.abort());
+  // The site drops shows that are over, so the page's clock stays at noon on the seed's date.
+  const night = new Date(Date.now() - 3 * 3_600_000).toLocaleDateString("en-CA", { timeZone: "America/New_York" });
+  await page.clock.setFixedTime(new Date(`${night}T17:00:00Z`));
 });
 
 test.describe("without JavaScript, as many crawlers read it", () => {
@@ -28,6 +31,15 @@ test.describe("without JavaScript, as many crawlers read it", () => {
     await expect(page.getByText(/^BackstageMap lists 3 shows in Brooklyn tonight/)).toBeVisible();
     await page.getByRole("link", { name: "Sample Headliner" }).click();
     await expect(page.getByRole("heading", { level: 1 })).toHaveText("Sample Headliner");
+  });
+
+  test("the list of venues leads to each one, also when its next show is after tonight", async ({ page, request }) => {
+    await page.goto("/venues");
+    await expect(page.getByText(/^BackstageMap lists \d+ live music venues in New York City/)).toBeVisible();
+    await page.getByRole("link", { name: "Test Cellar" }).click();
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Test Cellar");
+    const listed = (await (await request.get("/api/listing?venues=1")).json()) as { name: string }[];
+    expect(listed.map((v) => v.name)).toEqual(expect.arrayContaining(["Test Cafe", "Test Cellar", "Test Club", "Test Loft"]));
   });
 
   test("addresses that don't exist say so", async ({ request }) => {
@@ -83,7 +95,7 @@ test("the homepage still starts the map, and a missing page says so", async ({ p
   await page.goto("/");
   await expect(page.getByRole("region", { name: "Shows" })).toBeVisible();
   // Every page of the app opens by itself too, not only by a click from another one.
-  for (const path of ["/tonight", "/week", "/search", "/saved", "/picks", "/worth-going-out", "/open-mics-and-jams/nyc", "/tonight/jazz"]) {
+  for (const path of ["/tonight", "/week", "/search", "/saved", "/picks", "/worth-going-out", "/venues", "/open-mics-and-jams/nyc", "/tonight/jazz"]) {
     expect((await page.goto(path))!.status(), path).toBe(200);
     await expect(page.getByRole("heading", { level: 1 }), path).toBeVisible();
     await expect(page.getByText("This one's over"), path).toHaveCount(0);
@@ -97,7 +109,7 @@ test("the homepage still starts the map, and a missing page says so", async ({ p
 
 test("the app's lists come from the answer visitors share", async ({ page, request }) => {
   const direct: string[] = [];
-  page.on("request", (r) => r.url().includes("/rest/v1/events") && direct.push(r.url()));
+  page.on("request", (r) => r.url().includes("/rest/v1/shows") && direct.push(r.url()));
   await page.goto("/");
   await expect(page.getByRole("region", { name: "Shows" }).getByRole("link", { name: "Sample Quartet" })).toBeVisible();
   await page.goto("/search");
@@ -140,7 +152,7 @@ test("counts a person opening a show from a plain page", async ({ page }) => {
 test("search engines read the same title before and after the app starts", async ({ page, request }) => {
   await page.goto("/live-music/tonight");
   const show = (await page.getByRole("link", { name: "Sample Quartet" }).getAttribute("href"))!;
-  for (const path of ["/", show]) {
+  for (const path of ["/", "/venues", show]) {
     const served = (await (await request.get(path)).text()).match(/<title>(.*?)<\/title>/)![1].replace(/&#39;/g, "'");
     await page.goto(path);
     await expect(page.getByRole("contentinfo").getByRole("link", { name: "Feedback" }), path).toBeVisible();
@@ -150,7 +162,7 @@ test("search engines read the same title before and after the app starts", async
 
 test("only pages meant for search results can be indexed", async ({ request }) => {
   const robots = async (path: string) => (await request.get(path)).headers()["x-robots-tag"];
-  for (const path of ["/", "/privacy", "/live-music/tonight", "/open-mics/nyc", `/venue/${CELLAR}/test-cellar`]) {
+  for (const path of ["/", "/privacy", "/venues", "/live-music/tonight", "/open-mics/nyc", `/venue/${CELLAR}/test-cellar`]) {
     expect(await robots(path), path).toBeUndefined();
   }
   for (const path of ["/tonight", "/tonight/jazz", "/open-mics-and-jams/nyc", "/saved", "/search"]) {
@@ -160,6 +172,7 @@ test("only pages meant for search results can be indexed", async ({ request }) =
 
 test("the sitemap lists pages with shows and not hidden ones", async ({ request }) => {
   const xml = await (await request.get("/sitemap.xml")).text();
+  expect(xml).toContain("/venues</loc>");
   expect(xml).toContain("/live-music/nyc</loc>");
   expect(xml).toContain("/venue/00000000-0000-4000-8000-0000000000a1/test-cellar</loc>");
   expect(xml).not.toContain("hidden-comedy-hour");
@@ -185,9 +198,40 @@ test("a venue with nothing coming up has a page but isn't in the sitemap", async
   }
 });
 
+test("search finds a venue that has nothing on tonight, and a row's venue name opens its page", async ({ page }) => {
+  const { url, serviceRoleKey } = localSupabase();
+  const admin = createClient(url, serviceRoleKey, { auth: { persistSession: false } });
+  const { data: venue } = await admin
+    .from("venues")
+    .insert({ name: "Café Mañana", address: "9 Sample St, New York, NY", venue_type: "bar", latitude: 40.75, longitude: -73.98 })
+    .select("id")
+    .single();
+  const date = new Date(Date.now() + 3 * 86_400_000).toISOString().slice(0, 10);
+  const { error } = await admin.from("events").insert({ venue_id: venue!.id, event_name: "Later Show", date, time_start: "20:00", event_type: "live_band" });
+  expect(error).toBeNull();
+  try {
+    await page.goto("/search");
+    await page.getByRole("searchbox").fill("cafe manana");
+    await page.getByRole("link", { name: "Café Mañana" }).click();
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Café Mañana");
+    await expect(page.getByRole("link", { name: "Later Show" })).toBeVisible();
+  } finally {
+    await admin.from("venues").delete().eq("id", venue!.id);
+  }
+
+  await page.goto("/");
+  const row = page.getByRole("region", { name: "Shows" }).getByRole("listitem").filter({ hasText: "Sample Quartet" });
+  await row.getByRole("link", { name: "Test Cellar" }).click();
+  await expect(page).toHaveURL(new RegExp(`/venue/${CELLAR}/`));
+  await page.goBack();
+  // Anywhere else in the row still opens the show.
+  await row.getByText("8 PM & 10:30 PM").click({ force: true });
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Sample Quartet");
+});
+
 test("headings stay on one line on a small phone", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 700 });
-  for (const path of ["/live-music/brooklyn", "/live-music/gowanus-red-hook", "/jam-sessions/nyc", `/venue/${CELLAR}/test-cellar`]) {
+  for (const path of ["/venues", "/live-music/brooklyn", "/live-music/gowanus-red-hook", "/jam-sessions/nyc", `/venue/${CELLAR}/test-cellar`]) {
     await page.goto(path);
     await page.evaluate(() => document.fonts.ready);
     const broken = await page.locator("h2").evaluateAll((all) =>
@@ -238,11 +282,24 @@ test("follows a visit from an ad across pages, whatever the cookie answer", asyn
   await page.getByRole("button", { name: "Reject all" }).click();
   await page.getByRole("link", { name: "Sample Quartet" }).click();
   await page.getByRole("link", { name: "Venue listing" }).click();
-  await expect.poll(() => steps).toEqual(["arrived", "show", "ticket"]);
+  await expect.poll(() => steps).toEqual(["arrived", "show", "ticket", "activated"]);
 
   await page.evaluate(() => {
     const visit = JSON.parse(sessionStorage.getItem("backstagemap_ad_visit")!);
     sessionStorage.setItem("backstagemap_ad_visit", JSON.stringify({ ...visit, seconds: 28 }));
   });
   await expect.poll(() => steps.at(-1)).toBe("stayed_30s");
+});
+
+test("a list that doesn't load is reported, and the health check gives the number", async ({ page, request }) => {
+  const errors = async () => (await (await request.get("/api/health")).json()).browserErrorsLastDay;
+  expect(await errors()).toEqual(expect.any(Number));
+
+  await page.addInitScript(() => Object.defineProperty(navigator, "webdriver", { get: () => false }));
+  await page.route("**/api/shows?**", (route) => route.fulfill({ status: 500, body: "down" }));
+  const report = page.waitForRequest("**/rpc/record_browser_error");
+  await page.goto("/tonight");
+  expect((await report).postDataJSON()).toEqual({ p_message: "The shows didn't load", p_place: "", p_page: "/tonight" });
+  await expect(page.getByRole("heading", { name: "We couldn't load the shows" })).toBeVisible();
+  await expect.poll(errors).toBeGreaterThan(0);
 });

@@ -7,6 +7,7 @@ import path from "node:path";
 import account from "../api/account";
 import country from "../api/country";
 import google from "../api/google";
+import health from "../api/health";
 import listing from "../api/listing";
 import seo from "../api/seo";
 import shows from "../api/shows";
@@ -33,6 +34,7 @@ const FUNCTIONS: Record<string, typeof seo> = {
   "/api/account": account,
   "/api/country": country,
   "/api/google": google,
+  "/api/health": health,
   "/api/listing": listing,
   "/api/seo": seo,
   "/api/shows": shows,
@@ -93,6 +95,7 @@ createServer(async (req, res) => {
   const response = Object.assign(res, {
     status: (code: number) => ((res.statusCode = code), response),
     send: (body: string) => (res.end(body), response),
+    json: (body: unknown) => (res.setHeader("Content-Type", "application/json"), res.end(JSON.stringify(body)), response),
   });
   let text = "";
   for await (const chunk of req) text += chunk;

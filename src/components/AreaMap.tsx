@@ -6,6 +6,7 @@ import ReactMap, { Marker, type MapRef } from "react-map-gl/maplibre";
 import { Link } from "react-router-dom";
 import "maplibre-gl/dist/maplibre-gl.css";
 import { useToast } from "@/hooks/use-toast";
+import type { Coordinates } from "@/lib/distances";
 import { countShows } from "@/lib/eventFormat";
 import { countHumanAction } from "@/lib/humanVisits";
 import { boundsOf, mapStyle, type AreaShapes } from "@/lib/mapStyle";
@@ -19,9 +20,13 @@ interface AreaMapProps {
   /** Venues with nothing on in `shows`, drawn small. */
   quietVenues: Venue[];
   areas: string[];
+  /** Full neighborhood totals in a bounded preview. Venue pins still show only the preview rows. */
+  previewAreaCounts?: [string, number][];
   onPickArea: (area: string) => void;
   venueId: string | null;
   onPickVenue: (id: string) => void;
+  locateRequest?: number;
+  onLocationSelect?: (position: Coordinates) => void;
 }
 
 const NYC = { latitude: 40.7235, longitude: -73.965, zoom: 11.6 };
@@ -48,13 +53,22 @@ function namesThatFit(map: MapRef, venues: { id: string; name: string; lng: numb
   return fits;
 }
 
-export function AreaMap({ shows, quietVenues, areas, onPickArea, venueId, onPickVenue }: AreaMapProps) {
+export function AreaMap({ shows, quietVenues, areas, onPickArea, venueId, onPickVenue, previewAreaCounts, locateRequest = 0, onLocationSelect }: AreaMapProps) {
   const { resolvedTheme } = useTheme();
   const { toast } = useToast();
   const mapRef = useRef<MapRef>(null);
   const [ready, setReady] = useState(false);
   const [zoom, setZoom] = useState(NYC.zoom);
   const [named, setNamed] = useState<Set<string>>(new Set());
+  const [namedAreas, setNamedAreas] = useState<Set<string>>(new Set());
+  const locatedRequest = useRef(locateRequest);
+  const locationSelection = useRef(onLocationSelect);
+  const selectedAreas = useRef(areas);
+  const skipAreaReset = useRef(false);
+  useEffect(() => {
+    locationSelection.current = onLocationSelect;
+    selectedAreas.current = areas;
+  }, [onLocationSelect, areas]);
   const [creditsOpen, setCreditsOpen] = useState(false);
   const [here, setHere] = useState<{ latitude: number; longitude: number } | null>(null);
 
@@ -65,7 +79,7 @@ export function AreaMap({ shows, quietVenues, areas, onPickArea, venueId, onPick
   });
 
   const venues = useMemo(() => byVenue(shows), [shows]);
-  const counts = useMemo(() => new Map(areaCounts(shows)), [shows]);
+  const counts = useMemo(() => new Map(previewAreaCounts ?? areaCounts(shows)), [shows, previewAreaCounts]);
   const style = useMemo(
     () => (shapes ? mapStyle(resolvedTheme === "dark" ? "dark" : "light", shapes, counts, areas) : null),
     [shapes, resolvedTheme, counts, areas],
@@ -80,23 +94,36 @@ export function AreaMap({ shows, quietVenues, areas, onPickArea, venueId, onPick
       const sum = sums.get(area) ?? { lng: 0, lat: 0, n: 0 };
       sums.set(area, { lng: sum.lng + venue.longitude, lat: sum.lat + venue.latitude, n: sum.n + 1 });
     }
+    if (previewAreaCounts && shapes) return [...counts].flatMap(([area, count]) => {
+      // A neighborhood without a sampled show still has a discoverable area pin, not a made-up venue pin.
+      const box = boundsOf(shapes, [area]);
+      return box ? [{ area, lng: (box[0] + box[2]) / 2, lat: (box[1] + box[3]) / 2, count }] : [];
+    });
     return [...sums].map(([area, { lng, lat, n }]) => ({ area, lng: lng / n, lat: lat / n, count: counts.get(area) ?? 0 }));
-  }, [venues, counts]);
+  }, [venues, counts, previewAreaCounts, shapes]);
 
   const close = zoom >= VENUE_ZOOM;
-  const venuePins = venues.filter(({ shows }) => {
+  const venuePins = useMemo(() => venues.filter(({ shows }) => {
     const area = areaOf(shows[0]);
     return close || !area || areas.includes(area);
-  });
+  }), [venues, close, areas]);
+
+  const visibleAreaPins = useMemo(() => close && !previewAreaCounts ? [] : areaPins.filter(({ area }) => !areas.includes(area)), [close, areaPins, areas, previewAreaCounts]);
 
   const nameVenues = useCallback(() => {
     const map = mapRef.current;
     if (!map) return;
     const pins = venuePins.map(({ venue }) => ({ id: venue.id, name: venue.name, lng: venue.longitude, lat: venue.latitude }));
     pins.sort((a, b) => Number(b.id === venueId) - Number(a.id === venueId));
-    const next = namesThatFit(map, pins);
-    setNamed((prev) => (prev.size === next.size && [...next].every((id) => prev.has(id)) ? prev : next));
-  }, [venuePins, venueId]);
+    // Neighborhood labels are optional, but all numbered pins remain. Reserve space for every
+    // visible pin and give the busiest neighborhoods first choice of label space.
+    const neighborhoods = [...visibleAreaPins].sort((a, b) => b.count - a.count).map(({ area, lng, lat }) => ({ id: area, name: area, lng, lat }));
+    const next = namesThatFit(map, [...pins, ...neighborhoods]);
+    const nextVenues = new Set(pins.filter(({ id }) => next.has(id)).map(({ id }) => id));
+    const nextAreas = new Set(neighborhoods.filter(({ id }) => next.has(id)).map(({ id }) => id));
+    setNamed((prev) => (prev.size === nextVenues.size && [...nextVenues].every((id) => prev.has(id)) ? prev : nextVenues));
+    setNamedAreas((prev) => (prev.size === nextAreas.size && [...nextAreas].every((id) => prev.has(id)) ? prev : nextAreas));
+  }, [venuePins, venueId, visibleAreaPins]);
   useEffect(() => {
     if (ready) nameVenues();
   }, [ready, nameVenues]);
@@ -108,6 +135,12 @@ export function AreaMap({ shows, quietVenues, areas, onPickArea, venueId, onPick
     const map = mapRef.current;
     if (!ready || !map || !shapes || shownKey.current === pickedKey) return;
     shownKey.current = pickedKey;
+    // An accepted Near me request has already centered the map more precisely than the city reset.
+    if (!pickedKey && skipAreaReset.current) {
+      skipAreaReset.current = false;
+      return;
+    }
+    skipAreaReset.current = false;
     const box = boundsOf(shapes, areas);
     if (box) map.fitBounds(box, { padding: 48, maxZoom: 15.5, duration: 900 });
     else map.flyTo({ center: [NYC.longitude, NYC.latitude], zoom: window.innerWidth < 768 ? PHONE_ZOOM : NYC.zoom, duration: 900 });
@@ -128,21 +161,42 @@ export function AreaMap({ shows, quietVenues, areas, onPickArea, venueId, onPick
     (asked: boolean) => {
       navigator.geolocation.getCurrentPosition(
         ({ coords }) => {
-          setHere({ latitude: coords.latitude, longitude: coords.longitude });
-          if (asked) mapRef.current?.flyTo({ center: [coords.longitude, coords.latitude], zoom: 14 });
+          const position = { latitude: coords.latitude, longitude: coords.longitude };
+          setHere(position);
+          if (asked) {
+            mapRef.current?.flyTo({ center: [coords.longitude, coords.latitude], zoom: 14 });
+            skipAreaReset.current = !!locationSelection.current && selectedAreas.current.length > 0;
+            locationSelection.current?.(position);
+          }
         },
-        () => {
+        (error) => {
           if (!asked) return;
           toast({
-            title: "Location access denied",
-            description: "Enable location access in your browser settings.",
+            title: error.code === 1 ? "Location access denied" : "Couldn't find your location",
+            description: error.code === 1 ? "Enable location access in your browser settings." : "Try again when your location is available.",
             variant: "destructive",
           });
         },
+        { timeout: 10_000, maximumAge: 30_000 },
       );
     },
     [toast],
   );
+
+  const centerMe = useCallback(() => {
+    if (!navigator.geolocation) return;
+    if (here) {
+      mapRef.current?.flyTo({ center: [here.longitude, here.latitude], zoom: 14 });
+      skipAreaReset.current = !!locationSelection.current && selectedAreas.current.length > 0;
+      locationSelection.current?.(here);
+    } else findMe(true);
+  }, [here, findMe]);
+
+  useEffect(() => {
+    if (locateRequest === locatedRequest.current) return;
+    locatedRequest.current = locateRequest;
+    centerMe();
+  }, [locateRequest, centerMe]);
 
   // Shows the dot straight away for visitors who already allowed it. Never asks by itself.
   useEffect(() => {
@@ -187,11 +241,8 @@ export function AreaMap({ shows, quietVenues, areas, onPickArea, venueId, onPick
             if (area && counts.has(area) && !areas.includes(area)) onPickArea(area);
           }}
         >
-          {!close &&
-            areaPins
-              .filter(({ area }) => !areas.includes(area))
-              .map(({ area, lng, lat, count }) => (
-                <Marker key={area} longitude={lng} latitude={lat} anchor="center">
+          {visibleAreaPins.map(({ area, lng, lat, count }) => (
+                <Marker key={area} longitude={lng} latitude={lat} anchor="left" offset={[-18, 0]} style={{ zIndex: namedAreas.has(area) ? 2 : 1 }}>
                   <button
                     type="button"
                     title={area}
@@ -200,11 +251,12 @@ export function AreaMap({ shows, quietVenues, areas, onPickArea, venueId, onPick
                       e.stopPropagation();
                       onPickArea(area);
                     }}
-                    className="grid min-h-9 min-w-9 place-items-center md:min-h-11 md:min-w-11"
+                    className="flex min-h-11 items-center"
                   >
-                    <span className="min-w-6 bg-foreground px-1 text-center text-base font-extrabold leading-6 text-background stretch-tight md:min-w-[30px] md:px-1.5 md:text-xl md:leading-[30px]">
-                      {count}
+                    <span className="grid min-w-9 place-items-center">
+                      <span className="min-w-6 border-2 border-background bg-foreground px-1 text-center text-base font-extrabold leading-6 text-background stretch-tight md:min-w-[30px] md:px-1.5 md:text-xl md:leading-[30px]">{count}</span>
                     </span>
+                    {namedAreas.has(area) && <span aria-hidden className="-ml-0.5 whitespace-nowrap border border-soft bg-background/95 px-1.5 py-0.5 text-[11px] font-semibold leading-tight text-foreground shadow-sm md:text-xs">{area}</span>}
                   </button>
                 </Marker>
               ))}
@@ -292,7 +344,7 @@ export function AreaMap({ shows, quietVenues, areas, onPickArea, venueId, onPick
           <button
             type="button"
             aria-label="Center on my location"
-            onClick={() => (here ? mapRef.current?.flyTo({ center: [here.longitude, here.latitude], zoom: 14 }) : findMe(true))}
+            onClick={centerMe}
             className={control}
           >
             <LocateFixed className="size-5" aria-hidden />

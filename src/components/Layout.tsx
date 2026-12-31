@@ -1,4 +1,4 @@
-import { useEffect, type CSSProperties } from "react";
+import { useEffect, useLayoutEffect, useRef, type CSSProperties } from "react";
 import { useTheme } from "next-themes";
 import { Bookmark, CalendarDays, Clock, Contrast, Map as MapIcon, Search, Star, User, type LucideIcon } from "lucide-react";
 import { Link, NavLink, Outlet, useLocation, useNavigationType, useSearchParams } from "react-router-dom";
@@ -11,7 +11,7 @@ import { useAccount } from "@/hooks/useAccount";
 import { useSite } from "@/hooks/useSite";
 import { useToast } from "@/hooks/use-toast";
 import { SIGN_IN_ON } from "@/lib/account";
-import { clearGoogleCookies } from "@/lib/consent";
+import { clearGoogleCookies, recordPageView } from "@/lib/consent";
 import { startChoices } from "@/lib/consentPanel";
 import { setCounted } from "@/lib/humanVisits";
 import { GUIDES } from "@/lib/shows";
@@ -24,7 +24,8 @@ const NAV = [
   { to: "/tonight", label: "Tonight" },
   { to: "/week", label: "This week" },
   { to: JAMS.path, label: "Open mics", more: " and jams" },
-  { to: "/picks", label: "Picks for you" },
+  { to: "/venues", label: "Venues" },
+  { to: "/picks", label: "Picks", more: " for you" },
 ];
 
 const TABS: { to: string; label: string; Icon: LucideIcon }[] = [
@@ -36,6 +37,7 @@ const TABS: { to: string; label: string; Icon: LucideIcon }[] = [
 ];
 
 const FOOTER = [
+  { to: "/venues", label: "All venues" },
   { to: JAMS.path, label: "Open mics and jams" },
   { to: FREE_BROOKLYN.path, label: "Free in Brooklyn tonight" },
   { to: "/worth-going-out", label: "Worth going out for" },
@@ -52,7 +54,7 @@ function Header() {
   const other = resolvedTheme === "dark" ? "light" : "dark";
 
   return (
-    <header className="sticky top-0 z-30 flex h-[--top] items-center gap-2 border-b bg-background px-4 md:gap-4 lg:px-7 xl:gap-7">
+    <header className="sticky top-0 z-30 flex h-[--top] items-center gap-2 border-b border-soft bg-background px-4 md:gap-4 lg:px-7 xl:gap-7">
       <Link to="/" className="flex min-h-11 flex-none items-center gap-2.5 whitespace-nowrap text-lg font-bold max-[359px]:gap-1.5 max-[359px]:text-base">
         <img src="/logo-no-bg.png" alt="" className="size-8 object-contain" />
         <span className="max-[1099px]:md:sr-only max-[419px]:w-min max-[419px]:whitespace-normal max-[419px]:leading-[1.1]">Backstage Map</span>
@@ -73,7 +75,7 @@ function Header() {
             }
           >
             {label}
-            {more && <span className="whitespace-pre max-lg:hidden">{more}</span>}
+            {more && <span className="whitespace-pre max-[1399px]:hidden">{more}</span>}
           </NavLink>
         ))}
       </nav>
@@ -182,15 +184,33 @@ function useLinkOptions() {
 }
 
 export function Layout() {
-  const { pathname } = useLocation();
+  const { pathname, key } = useLocation();
   const { sheet } = useSite();
   useLinkOptions();
   useEffect(() => void startChoices(true), []);
+  useEffect(() => recordPageView(), [pathname]);
   const how = useNavigationType();
+  const positions = useRef(new Map<string, number>());
+  const previousPath = useRef<string | null>(null);
   useEffect(() => {
-    // Going back keeps the place in the list.
-    if (how !== "POP") window.scrollTo(0, 0);
-  }, [pathname, how]);
+    const old = window.history.scrollRestoration;
+    window.history.scrollRestoration = "manual";
+    return () => { window.history.scrollRestoration = old; };
+  }, []);
+  useLayoutEffect(() => {
+    const remembered = positions.current.get(key);
+    if (how === "POP" && remembered !== undefined) window.scrollTo(0, remembered);
+    else if (previousPath.current !== pathname) window.scrollTo(0, 0);
+    previousPath.current = pathname;
+    // Record the place in each list, so Back to results does not jump to its first item.
+    const remember = () => {
+      if (positions.current.size >= 40 && !positions.current.has(key)) positions.current.delete(positions.current.keys().next().value!);
+      positions.current.set(key, window.scrollY);
+    };
+    remember();
+    window.addEventListener("scroll", remember, { passive: true });
+    return () => window.removeEventListener("scroll", remember);
+  }, [pathname, key, how]);
 
   return (
     <div

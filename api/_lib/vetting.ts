@@ -6,7 +6,7 @@
 import type OpenAI from "openai";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { jamNames } from "./jams.js";
-import { fetchAll } from "./listings.js";
+import { fetchAll, fetchOfVenues } from "./listings.js";
 import { genresIn, isNotAShow } from "./listingFacts.js";
 import { isMusicVenue } from "./musicVenues.js";
 
@@ -57,8 +57,11 @@ const NAME_MATCH = /^Not a music show\. Evidence: /;
 const SURE_MUSIC =
   /\b(?:live (?:music|band|jazz)|karaoke|djs?|open decks|jam session|open jam|piano bar|seisi[uú]n|(?:big |house )?band|trio|quartet|quintet|sextet|nonet|orchestra|philharmonic|album release|record release)\b/i;
 
-/** Performers checked by hand that the model takes for musicians: three comedians and a former CIA officer. */
-const NOT_MUSICIANS = /\b(?:geoffrey asmus|john kiriakou|timmy no brakes|zainab johnson)\b/i;
+/** Performers checked by hand that the model takes for musicians: five comedians and a former CIA officer. */
+const NOT_MUSICIANS = /\b(?:geoffrey asmus|jay jurden|john kiriakou|shitzprobe|timmy no brakes|wally baram|zainab johnson)\b/i;
+
+/** Shows checked by hand that aren't music, though their names don't say so: improv, drag, variety and storytelling. */
+const NOT_MUSIC_SHOWS = /^(?:haus jam|red lantern district|paper kraine|isaac oliver\b.*)$/i;
 
 /**
  * Earlier answers that stand. Asked again, the model sometimes takes a comedian it knew for an act.
@@ -91,6 +94,7 @@ export function vetReason(show: Candidate, kind: string, words: string | null, a
   const because = (what: string) => `${PREFIX}${what.replace(/_/g, " ")}${words ? ` ("${words}")` : ""}`.slice(0, 300);
   if (isNotAShow(show.event_name)) return because("not a show");
   if (NOT_MUSICIANS.test(show.event_name)) return because("not a musician");
+  if (NOT_MUSIC_SHOWS.test(show.event_name.trim())) return because("theater or variety");
   const isSure = SURE_MUSIC.test(show.event_name) || (show.notes ?? []).length > 0;
   const isMusic = (MUSIC_KINDS as readonly string[]).includes(kind);
   if ((isMusic || kind === "unclear") && !isSure && SETTLED.test(show.hidden_reason ?? "")) return show.hidden_reason!;
@@ -201,6 +205,7 @@ export async function vetShows(
       },
       { timeout: 30_000, maxRetries: 1 },
     );
+    console.info(JSON.stringify({ workflow: "scrape", stage: "vet_model", venue: venueName, model: MODEL, candidates: chunk.length, usage: completion.usage }));
     const call = completion.choices[0]?.message?.tool_calls?.[0];
     let said: unknown = null;
     try {
@@ -260,7 +265,7 @@ type SavedShow = Candidate & {
 
 const LOG_DAYS = 40;
 /** Move this up after changing the prompt or the rules, to vet every venue again. */
-const RULES_SINCE = "2026-12-28T21:12:00.000Z";
+const RULES_SINCE = "2026-12-29T22:30:00.000Z";
 
 /**
  * Vets the shows of venues whose last scrape wasn't fully vetted: those scraped before this step
@@ -274,18 +279,7 @@ export async function vetBacklog(
 ) {
   const began = Date.now();
   const since = new Date(began - LOG_DAYS * 86_400_000).toISOString();
-  const [shows, venues, logs] = await Promise.all([
-    fetchAll<SavedShow>((from, to) =>
-      supabase
-        .from("events")
-        .select(
-          "id, venue_id, event_name, artist_name, event_type, description, hidden_reason, event_performers(performers(kind, description))",
-        )
-        .gte("date", today)
-        .order("id")
-        .range(from, to)
-        .returns<SavedShow[]>(),
-    ),
+  const [venues, logs] = await Promise.all([
     fetchAll<{ id: string; name: string; extracted_at: string | null }>((from, to) =>
       supabase.from("venues").select("id, name, extracted_at").order("id").range(from, to),
     ),
@@ -301,17 +295,30 @@ export async function vetBacklog(
     ),
   ]);
   const vettedAt = new Map(logs.map((l) => [l.venue_id, Date.parse(l.created_at)]));
+  const isDue = (v: { id: string; extracted_at: string | null }) => {
+    const vetted = vettedAt.get(v.id);
+    return vetted === undefined || vetted < Date.parse(v.extracted_at ?? RULES_SINCE) || vetted < Date.parse(RULES_SINCE);
+  };
+  const maybeDue = venues.filter(isDue);
+  const shows = await fetchOfVenues<SavedShow>(maybeDue.map((v) => v.id), (ids, from, to) =>
+    supabase
+      .from("show_details")
+      .select(
+        "id, venue_id, event_name, artist_name, event_type, description, hidden_reason, event_performers(performers(kind, description))",
+      )
+      .in("venue_id", ids)
+      .gte("date", today)
+      .order("id")
+      .range(from, to)
+      .returns<SavedShow[]>(),
+  );
   const byVenue = new Map<string, SavedShow[]>();
   for (const show of shows) {
     // Jams checked by hand don't need it.
     if (jamNames(show.venue_id).includes(show.event_name)) continue;
     byVenue.set(show.venue_id, [...(byVenue.get(show.venue_id) ?? []), show]);
   }
-  const isDue = (v: { id: string; extracted_at: string | null }) => {
-    const vetted = vettedAt.get(v.id);
-    return vetted === undefined || vetted < Date.parse(v.extracted_at ?? RULES_SINCE) || vetted < Date.parse(RULES_SINCE);
-  };
-  const due = venues.filter((v) => byVenue.has(v.id) && isDue(v));
+  const due = maybeDue.filter((v) => byVenue.has(v.id));
 
   const summary = { due: due.length, vetted: 0, failed: 0, hidden: [] as string[], shown: [] as string[] };
   const queue = [...due];
@@ -350,8 +357,10 @@ export async function vetBacklog(
             if (error) throw new Error(error.message);
           }
         }
-        await recordVetting(supabase, venue.id, new Date(began).toISOString());
-        summary.vetted++;
+        if (rows.every((r) => reasons.has(r.event_name))) {
+          await recordVetting(supabase, venue.id, new Date(began).toISOString());
+          summary.vetted++;
+        } else summary.failed++;
       } catch (err) {
         summary.failed++;
         console.warn(`[vetting] ${venue.name}: ${(err as Error).message}`);

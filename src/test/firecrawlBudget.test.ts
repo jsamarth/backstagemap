@@ -58,7 +58,7 @@ describe("getPageText", () => {
 
   it("doesn't call Firecrawl once the allowance is spent", async () => {
     vi.stubEnv("FIRECRAWL_API_KEY", "key");
-    const fetchMock = vi.fn(async () => html("Loading"));
+    const fetchMock = vi.fn(async (_input: RequestInfo | URL) => html("Loading"));
     vi.stubGlobal("fetch", fetchMock);
     await expect(getPageText(fakeDb(30).client, "https://venue.test")).rejects.toBeInstanceOf(FirecrawlBudgetError);
     // The site was asked for its robots.txt and the page; Firecrawl was not called.

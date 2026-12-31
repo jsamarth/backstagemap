@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { forgetRobots } from "../../api/_lib/robots";
 import { findPrices } from "../../api/_lib/pipeline";
 import { cleanEvents, showKey, type ExtractedEvent } from "../../api/_lib/scrapeRules";
-import { houseRules, housePrice, infoPages, namesDate, showPages, showsToCheck, soldElsewhere, weekdaysIn, withSavedPrice } from "../../api/_lib/showPrices";
+import { houseRules, housePrice, houseMinimum, explicitHouseMinimumLines, priceFromShowPage, infoPages, namesDate, showPages, showsToCheck, soldElsewhere, weekdaysIn, withSavedPrice } from "../../api/_lib/showPrices";
 
 const TODAY = "2026-12-26";
 const NOW = new Date("2026-12-26T22:00:00Z");
@@ -81,6 +81,21 @@ describe("prices for every show", () => {
   it("doesn't take one show's price for every show's", () => {
     for (const line of ["$15 cover", "Fri Jan 8 $15"]) expect(houseRules([line], line), line).toEqual([]);
     expect(houseRules(["$35 per person + 2 drink minimum, Sunday thru Thursday."], "$35 per person + 2 drink minimum, Sunday thru Thursday.")).toHaveLength(1);
+  });
+  it("handles mandatory minimum-only venue rules without replacing admission", () => {
+    const line = "All shows require one drink minimum";
+    const rules = houseRules(explicitHouseMinimumLines(line), line);
+    const priced = show("A", "2027-01-02", { price_type: "ticketed", price_amount: 20 });
+    expect(houseMinimum(priced, rules)).toEqual({ minimum_spend_required: true, minimum_spend_amount: null });
+    expect(housePrice(priced, rules)).toBeNull();
+  });
+  it("scopes a show-page minimum to the show and retains verified admission", () => {
+    const event = show("Alpha Band", "2027-01-02", { price_type: "ticketed", price_amount: 15, price_confidence: "high" });
+    const text = "Alpha Band\nSat Jan 2\nOne drink minimum\nBeta Band\nSat Jan 2\n$20 food/drink minimum";
+    const result = priceFromShowPage({ event, text, otherNames: ["Beta Band"] }, "One drink minimum");
+    expect(result).toMatchObject({ price_type: "ticketed", price_amount: 15, minimum_spend_required: true, minimum_spend_amount: null });
+    const noMinimum = "Alpha Band\nSat Jan 2\nBeta Band\nSat Jan 2\n$20 food/drink minimum";
+    expect(priceFromShowPage({ event, text: noMinimum, otherNames: ["Beta Band"] }, "$20 food/drink minimum")).toBeNull();
   });
   it("reads weekdays", () => {
     expect([...weekdaysIn("Fri-Sun")!]).toEqual([5, 6, 0]);

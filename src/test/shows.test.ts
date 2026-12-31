@@ -41,8 +41,14 @@ describe("times of day", () => {
   it("puts every show in one column", () => {
     const shows = ["14:00:00", "18:30:00", "22:00:00", "23:30:00", "01:00:00", null].map((time_start) => show({ time_start }));
     const { columns, untimed } = hourColumns(shows);
-    expect(columns.map((c) => [c.hour, c.shows.length])).toEqual([[14, 1], [18, 1], [19, 0], [20, 0], [21, 0], [22, 1], [23, 2]]);
+    expect(columns.map((c) => [c.hour, c.shows.length])).toEqual([[14, 1], [18, 1], [22, 1], [23, 2]]);
     expect(untimed).toHaveLength(1);
+  });
+
+  it("opens a time of day at its first hour with a show", () => {
+    const { columns } = hourColumns([show({ time_start: "19:30:00" }), show({ time_start: "20:00:00" })]);
+    expect(columns.map((c) => [c.hour, c.opens])).toEqual([[19, "evening"], [20, undefined]]);
+    expect(hourColumns([show({ time_start: null })]).columns).toEqual([]);
   });
 });
 

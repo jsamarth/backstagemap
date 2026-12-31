@@ -1,6 +1,7 @@
 // The pages people search for ("open mics in Brooklyn"): which ones exist, and which shows
 // belong on each. Pure code, so the site, the sitemap and the tests all agree.
 
+import { isActuallyFree } from "./listingFacts.js";
 import { NEIGHBORHOODS } from "./neighborhoods.js";
 import { nightOrder } from "./nights.js";
 import { addDays } from "./scrapeRules.js";
@@ -148,7 +149,7 @@ export const KINDS: Kind[] = [
     note: "Free means no cover or ticket. Some venues still ask you to buy a drink.",
     neighborhoods: true,
     weeks: 2,
-    matches: (e) => e.price_type === "free",
+    matches: isActuallyFree,
   },
   {
     slug: "open-mics",

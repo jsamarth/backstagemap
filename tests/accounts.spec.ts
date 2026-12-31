@@ -63,28 +63,47 @@ test("the server gives later nights only to someone signed in, and never shares 
   expect(counts[day(-1)]).toBeUndefined();
 });
 
-test("without an account tonight is open and later nights ask for one", async ({ page }) => {
+test("public previews are filtered server-side and bounded, including private searches", async ({ request }) => {
+  const path = `/api/shows?preview=1&from=${day(1)}&to=${day(30)}`;
+  const response = await request.get(path);
+  expect(response.status()).toBe(200);
+  const body = await response.json();
+  expect(body.shows.map((s) => s.event_name)).toContain("Tomorrow Session");
+  expect(body.counts[day(1)]).toBe(1);
+  expect(body.shows.every((s) => s.date <= day(6))).toBeTruthy();
+  for (const night of new Set(body.shows.map((s) => s.date))) {
+    expect(body.shows.filter((s) => s.date === night).length).toBeLessThanOrEqual(3);
+  }
+  const search = await request.post(path, { data: { search: "tomorrow session" } });
+  expect(search.headers()["cache-control"]).toBe("private, no-store");
+  expect((await search.json()).shows.map((s) => s.event_name)).toEqual(["Tomorrow Session"]);
+  expect((await request.get(path + "&options=" + encodeURIComponent(JSON.stringify({ search: "session" })))).status()).toBe(400);
+  const none = await request.get(`/api/shows?preview=1&from=${day(7)}`);
+  expect((await none.json()).shows).toEqual([]);
+});
+
+test("without an account tonight is open and later nights show previews", async ({ page }) => {
   await page.goto("/");
   await expect(main(page).getByRole("link", { name: "Sample Quartet" })).toBeVisible();
   await expect(google(page)).toHaveCount(0);
 
   await night(page, 1).click();
-  await expect(page.getByRole("heading", { name: "Sign in to see tomorrow" })).toBeVisible();
-  await expect(main(page).getByText("1 show listed on", { exact: false })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Unlock the full lineup for tomorrow" })).toBeVisible();
+  await expect(main(page).getByText("1 show matching", { exact: false }).first()).toBeVisible();
   await expect(google(page)).toBeVisible();
-  await expect(page.getByText("Tomorrow Session")).toHaveCount(0);
+  await expect(page.getByText("Tomorrow Session")).toBeVisible();
   await night(page, 0).click();
   await expect(main(page).getByRole("link", { name: "Sample Quartet" })).toBeVisible();
 
   await page.goto("/week");
   await expect(main(page).getByText("Sample Quartet")).toBeVisible();
-  await expect(main(page).getByRole("button", { name: "Sign in to see them" })).toHaveCount(6);
-  await main(page).getByRole("button", { name: "Sign in to see them" }).first().click();
+  await expect(main(page).getByRole("button", { name: /Sign in to see them|Unlock full lineup/ })).toHaveCount(6);
+  await main(page).getByRole("button", { name: "Unlock full lineup" }).first().click();
   await expect(page.getByRole("dialog", { name: "Sign in to see every night" })).toBeVisible();
 
   await page.goto("/search");
   await page.getByRole("searchbox").fill("session");
-  await expect(main(page).getByText("Nothing on tonight matches that", { exact: false })).toBeVisible();
+  await expect(main(page).getByText("Tomorrow Session")).toBeVisible();
   await expect(page.getByRole("heading", { name: "Search every coming night" })).toBeVisible();
 
   await page.goto("/open-mics-and-jams/nyc");
@@ -94,11 +113,18 @@ test("without an account tonight is open and later nights ask for one", async ({
   await expect(page.getByRole("heading", { name: "See a pick for every night" })).toBeVisible();
 });
 
-test("a link to a later night asks too, and one with filters opens on tonight", async ({ page }) => {
+test("a link to a later night previews it, and a filtered link preserves its filters", async ({ page }) => {
   await page.goto(`/tonight?night=${day(1)}`);
-  await expect(page.getByRole("heading", { name: "Sign in to see tomorrow" })).toBeVisible();
-  await page.goto("/week?styles=classical");
+  await expect(page.getByRole("heading", { name: "Unlock the full lineup for tomorrow" })).toBeVisible();
+  await page.goto("/week?styles=jazz");
   await expect(main(page).getByText("Sample Quartet")).toBeVisible();
+  await expect(main(page).getByText("Showing: Jazz.")).toBeVisible();
+  await page.goto("/week?styles=classical");
+  await expect(main(page).getByText("Showing: Classical.")).toBeVisible();
+  // No night has any, so none is mentioned and nobody is asked to sign in for them.
+  await expect(main(page).getByRole("heading", { name: "Nothing matches all of that" })).toBeVisible();
+  await expect(main(page).getByText("Sample Quartet")).toHaveCount(0);
+  await expect(main(page).getByRole("button", { name: /Sign in to see them|Unlock full lineup/ })).toHaveCount(0);
 });
 
 test("a show or venue page opens for everyone on any date", async ({ page }) => {
@@ -122,7 +148,19 @@ async function playGoogle(page: Page, answer: (asked: URLSearchParams) => Record
   return asked;
 }
 
+/** What the site told Google Analytics about signing in. Call countAsPerson first. */
+const signInEvents = (page: Page) =>
+  page.evaluate(() =>
+    ((window as unknown as { dataLayer?: IArguments[] }).dataLayer ?? []).filter((a) => a[0] === "event" && /^(finish_sign_in|sign_in_cancelled|sign_in_failed)$/.test(a[1])).map((a) => a[1]),
+  );
+const countAsPerson = (page: Page) =>
+  page.addInitScript(() => {
+    Object.defineProperty(navigator, "webdriver", { get: () => false });
+    localStorage.setItem("backstagemap_choices", JSON.stringify({ analytics: true, recordings: false }));
+  });
+
 test("signing in with Google returns to the same night, now open", async ({ page }) => {
+  await countAsPerson(page);
   const session = await newSession();
   const asked = await playGoogle(page, (p) => ({ code: "one-time", state: p.get("state")! }));
   const traded: Record<string, string>[] = [];
@@ -142,6 +180,7 @@ test("signing in with Google returns to the same night, now open", async ({ page
   await expect(main(page).getByText("Tomorrow Session")).toBeVisible();
   await expect(page).toHaveURL("/tonight");
   await expect(page.getByRole("status").getByText("You're signed in", { exact: true })).toBeVisible();
+  await expect.poll(() => signInEvents(page), "once, and only on the way back").toEqual(["finish_sign_in"]);
 
   const hash = (text: string, as: "hex" | "base64url") => createHash("sha256").update(text).digest(as);
   expect(asked).toHaveLength(1);
@@ -162,6 +201,7 @@ test("signing in with Google returns to the same night, now open", async ({ page
 });
 
 test("changing your mind, or an answer that isn't ours, signs nobody in", async ({ page }) => {
+  await countAsPerson(page);
   let sent = 0;
   await page.route("**/api/google", (route) => (sent++, route.fulfill({ json: { token: "x" } })));
   let answer: Record<string, string> = { error: "access_denied" };
@@ -175,24 +215,26 @@ test("changing your mind, or an answer that isn't ours, signs nobody in", async 
   };
   await start();
   await expect(page.getByText("Sign-in didn't work")).toHaveCount(0);
+  await expect.poll(() => signInEvents(page), "changing your mind is a cancellation, not a failure").toEqual(["sign_in_cancelled"]);
   answer = { code: "stolen", state: "someone else's" };
   await start();
   await expect(page.getByRole("status").getByText("Sign-in didn't work", { exact: true })).toBeVisible();
+  await expect.poll(() => signInEvents(page)).toEqual(["sign_in_failed"]);
   // Opened by hand, the address does nothing.
   await page.goto("/signed-in?code=x&state=y");
   await expect(page).toHaveURL("/");
   expect(sent).toBe(0);
 });
 
-test("signs out, and closes the later nights again", async ({ page }) => {
+test("signs out, and returns the later nights to previews", async ({ page }) => {
   const { user } = await signIn(page);
   await page.goto("/week");
   await expect(main(page).getByText("Tomorrow Session")).toBeVisible();
   await page.getByRole("button", { name: "Your account" }).click();
   await expect(page.getByRole("dialog").getByText(user.email!)).toBeVisible();
   await page.getByRole("button", { name: "Sign out" }).click();
-  await expect(main(page).getByRole("button", { name: "Sign in to see them" })).toHaveCount(6);
-  await expect(page.getByText("Tomorrow Session")).toHaveCount(0);
+  await expect(main(page).getByRole("button", { name: /Sign in to see them|Unlock full lineup/ })).toHaveCount(6);
+  await expect(page.getByText("Tomorrow Session")).toBeVisible();
 });
 
 const savedInAccount = async (userId: string) =>
@@ -266,7 +308,7 @@ test("a show saved and unsaved at once stays unsaved, and a failed save says so"
 test("a session the server refuses falls back to tonight", async ({ page }) => {
   await signIn(page, { access_token: `${(await newSession()).access_token.slice(0, -4)}AAAA` });
   await page.goto("/week");
-  await expect(main(page).getByRole("button", { name: "Sign in to see them" })).toHaveCount(6);
+  await expect(main(page).getByRole("button", { name: /Sign in to see them|Unlock full lineup/ })).toHaveCount(6);
   await expect(main(page).getByText("Sample Quartet")).toBeVisible();
 });
 

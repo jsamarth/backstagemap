@@ -12,16 +12,21 @@ export function formatTime(t: string | null): string | null {
   return m && m !== "00" ? `${h12}:${m} ${suffix}` : `${h12} ${suffix}`;
 }
 
-type Priced = Pick<EventWithVenue, "price_type" | "price_amount" | "price_confidence">;
+type Priced = Pick<EventWithVenue, "price_type" | "price_amount" | "price_confidence" | "minimum_spend_required" | "minimum_spend_amount">;
+type Admission = Omit<Priced, "price_confidence">;
 
 /** "Free" or an amount, or null when the venue's site states neither. */
-export function knownPrice(e: Pick<Priced, "price_type" | "price_amount">): string | null {
+export function knownPrice(e: Admission): string | null {
+  if (e.minimum_spend_required || e.minimum_spend_amount) {
+    const min = e.minimum_spend_amount == null ? "Purchase minimum" : `$${e.minimum_spend_amount} minimum`;
+    return e.price_amount ? `$${e.price_amount} + ${min}` : e.price_type === "free" ? `Free entry · ${min}` : min;
+  }
   if (e.price_type === "free") return "Free";
   if (e.price_amount == null) return null;
   return `$${Number.isInteger(e.price_amount) ? e.price_amount : e.price_amount.toFixed(2)}`;
 }
 
-export const priceLabel = (e: Pick<Priced, "price_type" | "price_amount">) => knownPrice(e) ?? "Check venue for price";
+export const priceLabel = (e: Admission) => knownPrice(e) ?? "Check venue for price";
 
 export type Confidence = "low" | "medium" | "high";
 

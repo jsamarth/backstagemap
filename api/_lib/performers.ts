@@ -257,7 +257,7 @@ export interface Extracted {
 const EXTRACT_PROMPT = `You read NYC event listings and pick out who performs.
 
 For each event, return:
-- performers: the names of the musicians, bands, DJs or other acts performing, copied exactly as written in the listing. Leave out instruments and roles ("Cello", "Vocals and Guitar"), series and party names ("Family Bowl", "Open Mic", "Candlelight Concert"), venue names, presenters ("Elsewhere Presents" means only the act after it counts), and placeholders like "special guests", "TBA" or "and friends". An artist being covered or paid tribute to is not a performer: "Candlelight: Tribute to Bad Bunny" and "Music of David Bowie for Kids" have no named performer, and "Zoso The Ultimate Led Zeppelin Experience" is performed by "Zoso". List each act separately: "Gent Treadly featuring Stanley Jordan" is two performers, "Gent Treadly" and "Stanley Jordan". Never add a name that isn't in the listing. Use [] when no act is named.
+- performers: the names of the musicians, bands, DJs or other acts performing, copied exactly as written in the listing. Leave out instruments and roles ("Cello", "Vocals and Guitar"), series and party names ("Family Bowl", "Open Mic", "Candlelight Concert"), venue names, presenters ("Elsewhere Presents" means only the act after it counts), and placeholders like "special guests", "TBA" or "and friends". An artist being covered or paid tribute to is not a performer: "Candlelight: Tribute to Bad Bunny" and "Music of David Bowie for Kids" have no named performer, and "Zoso The Ultimate Led Zeppelin Experience" is performed by "Zoso". List each act separately: "Gent Treadly featuring Stanley Jordan" is two performers, "Gent Treadly" and "Stanley Jordan". Never add a name that isn't in the listing. When no act is named, as in "Karaoke Night", "Live Jazz" or "DJs", return an empty list, never the event's own name.
 - category: what kind of event it is.
   - "music": any concert, DJ set, open mic, jam session, music festival, tribute or cover show, kids' music show, dance party, New Year's Eve party or other event with music. Use this whenever music is part of the event, and when the listing describes a music event without naming the performer.
   - "comedy": stand-up, improv or a comedian's tour. Use what you know about well-known performers: a famous stand-up comedian's show is comedy.
@@ -465,7 +465,7 @@ export async function runPerformerBatch(opts: { maxEvents: number; maxLookups: n
   const old = await recheck(supabase, OLD_MATCHES, opts.maxLookups, now, started + opts.budgetMs * 0.7);
 
   const { data: events, error } = await supabase
-    .from("events")
+    .from("show_details")
     .select("id, event_name, artist_name, description")
     .gte("date", nycToday(new Date(started)))
     .is("performers_checked_at", null)
@@ -578,7 +578,7 @@ export async function previewPerformers(opts: { names?: string[]; events?: numbe
   }
   const supabase = serviceClient();
   let query = supabase
-    .from("events")
+    .from("show_details")
     .select("id, event_name, artist_name, description")
     .gte("date", nycToday(new Date(started)));
   if (opts.match) query = query.ilike("event_name", `%${opts.match.replace(/[%_,()]/g, "")}%`);

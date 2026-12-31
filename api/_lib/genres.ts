@@ -6,10 +6,11 @@
 
 import type OpenAI from "openai";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { GENRES, genresIn, quotable, type Genre } from "./listingFacts.js";
+import { GENRES, genresIn, isNamedAct, quotable, type Genre } from "./listingFacts.js";
 import { jamNames } from "./jams.js";
-import { fetchAll } from "./listings.js";
+import { fetchAll, fetchOfVenues } from "./listings.js";
 import { fallbackGenres } from "./musicVenues.js";
+import { setGenres } from "./recurring.js";
 
 const MODEL = "gpt-4o-mini";
 const CHUNK = 25;
@@ -18,6 +19,9 @@ const OWN_PAGE_CHARS = 1200;
 
 /** Move this up after changing the prompt or the rules, to judge every coming show again. */
 export const GENRES_SINCE = "2026-12-28T20:30:00.000Z";
+
+/** Move this up after changing what stands() refuses, so that the catch-up judges those shows once more. */
+const STANDS_SINCE = "2026-12-31T00:30:00.000Z";
 
 export type Listing = {
   event_name: string;
@@ -104,13 +108,41 @@ type SavedPerformer = { name?: string; kind: string; description: string | null;
 /** Sources write genres into a performer's evidence as "MusicBrainz; genres: metal, rock" (performers.ts). */
 export function actsFrom(performers: (SavedPerformer | null)[]): Act[] {
   return performers.flatMap((p) => {
-    if (p?.kind !== "musician" || !p.name) return [];
+    if (p?.kind !== "musician" || !p.name || !isNamedAct(p.name)) return [];
     const filed = p.evidence?.match(/; genres: (.+)$/)?.[1].split(", ") ?? [];
     const genres = filed.flatMap((f) => GENRES.find((g) => g === f) ?? []);
     const note = [p.description, genres.length > 0 ? `genres: ${genres.join(", ").replace(/_/g, " ")}` : null].filter(Boolean).join("; ");
     // A name alone can be another act's, so it would only invite a guess.
     return note ? [{ name: p.name, note, genres }] : [];
   });
+}
+
+/** Karaoke, also as "ka-RAY-oke" at Ray's. */
+const isKaraoke = (name: string) => /karay?oke/.test(name.toLowerCase().replace(/[^a-z]/g, ""));
+
+/** People sing what they like at karaoke, so only a name such as "Punk Rock Karaoke" gives it a genre. */
+function karaokeGenre(name: string): Genre | null {
+  const named = genresIn(name);
+  return named.length === 1 ? named[0] : null;
+}
+
+const JOB = /\bsinger[- ]songwriters?\b/gi;
+
+/**
+ * What a source says an act plays. "Singer-songwriter" in its description is a job: Dylan Brady of
+ * 100 gecs, "American music producer and singer-songwriter", was called country because of it.
+ */
+const playedBy = (a: Act): Genre[] => (a.genres.length > 0 ? a.genres : genresIn(a.note.replace(JOB, " ")));
+
+/** Whether "folk and country" can only come from an act's job, because no source says that anyone here plays it. */
+const onlyAJob = (genre: string, acts: Act[]) =>
+  genre === "folk_country" && acts.some((a) => a.note.search(JOB) >= 0) && !acts.some((a) => playedBy(a).includes("folk_country"));
+
+/** Whether a genre saved earlier can stay: not one that karaoke took from its venue, or that came from an act's job. */
+export function stands(show: Pick<Listing, "event_name">, genres: string[], acts: Act[]): boolean {
+  if (genres.length === 0) return true;
+  if (isKaraoke(show.event_name)) return genres.join() === karaokeGenre(show.event_name);
+  return !genres.some((g) => onlyAJob(g, acts));
 }
 
 // ── Asking ─────────────────────────────────────────────────────────────────────
@@ -141,6 +173,7 @@ Rules:
 - "Trio", "band", "DJ", "live music", "open mic" or "dance party" alone don't show a genre.
 - Words such as "rock" or "pop" in a sentence about something else ("rock the night", "pop-up") are not clues.
 - An act's description that only says "American musician" doesn't show a genre, but you may use what you know for certain about that act.
+- "Singer-songwriter" in what is said about a known act is a job, not a genre.
 - Prefer "unclear" over a guess.
 Return every listing once, with its number.`;
 
@@ -234,8 +267,10 @@ export type Judgment = { genre: Genre | null; clue: string; words: string | null
  * the model skipped is left out. Throws when the model can't be asked.
  */
 export async function judgeGenres(openai: OpenAI, venueName: string, listings: Listing[], venue = ""): Promise<Map<string, Judgment>> {
-  const unique = [...new Map(listings.map((l) => [listingKey(l), l])).values()];
+  const all = [...new Map(listings.map((l) => [listingKey(l), l])).values()];
   const answers = new Map<string, Judgment>();
+  for (const l of all) if (isKaraoke(l.event_name)) answers.set(listingKey(l), { genre: karaokeGenre(l.event_name), clue: "karaoke", words: null });
+  const unique = all.filter((l) => !isKaraoke(l.event_name));
   const askChunk = async (chunk: Listing[]) => {
     const completion = await openai.chat.completions.create(
       {
@@ -270,9 +305,13 @@ export async function judgeGenres(openai: OpenAI, venueName: string, listings: L
       if (sure && clue === "known_act") {
         // The headliner decides. A smaller act that plays something else is often a namesake.
         const [headliner] = billed(listing);
-        const plays = quotable(listing.event_name).startsWith(quotable(headliner.name)) ? genresIn(headliner.note) : [];
-        if (plays.length === 1) {
-          answers.set(listingKey(listing), { genre: plays[0], clue, words: headliner.name });
+        const plays = quotable(listing.event_name).startsWith(quotable(headliner.name)) ? playedBy(headliner) : [];
+        if (plays.length > 0) {
+          answers.set(listingKey(listing), { genre: plays.includes(genre) ? genre : plays[0], clue, words: headliner.name });
+          continue;
+        }
+        if (onlyAJob(genre, listing.acts ?? [])) {
+          answers.set(listingKey(listing), { genre: null, clue: "only an act's job", words });
           continue;
         }
       }
@@ -285,7 +324,7 @@ export async function judgeGenres(openai: OpenAI, venueName: string, listings: L
     }
   };
   await ask(unique);
-  if (unique.length > 0 && answers.size === 0) throw new Error("The genre model gave no answer");
+  if (unique.length > 0 && !unique.some((l) => answers.has(listingKey(l)))) throw new Error("The genre model gave no answer");
   const skipped = unique.filter((l) => !answers.has(listingKey(l)));
   if (skipped.length > 0) await ask(skipped);
 
@@ -343,7 +382,7 @@ export async function wasJudged(supabase: SupabaseClient, venueId: string): Prom
   return !error && (data ?? []).length > 0;
 }
 
-const actsOf = (s: SavedShow) => actsFrom(s.event_performers.map((p) => p.performers));
+const actsOf = (s: Pick<SavedShow, "event_performers">) => actsFrom(s.event_performers.map((p) => p.performers));
 
 type SavedShow = {
   id: string;
@@ -357,6 +396,14 @@ type SavedShow = {
   event_performers: { performers: SavedPerformer | null }[];
 };
 
+const CHECK_SAVED_MS = 3 * 86_400_000;
+
+/** Shows without a genre and, until every venue was scraped again, those whose genre stands() may refuse. */
+const mayNeedALook = () =>
+  ["genres.is.null", "genres.eq.{}", ...(Date.now() < Date.parse(STANDS_SINCE) + CHECK_SAVED_MS ? ["event_name.ilike.%oke%", "genres.cs.{folk_country}"] : [])].join(",");
+
+type BlankShow = Pick<SavedShow, "id" | "venue_id" | "event_name" | "event_type" | "genres" | "performers_checked_at" | "event_performers">;
+
 /**
  * Judges the coming shows that no scrape has judged: those saved before this step existed, those of a
  * scrape where the model didn't answer, and those without a genre when more is known about who plays.
@@ -369,18 +416,18 @@ export async function genreBacklog(
   { budgetMs = 240_000, concurrency = 5, dryRun = false, venue: only = "" } = {},
 ) {
   const began = Date.now();
-  const [shows, venues, logs] = await Promise.all([
-    fetchAll<SavedShow>((from, to) =>
+  const [blank, venues, logs] = await Promise.all([
+    // Only what tells whether a judged venue needs another look.
+    fetchAll<BlankShow>((from, to) =>
       supabase
-        .from("events")
-        .select(
-          "id, venue_id, event_name, artist_name, event_type, description, genres, performers_checked_at, event_performers(performers(name, kind, description, evidence))",
-        )
+        .from("show_details")
+        .select("id, venue_id, event_name, event_type, genres, performers_checked_at, event_performers(performers(name, kind, description, evidence))")
         .gte("date", today)
         .is("hidden_reason", null)
+        .or(mayNeedALook())
         .order("id")
         .range(from, to)
-        .returns<SavedShow[]>(),
+        .returns<BlankShow[]>(),
     ),
     fetchAll<{ id: string; name: string; extracted_at: string | null }>((from, to) =>
       supabase.from("venues").select("id, name, extracted_at").order("id").range(from, to),
@@ -397,6 +444,37 @@ export async function genreBacklog(
     ),
   ]);
   const judgedAt = new Map(logs.map((l) => [l.venue_id, Date.parse(l.created_at)]));
+  /** Whether a show of a venue judged before needs another look. */
+  const asksAgain = (v: { id: string; extracted_at: string | null }, s: BlankShow) => {
+    const last = judgedAt.get(v.id)!;
+    const rescraped = v.extracted_at !== null && Date.parse(v.extracted_at) > last;
+    if (s.genres?.length) {
+      // The venue's page may have shown the genre, and only a scrape can look there. Here a source has to say otherwise.
+      const settled = isKaraoke(s.event_name) || actsOf(s).some((a) => a.genres.length > 0);
+      return settled && last < Date.parse(STANDS_SINCE) && !stands(s, s.genres, actsOf(s));
+    }
+    if (isKaraoke(s.event_name)) return karaokeGenre(s.event_name) !== null;
+    // A source's genre always settles a show, so asking again because of one happens once.
+    return rescraped || Date.parse(s.performers_checked_at ?? "") > last || actsOf(s).some((a) => a.genres.length > 0);
+  };
+  const blankOf = new Map<string, BlankShow[]>();
+  for (const s of blank) blankOf.set(s.venue_id, [...(blankOf.get(s.venue_id) ?? []), s]);
+  const maybeDue = venues
+    .filter((v) => !only || v.name.toLowerCase().includes(only.toLowerCase()))
+    .filter((v) => !judgedAt.has(v.id) || blankOf.get(v.id)?.some((s) => asksAgain(v, s)));
+  const shows = await fetchOfVenues<SavedShow>(maybeDue.map((v) => v.id), (ids, from, to) =>
+    supabase
+      .from("show_details")
+      .select(
+        "id, venue_id, event_name, artist_name, event_type, description, genres, performers_checked_at, event_performers(performers(name, kind, description, evidence))",
+      )
+      .in("venue_id", ids)
+      .gte("date", today)
+      .is("hidden_reason", null)
+      .order("id")
+      .range(from, to)
+      .returns<SavedShow[]>(),
+  );
   const byVenue = new Map<string, SavedShow[]>();
   for (const show of shows) {
     // Jams checked by hand have a genre from the same check.
@@ -405,16 +483,9 @@ export async function genreBacklog(
   }
   const toJudge = (v: { id: string; extracted_at: string | null }): SavedShow[] => {
     const rows = byVenue.get(v.id) ?? [];
-    const last = judgedAt.get(v.id);
-    if (last === undefined) return rows;
-    const rescraped = v.extracted_at !== null && Date.parse(v.extracted_at) > last;
-    // A source's genre always settles a show, so asking again because of one happens once.
-    return rows.filter(
-      (s) => !s.genres?.length && (rescraped || Date.parse(s.performers_checked_at ?? "") > last || actsOf(s).some((a) => a.genres.length > 0)),
-    );
+    return judgedAt.has(v.id) ? rows.filter((s) => asksAgain(v, s)) : rows;
   };
-  const due = venues
-    .filter((v) => !only || v.name.toLowerCase().includes(only.toLowerCase()))
+  const due = maybeDue
     .map((v) => ({ ...v, rows: toJudge(v) }))
     .filter((v) => v.rows.length > 0);
 
@@ -440,12 +511,7 @@ export async function genreBacklog(
         if (dryRun) {
           for (const [key, a] of answers) summary.lines.push(`${name}: ${key} => ${a.genre ?? "-"} [${a.clue}: ${a.words ?? ""}]`);
         } else {
-          for (const [genre, ids] of changes) {
-            for (let i = 0; i < ids.length; i += 100) {
-              const { error } = await supabase.from("events").update({ genres: genre ? [genre] : [] }).in("id", ids.slice(i, i + 100));
-              if (error) throw new Error(error.message);
-            }
-          }
+          for (const [genre, ids] of changes) await setGenres(supabase, ids, genre ? [genre] : []);
           await recordGenres(supabase, id, new Date(began).toISOString(), BY_CATCH_UP);
         }
         summary.judged++;

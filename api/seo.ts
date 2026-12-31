@@ -3,12 +3,13 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { comingShows } from "./_lib/listings.js";
 import { tonightNyc } from "./_lib/nights.js";
-import { buildHomePage, buildTopicPage, buildVenuePage } from "./_lib/pages.js";
+import { buildHomePage, buildTopicPage, buildVenuePage, buildVenuesPage } from "./_lib/pages.js";
 import { SEO_EVENT_FIELDS, SITE_URL, buildEventMeta, eventUrl, renderHtml, type PageMeta, type SeoEvent } from "./_lib/seo.js";
 import { SHARE_TAGS, idsForCode } from "./_lib/shareLinks.js";
-import { VENUE_FIELDS } from "./_lib/showFields.js";
+import { VENUE_FIELDS, withShowFields } from "./_lib/showFields.js";
 import { findTopic } from "./_lib/topics.js";
 import { listingsClient } from "./_lib/supabase.js";
+import { comingVenues } from "./_lib/venueList.js";
 
 const supabase = listingsClient();
 
@@ -38,13 +39,11 @@ async function loadTemplate(name: Template, req: VercelRequest): Promise<string>
 }
 
 async function eventPage(id: string): Promise<PageMeta | null> {
-  const { data, error } = await supabase
-    .from("events")
-    .select(`${SEO_EVENT_FIELDS}, venues(${VENUE_FIELDS})`)
-    .eq("id", id)
-    .maybeSingle();
-  if (error) throw error;
-  return data && !data.hidden_reason ? buildEventMeta(data as unknown as SeoEvent) : null;
+  return withShowFields(async (fields) => {
+    const { data, error } = await supabase.from("shows").select(`${fields}, venues(${VENUE_FIELDS})`).eq("id", id).maybeSingle();
+    if (error) throw error;
+    return data && !data.hidden_reason ? buildEventMeta(data as unknown as SeoEvent) : null;
+  }, SEO_EVENT_FIELDS);
 }
 
 /** The full address behind a short link (see shareLinks.ts), or null when its show is gone. */
@@ -67,10 +66,15 @@ async function venuePage(id: string, tonight: string, now: Date): Promise<PageMe
   const { data: venue, error } = await supabase.from("venues").select(VENUE_FIELDS).eq("id", id).maybeSingle();
   if (error) throw error;
   if (!venue) return null;
-  const shows = () => supabase.from("events").select(SEO_EVENT_FIELDS).eq("venue_id", id).is("hidden_reason", null);
+  const shows = (past: boolean) => withShowFields(async (fields) => {
+    const query = supabase.from("shows").select(fields).eq("venue_id", id).is("hidden_reason", null);
+    const result = await (past ? query.lt("date", tonight).order("date", { ascending: false }).limit(5) : query.gte("date", tonight).order("date").limit(100));
+    if (result.error) throw result.error;
+    return result;
+  }, SEO_EVENT_FIELDS);
   const [upcoming, past, city] = await Promise.all([
-    shows().gte("date", tonight).order("date").limit(100),
-    shows().lt("date", tonight).order("date", { ascending: false }).limit(5),
+    shows(false),
+    shows(true),
     comingShows(supabase, tonight),
   ]);
   if (upcoming.error) throw upcoming.error;
@@ -87,7 +91,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   const now = new Date();
   const tonight = tonightNyc(now);
   // "?map=1" opens a venue on the map instead of its page.
-  const plain = !IS_SAMPLE && (type === "topic" || (type === "venue" && !req.query.map));
+  const plain = !IS_SAMPLE && (type === "topic" || (type === "venue" && !req.query.map && !req.query.calendar));
 
   let template: string;
   try {
@@ -112,6 +116,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       }
     } else if (type === "home") {
       meta = buildHomePage(await comingShows(supabase, tonight), tonight, now);
+    } else if (type === "venues") {
+      meta = buildVenuesPage(await comingVenues(supabase, tonight, now), tonight);
     } else if (type === "topic") {
       const topic = findTopic(String(req.query.kind ?? ""), String(req.query.place ?? ""));
       meta = topic ? buildTopicPage(topic, await comingShows(supabase, tonight), tonight, now) : null;
@@ -148,15 +154,15 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     );
   }
 
-  // Event pages and the homepage refresh in the background, so nobody waits for the database. The
-  // homepage's app then replaces its list with what is on now. The others are only a list of what is
+  // Event pages, the homepage and the list of venues refresh in the background, so nobody waits for the
+  // database. The app then replaces their lists with what is on now. The others are only a list of what is
   // still on, so they are never served past the next time a show can end.
   const quarter = `public, s-maxage=${secondsToQuarter(now)}`;
   res.setHeader(
     "Cache-Control",
     type === "event"
       ? "public, s-maxage=3600, stale-while-revalidate=86400"
-      : type === "home"
+      : type === "home" || type === "venues"
         ? `${quarter}, stale-while-revalidate=3600, stale-if-error=86400`
         : quarter,
   );

@@ -1,7 +1,8 @@
-name: Listings health check
+name: Site health check
 
 # Fails (and GitHub emails you) when the map is going stale:
 # no venue scraped in 48 hours, or fewer than 100 upcoming events.
+# Also fails when the site broke in a visitor's browser in the last day.
 on:
   schedule:
     - cron: "17 14 * * *" # daily, about 9 to 10 am New York time
@@ -18,5 +19,16 @@ jobs:
           echo
           if [ "$status" != "200" ]; then
             echo "::error::Listings look unhealthy (HTTP $status). See the problems above."
+            exit 1
+          fi
+      - name: Check for errors in visitors' browsers
+        if: ${{ !cancelled() }}
+        run: |
+          errors=$(jq -r '.browserErrorsLastDay' body.json)
+          if [ "$errors" = "null" ]; then
+            echo "::error::Couldn't read browser errors. The database may need supabase/migrations/20261229020000_browser_errors.sql."
+            exit 1
+          elif [ "$errors" != "0" ]; then
+            echo "::error::The site broke on $errors page loads in the last day. To see how, run in Supabase's SQL editor: select * from public.browser_errors order by hour desc;"
             exit 1
           fi

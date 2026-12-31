@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { getNeighborhoodFromCoords } from './geo'
+import { getNeighborhoodFromCoords } from '@/trigger/lib/geo'
 
 describe('getNeighborhoodFromCoords', () => {
   it('identifies Gowanus correctly', () => {

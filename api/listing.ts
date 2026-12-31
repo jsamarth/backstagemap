@@ -1,49 +1,85 @@
 import type { VercelRequest, VercelResponse } from "@vercel/node";
-import { tonightNyc } from "./_lib/nights.js";
-import { SHOW_FIELDS, VENUE_FIELDS } from "./_lib/showFields.js";
+import { signedInUser } from "./_lib/accounts.js";
+import { isListed } from "./_lib/listingFacts.js";
+import { capPreviewRows, type GateVariant } from "./_lib/previewShows.js";
+import { hasEnded, tonightNyc } from "./_lib/nights.js";
+import { VENUE_FIELDS, withShowFields } from "./_lib/showFields.js";
 import { listingsClient } from "./_lib/supabase.js";
+import { SIGN_IN_ON } from "./_lib/signInOn.js";
+import { comingVenues } from "./_lib/venueList.js";
 
 const supabase = listingsClient();
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 async function show(id: string) {
-  const { data, error } = await supabase
-    .from("events")
-    .select(`${SHOW_FIELDS}, venues(${VENUE_FIELDS})`)
-    .eq("id", id)
-    .is("hidden_reason", null)
-    .maybeSingle();
-  if (error) throw error;
-  return data;
+  return withShowFields(async (fields) => {
+    const { data, error } = await supabase.from("shows").select(`${fields}, venues(${VENUE_FIELDS})`).eq("id", id).is("hidden_reason", null).maybeSingle();
+    if (error) throw error;
+    return data;
+  });
 }
 
-async function venue(id: string) {
+/** The coming dates of an event that repeats. */
+async function dates(recurringId: string, full: boolean, variant: GateVariant) {
+  const { data, error } = await supabase
+    .from("shows")
+    .select("id, event_name, date")
+    .eq("recurring_id", recurringId)
+    .gte("date", tonightNyc())
+    .is("hidden_reason", null)
+    .order("date");
+  if (error) throw error;
+  return SIGN_IN_ON && !full ? capPreviewRows(data, tonightNyc(), variant) : data;
+}
+
+async function venue(id: string, full: boolean, variant: GateVariant) {
   const [venue, shows] = await Promise.all([
     supabase.from("venues").select(VENUE_FIELDS).eq("id", id).maybeSingle(),
-    supabase
-      .from("events")
-      .select(`${SHOW_FIELDS}, venues(${VENUE_FIELDS})`)
+    withShowFields(async (fields) => {
+      const result = await supabase
+      .from("shows")
+      .select(`${fields}, venues(${VENUE_FIELDS})`)
       .eq("venue_id", id)
       .gte("date", tonightNyc())
       .is("hidden_reason", null)
       .order("date")
-      .order("time_start", { nullsFirst: false }),
+      .order("time_start", { nullsFirst: false });
+      if (result.error) throw result.error;
+      return result;
+    }),
   ]);
   if (venue.error) throw venue.error;
   if (shows.error) throw shows.error;
-  return venue.data && { venue: venue.data, shows: shows.data };
+  const rows = (shows.data ?? []).filter((e) => isListed(e) && !hasEnded(e));
+  return venue.data && { venue: venue.data, shows: SIGN_IN_ON && !full ? capPreviewRows(rows, tonightNyc(), variant) : rows };
+
 }
 
 /**
  * GET /api/listing?show=<id> or ?venue=<id>: one show, or a venue with its coming shows, or null.
- * Open to everyone on any date, because these are the pages people share and search engines read.
+ * ?dates=<recurring_id> gives the coming dates of an event that repeats.
+ * ?venues=1 gives every venue with a show coming up, and the date of its next one.
+ * Individual event links and venue metadata stay public for sharing/search engines. Bulk venue and
+ * recurring date lists preview the next six nights; full=1 requires a verified account.
  */
 export default async function handler(req: VercelRequest, res: VercelResponse) {
-  const [read, id] = req.query.show !== undefined ? [show, String(req.query.show)] : [venue, String(req.query.venue ?? "")];
+  const [read, id] =
+    req.query.show !== undefined
+      ? [show, String(req.query.show)]
+      : req.query.dates !== undefined
+        ? [dates, String(req.query.dates)]
+        : [venue, String(req.query.venue ?? "")];
   res.setHeader("Content-Type", "application/json; charset=utf-8");
   try {
-    const found = UUID_RE.test(id) ? await read(id) : null;
-    res.setHeader("Cache-Control", found ? "public, s-maxage=600, stale-while-revalidate=3600, stale-if-error=86400" : "public, s-maxage=60");
+    const full = req.query.full !== undefined;
+    if (full && !(await signedInUser(req))) {
+      res.setHeader("Cache-Control", "private, no-store");
+      return res.status(401).send(JSON.stringify({ error: "Sign in to see later nights" }));
+    }
+    const variant: GateVariant = req.query.variant === "control" ? "control" : "preview";
+    const found =
+      req.query.venues !== undefined ? await comingVenues(supabase, tonightNyc(), new Date()) : UUID_RE.test(id) ? await read(id, full, variant) : null;
+    res.setHeader("Cache-Control", full ? "private, no-store" : found ? "public, s-maxage=600, stale-while-revalidate=3600, stale-if-error=86400" : "public, s-maxage=60");
     return res.status(200).send(JSON.stringify(found));
   } catch (err) {
     console.error("[listing] lookup failed", id, err);

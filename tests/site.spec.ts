@@ -108,12 +108,12 @@ test("a neighborhood also shows venues with nothing on that night", async ({ pag
 });
 
 test("says so when shows can't be loaded, and recovers", async ({ page }) => {
-  await page.route("**/rest/v1/events*", (route) => route.fulfill({ status: 503, json: { message: "down" } }));
+  await page.route("**/rest/v1/shows*", (route) => route.fulfill({ status: 503, json: { message: "down" } }));
   await page.goto("/");
   await expect(list(page).getByRole("alert")).toContainText("couldn't load the shows", { timeout: 20_000 });
   await expect(page.getByText(/\b0 shows|Nothing listed/)).toHaveCount(0);
 
-  await page.unroute("**/rest/v1/events*");
+  await page.unroute("**/rest/v1/shows*");
   await page.getByRole("button", { name: "Try again" }).click();
   await expect(list(page).getByText("Sample Quartet")).toBeVisible();
 });
@@ -124,7 +124,9 @@ test("tonight by the hour puts each show under its hour", async ({ page }) => {
   await expect(hour("3 PM").getByRole("listitem")).toContainText(["Sample Open Mic"]);
   await expect(hour("8 PM").getByRole("listitem")).toContainText(["Sample Quartet", "Wrong Listing"]);
   await expect(hour("11 PM").getByRole("listitem")).toContainText(["Sample Late Set"]);
-  await expect(hour("9 PM")).toContainText("Nothing listed");
+  // Hours without shows aren't there at all.
+  await expect(hour("9 PM")).toHaveCount(0);
+  await expect(main(page).getByText("Nothing listed")).toHaveCount(0);
 });
 
 const filterCases = [
@@ -167,6 +169,16 @@ test("a link opens the lists with its filters on", async ({ page }) => {
   await page.goto("/week?styles=jam");
   await expect(main(page).getByText("Showing: Open mics and jams.")).toBeVisible();
   await expect(main(page).getByRole("listitem")).toContainText(["Sample Open Mic", "Tomorrow Session"]);
+  // Days without any aren't there.
+  await expect(main(page).getByRole("button", { name: "Open this night" })).toHaveCount(2);
+  // A link nothing fits drops its filters, so these are picked by hand.
+  await page.goto("/week?styles=jazz");
+  await page.getByRole("button", { name: /^Filters/ }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Bushwick", exact: true }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Show 0 shows" }).click();
+  await expect(main(page).getByText("No show this week fits every filter you picked.")).toBeVisible();
+  await main(page).getByRole("button", { name: "Clear filters" }).click();
+  await expect(main(page).getByRole("button", { name: "Open this night" })).toHaveCount(7);
 });
 
 for (const path of ["/", "/tonight"]) {
@@ -224,7 +236,7 @@ test("a shared link opens its show", async ({ page }) => {
   await expect(main(page).getByText("8 PM & 10:30 PM")).toBeVisible();
   // The venue's own description stays off the page.
   await expect(page.getByText("A made-up jazz set.")).toHaveCount(0);
-  await main(page).getByRole("link", { name: "Test Cellar", exact: true }).click();
+  await main(page).getByRole("article").getByRole("link", { name: "Test Cellar", exact: true }).click();
   await expect(page).toHaveURL(new RegExp(`/venue/${CELLAR}/test-cellar`));
   await expect(page.getByText("2 upcoming shows")).toBeVisible();
 });
@@ -267,6 +279,15 @@ test("shows music links for a confirmed performer", async ({ page }) => {
   await page.goto("/tonight");
   await main(page).getByRole("link", { name: /Sample Headliner/ }).click();
   await expect(page.getByRole("link", { name: /Spotify/ })).toHaveAttribute("href", "https://open.spotify.com/artist/sample");
+});
+
+test("offers no music link for a night without a named act", async ({ page }) => {
+  await page.goto("/tonight");
+  const answered = page.waitForResponse((r) => r.url().includes("event_performers"));
+  await main(page).getByRole("link", { name: /Sample Open Mic/ }).click();
+  expect(await (await answered).json()).toHaveLength(1);
+  await expect(page.getByText("Type", { exact: true })).toBeVisible();
+  await expect(page.getByText("Listen", { exact: true })).toHaveCount(0);
 });
 
 test("sends feedback", async ({ page }) => {
@@ -313,7 +334,7 @@ test("the Filters button is never cut off", async ({ page }) => {
 test("no page scrolls sideways on a small phone", async ({ page }) => {
   test.skip(!isPhone(page), "phones only");
   await page.setViewportSize({ width: 320, height: 640 });
-  for (const path of ["/", "/tonight", "/week", "/search", "/worth-going-out", "/feedback", `/event/${QUARTET}/x`, `/venue/${CELLAR}/x`]) {
+  for (const path of ["/", "/tonight", "/week", "/search", "/venues", "/worth-going-out", "/feedback", `/event/${QUARTET}/x`, `/venue/${CELLAR}/x`]) {
     await page.goto(path);
     await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth), path).toBeLessThanOrEqual(320);
@@ -336,7 +357,7 @@ async function watchCounter(page: Page, human = true): Promise<Counted[]> {
 test("the header fits at every width", async ({ page }) => {
   await page.goto("/tonight");
   const header = page.getByRole("banner");
-  for (const width of [320, 375, 420, 768, 820, 1023, 1024, 1100, 1280]) {
+  for (const width of [320, 375, 420, 768, 820, 1023, 1024, 1100, 1280, 1400]) {
     await page.setViewportSize({ width, height: 700 });
     const boxes = await header.locator("img, nav a, button, a[href='/search'], a[href='/saved']").evaluateAll((all) =>
       all.map((el) => el.getBoundingClientRect()).filter((box) => box.width > 0).map(({ left, right }) => ({ left, right })),
@@ -419,7 +440,8 @@ test("tells Google Analytics where visitors go and get stuck", async ({ page }) 
   await signIn(page);
   await watchCounter(page);
   await choose(page, true, false);
-  const events = async () => (await toldGoogle(page)).filter(([kind]) => kind === "event");
+  const events = async () => (await toldGoogle(page)).filter(([kind, name]) => kind === "event" &&
+    ["change_date", "open_show", "save_show", "unsave_show", "meaningful_action", "activated", "search_empty"].includes(String(name)));
   await page.goto("/");
   await night(page, 1).click();
   await list(page).getByText("Tomorrow Session").click();
@@ -427,11 +449,16 @@ test("tells Google Analytics where visitors go and get stuck", async ({ page }) 
   await page.getByRole("button", { name: "Saved", exact: true }).first().click();
   await expect
     .poll(async () => (await events()).map(([, name]) => name))
-    .toEqual(["change_date", "open_show", "save_show"]);
+    .toEqual(["change_date", "open_show", "save_show", "meaningful_action", "activated", "unsave_show"]);
 
   await page.getByRole("link", { name: "Search" }).first().click();
-  await page.getByRole("searchbox").pressSequentially("Zzzz", { delay: 30 });
-  await expect.poll(async () => (await events()).slice(3), "once, after the typing stops").toEqual([["event", "search_empty", { search_term: "zzzz" }]]);
+  await page.getByRole("searchbox").pressSequentially("private@example.com", { delay: 30 });
+  await expect.poll(async () => (await events()).slice(6), "once, after the typing stops").toMatchObject([
+    ["event", "search_empty", { origin_screen: "search", result_count: 0, query_length: 19 }],
+  ]);
+  expect(JSON.stringify(await toldGoogle(page))).not.toContain("private@example.com");
+  const pageViews = (await toldGoogle(page)).filter(([kind, name]) => kind === "event" && name === "page_view");
+  expect(pageViews.map((view) => (view[2] as {origin_screen: string}).origin_screen)).toEqual(["map", "event", "search"]);
 });
 
 test("counts moving the map, but not opening it", async ({ page }) => {
@@ -514,9 +541,10 @@ test("accepting all starts both, and choices can be changed later", async ({ pag
   expect((await toldGoogle(page)).find(([kind]) => kind === "config")).toEqual([
     "config",
     "G-V19YG451YT",
-    { campaign_source: "google", campaign_medium: "cpc", campaign_name: "test", campaign_term: "jazz" },
+    expect.objectContaining({ campaign_source: "google", campaign_medium: "cpc", campaign_name: "other", send_page_view: false }),
   ]);
 
+  expect(JSON.stringify(await toldGoogle(page))).not.toContain("campaign_term");
   await page.goto("/privacy");
   await page.context().addCookies([{ name: "_ga", value: "x", url: page.url() }]);
   await expect.poll(() => tags.length, "both start again on a new page").toBe(4);
@@ -630,17 +658,35 @@ test("search keeps its words through going back, but out of the address", async 
 
 test("counts an ad's arrival on the app's own pages, and nothing the visitor didn't do", async ({ page }) => {
   const sent = await watchCounter(page);
-  const steps: string[] = [];
+  const steps: Array<{ p_step: string; p_campaign: string }> = [];
   await page.route("**/rpc/record_ad_visit", (route) => {
-    steps.push(route.request().postDataJSON().p_step);
+    steps.push(route.request().postDataJSON());
     return route.fulfill({ status: 204 });
   });
   for (const path of ["/", "/week", "/tonight"]) {
-    await page.goto(`${path}?utm_medium=cpc&utm_campaign=jams_test_1`);
+    await page.goto(`${path}?utm_source=producthunt&utm_medium=referral&utm_campaign=launch`);
     await expect(page.getByRole("link", { name: /Sample Quartet/ }).first()).toBeVisible();
-    expect(steps, path).toEqual(["arrived"]);
+    expect(steps, path).toEqual([{ p_step: "arrived", p_campaign: "producthunt_launch" }]);
     await page.evaluate(() => sessionStorage.clear());
     steps.length = 0;
   }
   expect(sent).toEqual([]);
+});
+
+test("a venue's page and search name a show that repeats once, with its dates", async ({ page }) => {
+  await signIn(page);
+  await page.goto("/venue/00000000-0000-4000-8000-0000000000a4/test-club");
+  const row = page.getByRole("listitem").filter({ hasText: "Nightly Residency" });
+  await expect(row).toHaveCount(1);
+  await row.getByText(/^Every night, listed until/).click();
+  await expect(row.getByRole("listitem")).toHaveCount(12);
+
+  // Each date is still a page of its own, which leads to the others.
+  await row.getByRole("listitem").getByRole("link").first().click();
+  await expect(page.getByRole("heading", { level: 1, name: "Nightly Residency" })).toBeVisible();
+  await expect(page.getByText(/^Every night, listed until/)).toBeVisible();
+
+  await page.goto("/search");
+  await page.getByRole("searchbox").fill("residency");
+  await expect(page.getByRole("heading", { name: "1 upcoming show" })).toBeVisible();
 });

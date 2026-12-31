@@ -12,7 +12,10 @@ import {
   normalizeName,
   nycToday,
   pageToText,
+  repeatingDates,
   resolveSubUrls,
+  showListPages,
+  sitemapUrls,
   compactViewcy,
   viewcyTimesToNewYork,
 } from "../../api/_lib/scrapeRules";
@@ -93,8 +96,8 @@ describe("cleanEvents", () => {
   });
 
   it("fills in what a second listing of the show knows", () => {
-    const [home] = cleanEvents([{ ...music, time_start: null }], "2026-12-20", "Late Set: The Cords");
-    const [calendar] = cleanEvents([{ ...music, price_text: "$10" }], "2026-12-20", "Late Set: The Cords $10");
+    const [home] = cleanEvents([{ ...music, time_start: null }], "2026-12-20", "Dec 21\nLate Set: The Cords");
+    const [calendar] = cleanEvents([{ ...music, price_text: "$10" }], "2026-12-20", "Dec 21\nLate Set: The Cords $10");
     expect(mergeShows([home, calendar])).toEqual([{ ...calendar, price_type: "cover", price_amount: 10 }]);
     expect(mergeShows([home])[0]).toBe(home);
   });
@@ -125,8 +128,9 @@ describe("dueVenuesFilter", () => {
   it("uses a different wait per venue status, with quoted timestamps", () => {
     const f = dueVenuesFilter(new Date("2026-12-20T12:00:00Z"));
     expect(f).toContain('scrape_status.in.(not_started,html_scraped,extracted),or(last_scraped_at.is.null,last_scraped_at.lt."2026-12-18T12:00:00.000Z")');
-    expect(f).toContain('scrape_status.eq.no_events,or(last_scraped_at.is.null,last_scraped_at.lt."2026-12-13T12:00:00.000Z")');
+    expect(f).toContain('scrape_status.eq.no_events,or(last_scraped_at.is.null,last_scraped_at.lt."2026-12-16T12:00:00.000Z")');
     expect(f).toContain('scrape_status.eq.failed,or(last_scraped_at.is.null,last_scraped_at.lt."2026-11-20T12:00:00.000Z")');
+    expect(f).toContain("and(scrape_status.eq.failed,scrape_error.like.*Apify*)");
   });
 });
 
@@ -276,8 +280,23 @@ describe("deferredScrapedAt", () => {
   it("makes a skipped venue due again in one day, whatever its status", () => {
     const now = new Date("2026-12-24T21:00:00Z");
     expect(deferredScrapedAt("extracted", now)).toBe("2026-12-23T21:00:00.000Z");
-    expect(deferredScrapedAt("no_events", now)).toBe("2026-12-18T21:00:00.000Z");
+    expect(deferredScrapedAt("no_events", now)).toBe("2026-12-21T21:00:00.000Z");
     expect(deferredScrapedAt("failed", now)).toBe("2026-11-25T21:00:00.000Z");
+  });
+});
+
+describe("showListPages", () => {
+  it("picks the pages named after shows, on the same site only", () => {
+    const base = "https://www.casanaranyc.com/";
+    const urls = ["events", "homepage", "gallery", "menu", "music", "private-events", "event-rentals", "blog/2026/live-music-guide", "events/dj-big-vic.html"];
+    expect(showListPages([...urls.map((u) => base + u), "https://other.com/events", "nonsense"], base)).toEqual([`${base}events`, `${base}music`]);
+  });
+
+  it("reads the addresses in a sitemap", () => {
+    expect(sitemapUrls("<urlset><url><loc>https://a.com/events</loc></url><url><loc><![CDATA[https://a.com/x?a=1&amp;b=2]]></loc></url></urlset>")).toEqual([
+      "https://a.com/events",
+      "https://a.com/x?a=1&b=2",
+    ]);
   });
 });
 
@@ -305,5 +324,91 @@ describe("prompts", () => {
     expect(p).toContain("Today is 2026-12-20 in New York City");
     expect(p).toContain("otherwise use next year");
     expect(p).toContain("Broadway");
+  });
+});
+
+describe("karaoke by the room", () => {
+  const nights = ["2026-12-31", "2027-01-01", "2027-01-02", "2027-01-03", "2027-01-04"].map((date) => ({
+    event_name: "Karaoke", date, event_type: "live_band", is_music_event: true, when_text: "daily",
+  }));
+  const page = "Karaoke daily, December 31, January 1, January 2, January 3, January 4.";
+
+  it("isn't a show when the page rents private rooms every day", () => {
+    expect(cleanEvents(nights, "2026-12-29", `${page} Private karaoke rooms`)).toEqual([]);
+    expect(cleanEvents(nights, "2026-12-29", page)).toHaveLength(5);
+    expect(cleanEvents(nights.slice(0, 2), "2026-12-29", `${page} Private karaoke rooms`)).toHaveLength(2);
+  });
+
+  it("isn't a night out under another name, or with room rates", () => {
+    const named = nights.map((n) => ({ ...n, event_name: "Karaoke Night" }));
+    expect(cleanEvents(named, "2026-12-29", `${page} Karaoke Night. Room Packages`)).toEqual([]);
+    expect(cleanEvents(named.slice(0, 1), "2026-12-29", `${page} Karaoke Night. Room Packages`)).toHaveLength(1);
+  });
+});
+
+describe("a minimum for some nights only", () => {
+  const page = "Tuesday, December 29\nMadame Daley\nFriday, January 1\nFlying Ivories\nLive Music 7 Nights a Week. For Friday and Saturday evenings beginning at 8:00 PM, there is a $50 per person food and beverage minimum, before tax and gratuity.";
+  const read = (event_name: string, date: string, price_text: string) =>
+    cleanEvents([{ event_name, date, event_type: "live_band", is_music_event: true, price_text, price_type: "ticketed", price_amount: 50 }, { event_name: "Flying Ivories", date: "2027-01-01", event_type: "live_band", is_music_event: true }], "2026-12-29", page)[0];
+
+  it("is never the price of a show, in any wording the model copies", () => {
+    for (const words of ["$50", "$50 per person", "$50 per person food and beverage minimum"])
+      expect(read("Madame Daley", "2026-12-29", words)).toMatchObject({ price_type: null, price_amount: null });
+  });
+
+  it("isn't asked for on a Tuesday", () => {
+    expect(read("Madame Daley", "2026-12-29", "$50 per person food and beverage minimum").minimum_spend_required).toBeFalsy();
+  });
+});
+
+describe("weekly nights put on the wrong day (check of December 30)", () => {
+  const read = (event_name: string, date: string, page: string, more: object = {}) =>
+    cleanEvents([{ event_name, date, event_type: "live_band", is_music_event: true, ...more }], "2026-12-30", page);
+
+  it("reads the weekday in 'Sundays from 5pm, starting December 6', even when the page writes the model's date for something else", () => {
+    const page = "New Year's Eve, December 31. Elsie Rewind. Sundays from 5pm, starting December 6. Free with RSVP.";
+    const out = read("Elsie Rewind", "2026-12-31", page, { event_type: "dj", when_text: "Sundays from 5pm, starting December 6" });
+    expect(out.map((e) => e.date)).toEqual(["2027-01-03"]);
+  });
+
+  it("leaves a night that starts later to the date the model read", () => {
+    const page = "Salsa Social. Sundays from 5pm, starting January 17.";
+    const out = read("Salsa Social", "2027-01-17", page, { when_text: "Sundays from 5pm, starting January 17" });
+    expect(out.map((e) => e.date)).toEqual(["2027-01-17"]);
+  });
+
+  it("knows that a start in January is still to come at the end of December", () => {
+    expect(repeatingDates("Sundays from 5pm, starting January 17", "2026-12-30")).toBeNull();
+    expect(repeatingDates("Sundays from 5pm, starting December 6", "2027-01-05")).toEqual(["2027-01-10"]);
+  });
+
+  it("doesn't turn a night of some weeks into one of every week", () => {
+    for (const when of ["1st & 3rd Mondays at 8pm", "Mondays from 8pm, starting January 18", "Mondays starting 1/18", "Every Monday except holidays", "select Mondays"])
+      expect(read("Salsa Social", "2027-01-18", `Salsa Social\n${when}`).map((e) => e.date)).toEqual(["2027-01-18"]);
+  });
+
+  it("still reads 'every Friday' when the words after it only give a time", () => {
+    for (const words of ["Every Friday starting at 8pm", "Every Friday until 2am", "Every Friday at 8pm. First drink free"])
+      expect(read("Sunset Jazz", "2026-12-30", `Sunset Jazz\n${words}`).map((e) => e.date)).toEqual(["2027-01-01"]);
+  });
+
+  it("uses the weekday beside the name when the model quotes none", () => {
+    const page = "Open Wednesday to Sunday.\n\nSunset Jazz\nAlways free and open to the community, every Friday at 8pm.";
+    expect(read("Sunset Jazz", "2026-12-30", page).map((e) => e.date)).toEqual(["2027-01-01"]);
+    const list = "Friday\nLive DJ Night with drinks\nSaturday\nSing Along Brunch\nBottomless mimosas and throwback karaoke";
+    expect(read("Sing Along Brunch", "2027-01-01", list).map((e) => e.date)).toEqual(["2027-01-02"]);
+  });
+
+  it("lists no night for a show whose page gives it no day, whatever the opening hours say", () => {
+    const filler = "Drinks, food and good company in the heart of Queens. ".repeat(8);
+    const page = `Come for a Soul to Soul session, and ask us when the band plays next. ${filler} Hours: Friday 6pm to 4am. Saturday 6pm to 4am.`;
+    expect(read("Soul to Soul session", "2027-01-02", page)).toEqual([]);
+    expect(read("Soul to Soul session", "2027-01-02", `Saturday: Soul to Soul session. ${filler}`)).toHaveLength(1);
+  });
+
+  it("doesn't take a bar's opening hours for a set", () => {
+    const page = "Live music every Sunday. Sunday 12pm to 3am";
+    expect(read("Live music", "2027-01-03", page, { when_text: "every Sunday", time_start: "12:00", time_end: "03:00" })[0]).toMatchObject({ time_start: null, time_end: null });
+    expect(read("Live music", "2027-01-03", page, { when_text: "every Sunday", time_start: "14:00", time_end: "17:00" })[0]).toMatchObject({ time_start: "14:00", time_end: "17:00" });
   });
 });
