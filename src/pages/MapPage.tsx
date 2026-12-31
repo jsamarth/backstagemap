@@ -9,6 +9,7 @@ import { LoadError } from "@/components/LoadError";
 import { NoMatches } from "@/components/NoMatches";
 import { BARS_KEY } from "@/components/Price";
 import { ShowRow } from "@/components/ShowRow";
+import { SortMenu } from "@/components/SortMenu";
 import { SignInPrompt } from "@/components/SignInPrompt";
 import { Skeleton } from "@/components/Skeleton";
 import { usePageTitle } from "@/hooks/usePageTitle";
@@ -20,6 +21,7 @@ import { distanceMiles, type Coordinates } from "@/lib/distances";
 import { countShows, dayLabel, longDay, nightName } from "@/lib/eventFormat";
 import { countHumanAction, countSight, dayAnalytics, filterAnalytics } from "@/lib/humanVisits";
 import { areaCounts, areaOf, byVenue, featureShows, filterCount, filtersInWords, isAt, matches, NO_FILTERS, STYLES, TIMES_OF_DAY } from "@/lib/shows";
+import { sortShows } from "@/lib/sorting";
 import { button, H1, LINK, option } from "@/lib/ui";
 import { cn, venuePath } from "@/lib/utils";
 
@@ -32,12 +34,13 @@ interface MapPageProps {
 }
 
 export default function MapPage({ openVenueId }: MapPageProps) {
-  const { date, tonight, setDate, filters, setFilters, time, setTime, isLooking, linkNote } = useSite();
+  const { date, tonight, setDate, filters, setFilters, time, setTime, isLooking, linkNote, sort, setSort, position, setPosition } = useSite();
   const { key: historyKey } = useLocation();
   const prior = mapSelections.get(historyKey);
   const mapSection = useRef<HTMLDivElement>(null);
   const results = useRef<HTMLElement>(null);
-  const [nearPosition, setNearPosition] = useState<Coordinates | null>(null);
+  // "Near me" is sorting by distance, with the map moved there too.
+  const nearPosition = sort === "distance" ? position : null;
   const [nearRequest, setNearRequest] = useState(0);
   const [venueId, setVenueId] = useState<string | null>(prior ? prior.venueId : openVenueId ?? null);
   const { data: opened } = useVenue(openVenueId ?? "", !!openVenueId);
@@ -78,13 +81,11 @@ export default function MapPage({ openVenueId }: MapPageProps) {
 
   const pickAreas = (next: string[]) => {
     countHumanAction("use_map", { ...dayAnalytics(date), ...filterAnalytics({ ...filters, areas: next }) });
-    setNearPosition(null);
     setVenueId(null);
     setLeftOpened(true);
     setFilters({ ...filters, areas: next });
   };
   const pickVenue = (id: string) => {
-    setNearPosition(null);
     if (id !== venueId) countHumanAction("pick_venue", { ...dayAnalytics(date), venue_id: id });
     setVenueId((current) => (current === id ? null : id));
     // Zoomed in, the map also shows venues next door to the picked neighborhood.
@@ -93,23 +94,21 @@ export default function MapPage({ openVenueId }: MapPageProps) {
     if (areas.length && area && !areas.includes(area)) setFilters({ ...filters, areas: [area] });
   };
 
-  const selectLocation = (position: Coordinates) => {
+  const selectLocation = (found: Coordinates) => {
     // Do not discard the visitor's current view until they actually share their location.
     if (areas.length || venueId || !leftOpened && openVenueId) {
       setFilters({ ...filters, areas: [] });
       setVenueId(null);
       setLeftOpened(true);
     }
-    setNearPosition(position);
+    countHumanAction("change_sort", { sort_by: "distance" });
+    setPosition(found);
+    setSort("distance");
   };
 
-  const nearShows = useMemo(
-    () => nearPosition ? [...here].sort((a, b) => distanceMiles(nearPosition, a.venues) - distanceMiles(nearPosition, b.venues)) : here,
-    [here, nearPosition],
-  );
+  const sorted = useMemo(() => sortShows(here, sort ?? "time", position), [here, sort, position]);
 
   const groups = byVenue(here);
-  if (nearPosition) groups.sort((a, b) => distanceMiles(nearPosition, a.venue) - distanceMiles(nearPosition, b.venue));
   const picked = [...groups, ...quiet].find((g) => g.venue.id === venueId);
   const counts = previewAreas?.[date] ?? areaCounts(everywhere);
   const previewCount = matchedCounts?.[date] ?? 0;
@@ -127,7 +126,7 @@ export default function MapPage({ openVenueId }: MapPageProps) {
   const title = picked ? picked.venue.name : areas.length ? areas.join(", ") : night;
   // The neighborhood has its own heading, and a button to leave it.
   const filtered = filtersInWords({ ...filters, areas: [] });
-  const featured = !nearPosition && !areas.length && !picked && here.length > 8 ? featureShows(here) : [];
+  const featured = (!sort || sort === "time") && !areas.length && !picked && here.length > 8 ? featureShows(here) : [];
   const featuredIds = new Set(featured.map((e) => e.id));
   const scrollTo = (node: HTMLElement | null) => {
     if (!node) return;
@@ -143,7 +142,7 @@ export default function MapPage({ openVenueId }: MapPageProps) {
   const clearFilters = () => {
     if (time) setTime(null);
     setFilters(NO_FILTERS);
-    setNearPosition(null);
+    if (nearPosition) setSort(null);
     setVenueId(null);
     setLeftOpened(true);
   };
@@ -178,9 +177,9 @@ export default function MapPage({ openVenueId }: MapPageProps) {
               onClick={() => setFilters({ ...filters, prices: filters.prices.includes("free") ? filters.prices.filter((p) => p !== "free") : ["free"] })}>
               <Ticket aria-hidden className="size-4" /> Free
             </button>
-            <button type="button" className={quick(!!nearPosition)} aria-pressed={!!nearPosition} disabled={!navigator.geolocation}
+            <button type="button" className={quick(!!nearPosition && isHome)} aria-pressed={!!nearPosition && isHome} disabled={!navigator.geolocation}
               onClick={() => {
-                if (nearPosition) { setNearPosition(null); return; }
+                if (nearPosition && isHome) { setSort(null); return; }
                 setNearRequest((n) => n + 1);
                 if (window.innerWidth < 768) scrollTo(mapSection.current);
               }}>
@@ -228,7 +227,7 @@ export default function MapPage({ openVenueId }: MapPageProps) {
                   {area} <X aria-hidden className="size-3.5" /><span className="sr-only"> Remove filter</span>
                 </button>)}
                 {time && <button type="button" className={chip} onClick={() => setTime(null)}>{TIMES_OF_DAY.find((t) => t.key === time)?.label} <X aria-hidden className="size-3.5" /><span className="sr-only"> Remove filter</span></button>}
-                {nearPosition && <button type="button" className={chip} onClick={() => setNearPosition(null)}>Near me <X aria-hidden className="size-3.5" /><span className="sr-only"> Remove filter</span></button>}
+                {nearPosition && <button type="button" className={chip} onClick={() => setSort(null)}>Near me <X aria-hidden className="size-3.5" /><span className="sr-only"> Remove filter</span></button>}
               </div>
             </div>
           )}
@@ -270,7 +269,6 @@ export default function MapPage({ openVenueId }: MapPageProps) {
         </List>
         <p className="pb-4 pt-3 text-[15px] leading-relaxed text-muted-foreground md:text-base">
           {lead}
-          {nearPosition && <span className="block pt-1 text-sm font-semibold text-muted-foreground">{isPreview ? "Closest preview venues first" : "Closest venues first"} · straight-line distance</span>}
           {isHome && !isLoading && !loadFailed && !isLocked && (
             <>
               {" "}
@@ -293,6 +291,10 @@ export default function MapPage({ openVenueId }: MapPageProps) {
           <Link to="/venues" className={cn(LINK, "mb-3 inline-flex min-h-11 items-center")}>
             See all venues
           </Link>
+        )}
+
+        {!isLoading && !loadFailed && !isLocked && !picked && here.length > 1 && (
+          <SortMenu className="pb-4" {...(areas.length > 0 && { usual: "Venue", offerTime: true })} />
         )}
 
         {isLoading ? (
@@ -322,7 +324,13 @@ export default function MapPage({ openVenueId }: MapPageProps) {
         ) : areas.length ? (
           <>
             {here.length === 0 && <p className="pb-4">{isPreview ? "Nothing matches here in the preview." : "Nothing listed here for this night and these filters."}</p>}
-            {groups.map(({ venue, shows }) => (
+            {sort && here.length > 0 ? (
+              <ul className="pb-5">
+                {sorted.map((e) => (
+                  <ShowRow key={e.id} show={e} narrow miles={nearPosition ? distanceMiles(nearPosition, e.venues) : undefined} />
+                ))}
+              </ul>
+            ) : groups.map(({ venue, shows }) => (
               <section key={venue.id} className="pb-5">
                 <h2>
                   <button type="button" onClick={() => pickVenue(venue.id)} className="min-h-11 text-left text-2xl font-extrabold leading-tight stretch-tight hover:underline">
@@ -369,7 +377,7 @@ export default function MapPage({ openVenueId }: MapPageProps) {
             )}
             {featured.length > 0 && <h3 className="mb-3 text-xl font-bold">More {night.toLowerCase()}</h3>}
             <ul>
-              {nearShows.filter((e) => !featuredIds.has(e.id)).map((e) => (
+              {sorted.filter((e) => !featuredIds.has(e.id)).map((e) => (
                 <ShowRow key={e.id} show={e} narrow miles={nearPosition ? distanceMiles(nearPosition, e.venues) : undefined} />
               ))}
             </ul>

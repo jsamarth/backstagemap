@@ -1,5 +1,6 @@
 import { Link } from "react-router-dom";
 import { Price } from "@/components/Price";
+import { MilesAway } from "@/components/MilesAway";
 import { ShowName } from "@/components/ShowName";
 import { ShowKind } from "@/components/ShowKind";
 import { VenueLink } from "@/components/VenueLink";
@@ -13,7 +14,7 @@ import { showPath } from "@/lib/utils";
 import type { EventWithVenue } from "@/types";
 
 /** A show inside a column of the hour or week view. */
-export function ShowCell({ show }: { show: EventWithVenue }) {
+export function ShowCell({ show, miles }: { show: EventWithVenue; miles?: number }) {
   const { tonight } = useSite();
   const account = useAccount();
   return (
@@ -29,7 +30,7 @@ export function ShowCell({ show }: { show: EventWithVenue }) {
         </Link>
         <span className="block"><ShowKind show={show} /></span>
         <span className="block text-muted-foreground"><VenueLink venue={show.venues} /></span>
-        <span className="block text-muted-foreground">{placeOf(show)}</span>
+        <span className="block text-muted-foreground">{placeOf(show)}<MilesAway miles={miles} /></span>
         <Price show={show} className="font-semibold" />
       </div>
     </li>

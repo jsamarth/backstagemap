@@ -26,7 +26,7 @@ export const plain = (s: string) =>
   s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[‘’]/g, "'").toLowerCase().replace(/\s+/g, " ").trim();
 
 /** People look for "The Bell House" under B. */
-const sortName = (name: string) => plain(name).replace(/^the /, "");
+export const sortName = (name: string) => plain(name).replace(/^the /, "");
 
 /** Every venue with a show that isn't over, by name. */
 export function venuesOf(shows: Show[], now: Date = new Date()): ListedVenue[] {

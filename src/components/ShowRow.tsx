@@ -1,5 +1,6 @@
 import { Bookmark } from "lucide-react";
 import { Link } from "react-router-dom";
+import { MilesAway } from "@/components/MilesAway";
 import { OtherDates } from "@/components/OtherDates";
 import { Price } from "@/components/Price";
 import { ShowName } from "@/components/ShowName";
@@ -60,7 +61,7 @@ export function ShowRow({ show, dated, narrow, hideVenue, dates = [], miles, con
             {!hideVenue && (
               <span className="mt-0.5 block text-[14px] leading-snug text-muted-foreground">
                 <VenueLink venue={show.venues} />, {placeOf(show)}
-                {miles !== undefined && Number.isFinite(miles) && <> · {miles < .1 ? "<0.1" : miles.toFixed(1)} mi away</>}
+                <MilesAway miles={miles} />
               </span>
             )}
           </span>

@@ -61,13 +61,15 @@ export function nightName(date: string, tonight: string): string {
 
 export const countShows = (n: number) => `${n} ${n === 1 ? "show" : "shows"}`;
 
-/** Sorted by date, then start time, with unknown start times last. */
-export function sortEvents<T extends Pick<EventWithVenue, "date" | "time_start">>(events: T[]): T[] {
-  return [...events].sort((a, b) => {
-    const d = a.date.localeCompare(b.date);
-    if (d !== 0) return d;
-    if (!a.time_start) return b.time_start ? 1 : 0;
-    if (!b.time_start) return -1;
-    return nightOrder(a.time_start).localeCompare(nightOrder(b.time_start));
-  });
+type Starting = Pick<EventWithVenue, "date" | "time_start">;
+
+/** By date, then start time, with unknown start times last. */
+export function byStart(a: Starting, b: Starting): number {
+  const d = a.date.localeCompare(b.date);
+  if (d !== 0) return d;
+  if (!a.time_start) return b.time_start ? 1 : 0;
+  if (!b.time_start) return -1;
+  return nightOrder(a.time_start).localeCompare(nightOrder(b.time_start));
 }
+
+export const sortEvents = <T extends Starting>(events: T[]): T[] => [...events].sort(byStart);

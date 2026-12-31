@@ -4,14 +4,17 @@ import { byEvent } from "@api/_lib/eventDates";
 import { findVenues } from "@api/_lib/venueList";
 import { LoadError } from "@/components/LoadError";
 import { ShowRow } from "@/components/ShowRow";
+import { SortMenu } from "@/components/SortMenu";
 import { SignInPrompt } from "@/components/SignInPrompt";
 import { Skeleton } from "@/components/Skeleton";
 import { cameBackWith } from "@/lib/account";
 import { usePageTitle } from "@/hooks/usePageTitle";
 import { useShows, useVenues } from "@/hooks/useShows";
 import { useSite } from "@/hooks/useSite";
+import { distanceMiles } from "@/lib/distances";
 import { countHumanAction } from "@/lib/humanVisits";
 import { byVenue, searchShows } from "@/lib/shows";
+import { inOrder } from "@/lib/sorting";
 import { H1, H2, LINK, option } from "@/lib/ui";
 import { venuePath } from "@/lib/utils";
 
@@ -21,7 +24,7 @@ const MOST_VENUES = 8;
 const TYPED_MS = 1500;
 
 export default function SearchPage() {
-  const { tonight } = useSite();
+  const { tonight, sort, position } = useSite();
   // Kept with the page's history, so going back from a show returns to the same results. Not in the
   // address: analytics tools read that, and would take every letter typed for another page.
   const { state } = useLocation();
@@ -49,7 +52,13 @@ export default function SearchPage() {
   const everyVenue = useVenues();
   usePageTitle("Search live music in NYC");
 
-  const found = useMemo(() => byEvent(searchShows(shows, asked)), [shows, asked]);
+  const matching = useMemo(() => byEvent(searchShows(shows, asked)), [shows, asked]);
+  // A show that repeats takes the place of its next date.
+  const found = useMemo(() => {
+    if (!sort) return matching;
+    const order = inOrder(sort, position);
+    return [...matching].sort(([a], [b]) => order(a, b));
+  }, [matching, sort, position]);
   const venues = useMemo(
     () => findVenues<{ id: string; name: string }>(everyVenue.data ?? byVenue(shows).map((v) => v.venue), asked).slice(0, MOST_VENUES),
     [everyVenue.data, shows, asked],
@@ -120,9 +129,10 @@ export default function SearchPage() {
                 {isLimited && matchedCounts && <p className="pb-3 text-sm text-muted-foreground">
                   {Object.values(matchedCounts).reduce((sum, n) => sum + n, 0)} matching occurrences across preview nights.
                 </p>}
+                {found.length > 1 && <SortMenu usual="Date" className="pb-4" />}
                 <ul>
                   {found.slice(0, MOST_SHOWS).map((dates) => (
-                    <ShowRow key={dates[0].id} show={dates[0]} dates={dates} dated />
+                    <ShowRow key={dates[0].id} show={dates[0]} dates={dates} dated miles={sort === "distance" && position ? distanceMiles(position, dates[0].venues) : undefined} />
                   ))}
                 </ul>
                 {found.length > MOST_SHOWS && <p className="border-t pt-4">These are the first {MOST_SHOWS}. Add a word to narrow it down.</p>}
