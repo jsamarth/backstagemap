@@ -1,7 +1,7 @@
 import { useDeferredValue, useEffect, useMemo, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { byEvent } from "@api/_lib/eventDates";
-import { findVenues } from "@api/_lib/venueList";
+import { findVenues, venuesByArea } from "@api/_lib/venueList";
 import { LoadError } from "@/components/LoadError";
 import { ShowRow } from "@/components/ShowRow";
 import { SignInPrompt } from "@/components/SignInPrompt";
@@ -19,6 +19,9 @@ const MOST_SHOWS = 40;
 const MOST_VENUES = 8;
 /** A pause this long means the visitor has finished typing. */
 const TYPED_MS = 1500;
+/** Words to start from, for someone who doesn't have a name in mind. */
+const KINDS = ["Jazz", "Rock", "DJ", "Open mic", "Jam session"];
+const MOST_AREAS = 6;
 
 export default function SearchPage() {
   const { tonight } = useSite();
@@ -47,6 +50,15 @@ export default function SearchPage() {
   const { shows, isLoading: showsLoading, isLimited, matchedCounts, loadFailed, retry } = useShows(tonight, null, searching, { search: wanted });
   // A venue can be found on any day, even when the calendar is previewed.
   const everyVenue = useVenues();
+  // The neighborhoods with the most venues that have a show coming up.
+  const areas = useMemo(
+    () => venuesByArea(everyVenue.data ?? []).flatMap((b) => b.areas).sort((a, b) => b.venues.length - a.venues.length).slice(0, MOST_AREAS).map((a) => a.name),
+    [everyVenue.data],
+  );
+  const ask = (words: string) => {
+    setQuery(words);
+    navigate(".", { replace: true, state: { query: words } });
+  };
   usePageTitle("Search live music in NYC");
 
   const found = useMemo(() => byEvent(searchShows(shows, asked)), [shows, asked]);
@@ -77,16 +89,27 @@ export default function SearchPage() {
         data-clarity-mask="true"
         placeholder="Artist, venue or area"
         value={query}
-        onChange={(e) => {
-          setQuery(e.target.value);
-          navigate(".", { replace: true, state: { query: e.target.value } });
-        }}
+        onChange={(e) => ask(e.target.value)}
         className="w-full rounded-none border-[1.5px] border-foreground bg-background px-3.5 py-[13px] text-2xl font-extrabold stretch-tight placeholder:text-muted-foreground md:text-[32px]"
       />
       {!searching && (
-        <Link to="/venues" className={`${LINK} mt-4 inline-flex min-h-11 items-center`}>
-          See all venues
-        </Link>
+        <div className="pt-6">
+          {[{ title: "Kind of music", words: KINDS }, { title: "Neighborhood", words: areas }].map(({ title, words }) => words.length > 0 && (
+            <section key={title} className="pb-5">
+              <h2 className="pb-2 font-bold">{title}</h2>
+              <div className="flex flex-wrap gap-1.5">
+                {words.map((word) => (
+                  <button key={word} type="button" onClick={() => ask(word)} className={option(false)}>
+                    {word}
+                  </button>
+                ))}
+              </div>
+            </section>
+          ))}
+          <Link to="/venues" className={`${LINK} inline-flex min-h-11 items-center`}>
+            See all venues
+          </Link>
+        </div>
       )}
       {loadFailed ? (
         <div className="-mx-4 md:-mx-7">
@@ -118,7 +141,7 @@ export default function SearchPage() {
                   {found.length} {isLimited ? "" : "upcoming "}{found.length === 1 ? "show" : "shows"}{isLimited ? " in this preview" : ""}
                 </h2>
                 {isLimited && matchedCounts && <p className="pb-3 text-sm text-muted-foreground">
-                  {Object.values(matchedCounts).reduce((sum, n) => sum + n, 0)} matching occurrences across preview nights.
+                  {Object.values(matchedCounts).reduce((sum, n) => sum + n, 0)} matches over the next seven nights, counting every date.
                 </p>}
                 <ul>
                   {found.slice(0, MOST_SHOWS).map((dates) => (

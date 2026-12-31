@@ -1,6 +1,7 @@
-import { useCallback, useRef, useState } from "react";
+import { createElement, useCallback, useLayoutEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAccount } from "@/hooks/useAccount";
+import { ToastAction, type ToastActionElement } from "@/components/ui/toast";
 import { toast } from "@/hooks/use-toast";
 import { countHumanAction, screenAnalytics, showAnalytics } from "@/lib/humanVisits";
 import { readAccountShows, saveToAccount, unsaveFromAccount } from "@/lib/accountShows";
@@ -64,10 +65,22 @@ export function useBookmarks() {
 
   const isSaved = useCallback((id: string) => saved.some((e) => e.id === id), [saved]);
 
-  const toggleSaved = useCallback(
-    async (show: EventWithVenue) => {
+  // Undo is pressed later, when the list it was made with is out of date.
+  const latest = useRef<(show: EventWithVenue, keep?: boolean) => Promise<void>>(async () => {});
+  const setSaved = useCallback(
+    async (show: EventWithVenue, keep = false) => {
       const remove = saved.some((e) => e.id === show.id);
+      if (remove && keep) return;
       const change = (prev: EventWithVenue[]) => (remove ? without(prev, [show.id]) : [...without(prev, [show.id]), show]);
+      // The Saved page drops the row at once, so a slip of the thumb needs a way back.
+      if (remove) {
+        toast({
+          title: "Removed from saved",
+          description: show.event_name,
+          duration: 8000,
+          action: createElement(ToastAction, { altText: "Save it again", onClick: () => latest.current(show, true) }, "Undo") as unknown as ToastActionElement,
+        });
+      }
       const analytics = { ...screenAnalytics(), ...showAnalytics(show), auth_state: userId ? "signed_in" as const : "guest" as const };
       if (!userId) {
         updateDevice(change);
@@ -102,6 +115,10 @@ export function useBookmarks() {
     },
     [saved, userId, updateDevice, queryClient],
   );
+  useLayoutEffect(() => {
+    latest.current = setSaved;
+  }, [setSaved]);
+  const toggleSaved = useCallback((show: EventWithVenue) => setSaved(show), [setSaved]);
 
   return {
     saved,

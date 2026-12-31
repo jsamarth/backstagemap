@@ -26,7 +26,7 @@ bun tests/load.ts    # Send a crowd, some signing in, at that database (never at
 Each page in `src/pages/` is a route (see `src/App.tsx`), inside `Layout` (header, phone tabs, footer, sheets). The map, `MapPage`, is the home page. `SiteProvider` holds what pages share, read with `useSite()`: the chosen night, filters, time of day, saved shows and the open sheet.
 
 - `useShows` loads lists through `api/shows.ts`, whose answers Vercel keeps for everyone (10 minutes), so a crowd doesn't reach the database. `bun run dev` and made-up previews ask Supabase directly, because `api/` isn't there. `useShow` / `useVenue` read one show or venue through `api/listing.ts`. `src/lib/shows.ts` filters, groups and searches them, and splits a night into afternoon, evening (6 PM) and late night (11 PM).
-- `useBookmarks` keeps saved shows in the browser, or in the `bookmarks` table for someone signed in. Signing in moves the browser's shows into the account. A show the scraper deletes also leaves the accounts that saved it. `useOpened` keeps opened shows, always in the browser. Picks are based on both.
+- `useBookmarks` keeps saved shows in the browser, or in the `bookmarks` table for someone signed in. Every list saves with one tap, and removing a show offers Undo. Signing in moves the browser's shows into the account. A show the scraper deletes also leaves the accounts that saved it. `useOpened` keeps opened shows, always in the browser. Picks are based on both.
 
 The database has about 0.4 GB of memory and failed on December 30, 2026, so read lightly. Jobs find out first which venues have work and load only those (`fetchOfVenues` in `api/_lib/listings.ts`). Pages keep the older list when the database fails, and `listingsClient` gives up after 8 seconds, so that visits don't pile up.
 
@@ -136,7 +136,7 @@ The Supabase client is initialized in `src/integrations/supabase/client.ts` usin
 
 ### Styling
 
-Use Tailwind utility classes. Custom design tokens (colors, fonts, animations) are defined in `tailwind.config.ts`. The font is Archivo, narrowed with the `stretch-*` utilities. Yellow (`accent`) marks the current choice and free shows. Every page works in light and dark. Use `cn()` from `lib/utils.ts` for conditional class merging.
+Use Tailwind utility classes. Custom design tokens (colors, fonts, animations) are defined in `tailwind.config.ts`. The font is Archivo, narrowed with the `stretch-*` utilities. Yellow (`accent`) marks the current choice and free shows. Every page works in light and dark. Use `cn()` from `lib/utils.ts` for conditional class merging. On phones an hour or day stays in view beside its shows (`Columns.tsx`), placed for the two lines of the black strip (`FilterStrip` with `JumpRow`), so change those heights together.
 
 ## Project Specs
 

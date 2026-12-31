@@ -5,6 +5,7 @@ import { weekend } from "@api/_lib/topics";
 import { Column, Columns } from "@/components/Columns";
 import { FilterStrip } from "@/components/FilterStrip";
 import { Highlight } from "@/components/Highlight";
+import { JumpRow } from "@/components/JumpRow";
 import { LoadError } from "@/components/LoadError";
 import { NoMatches } from "@/components/NoMatches";
 import { PageHead } from "@/components/PageHead";
@@ -74,7 +75,9 @@ export default function WeekPage() {
           BARS_KEY,
         ]}
       />
-      <FilterStrip shows={shows} availableStyles={availableStyles} />
+      <FilterStrip shows={shows} availableStyles={availableStyles}>
+        {!loadFailed && <JumpRow label="Jump to a day" jumps={listed.map(({ night }) => ({ id: `night-${night}`, label: shortDay(night).split(" ")[0] }))} />}
+      </FilterStrip>
       {loadFailed ? (
         <LoadError onRetry={retry} />
       ) : listed.length === 0 ? (
@@ -84,7 +87,7 @@ export default function WeekPage() {
           {listed.map(({ night, shows }) => {
             const [day, number] = shortDay(night).split(" ");
             return (
-              <Column key={night} big={day} small={number} compact>
+              <Column key={night} id={`night-${night}`} big={day} small={number} compact>
                 {isLoading ? (
                   <Skeleton />
                 ) : isLimited && night > tonight ? (
