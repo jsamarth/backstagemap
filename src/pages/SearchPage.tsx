@@ -50,9 +50,9 @@ export default function SearchPage() {
   const { shows, isLoading: showsLoading, isLimited, matchedCounts, loadFailed, retry } = useShows(tonight, null, searching, { search: wanted });
   // A venue can be found on any day, even when the calendar is previewed.
   const everyVenue = useVenues();
-  // The neighborhoods with the most venues that have a show coming up.
+  // The neighborhoods with the most venues that have a show coming up. Venues without one can't be searched for by area.
   const areas = useMemo(
-    () => venuesByArea(everyVenue.data ?? []).flatMap((b) => b.areas).sort((a, b) => b.venues.length - a.venues.length).slice(0, MOST_AREAS).map((a) => a.name),
+    () => venuesByArea((everyVenue.data ?? []).filter((v) => v.neighborhood)).flatMap((b) => b.areas).sort((a, b) => b.venues.length - a.venues.length).slice(0, MOST_AREAS).map((a) => a.name),
     [everyVenue.data],
   );
   const ask = (words: string) => {
