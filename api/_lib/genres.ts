@@ -21,7 +21,7 @@ const OWN_PAGE_CHARS = 1200;
 export const GENRES_SINCE = "2026-12-28T20:30:00.000Z";
 
 /** Move this up after changing what stands() refuses, so that the catch-up judges those shows once more. */
-const STANDS_SINCE = "2026-12-30T23:00:00.000Z";
+const STANDS_SINCE = "2026-12-31T00:30:00.000Z";
 
 export type Listing = {
   event_name: string;
@@ -126,26 +126,23 @@ function karaokeGenre(name: string): Genre | null {
   return named.length === 1 ? named[0] : null;
 }
 
-const NOT_FROM_DECKS: readonly Genre[] = ["folk_country", "blues", "classical"];
+const JOB = /\bsinger[- ]songwriters?\b/gi;
 
 /**
- * Leaves out acts who can't be the ones playing. Sources are matched by name only, so a DJ night with
- * Dylan Brady of 100 gecs was called country, after a country singer with that name.
+ * What a source says an act plays. "Singer-songwriter" in its description is a job: Dylan Brady of
+ * 100 gecs, "American music producer and singer-songwriter", was called country because of it.
  */
-function withoutNamesakes(eventType: string, acts: Act[]): Act[] {
-  if (eventType !== "dj") return acts;
-  return acts.filter((a) => {
-    const plays = [...a.genres, ...genresIn(a.note)];
-    return plays.length === 0 || plays.some((g) => !NOT_FROM_DECKS.includes(g));
-  });
-}
+const playedBy = (a: Act): Genre[] => (a.genres.length > 0 ? a.genres : genresIn(a.note.replace(JOB, " ")));
 
-/** Whether a genre saved earlier can stay: not one that karaoke took from its venue, or a DJ from a namesake. */
-export function stands(show: Pick<Listing, "event_name" | "event_type">, genres: string[], acts: Act[]): boolean {
+/** Whether "folk and country" can only come from an act's job, because no source says that anyone here plays it. */
+const onlyAJob = (genre: string, acts: Act[]) =>
+  genre === "folk_country" && acts.some((a) => a.note.search(JOB) >= 0) && !acts.some((a) => playedBy(a).includes("folk_country"));
+
+/** Whether a genre saved earlier can stay: not one that karaoke took from its venue, or that came from an act's job. */
+export function stands(show: Pick<Listing, "event_name">, genres: string[], acts: Act[]): boolean {
   if (genres.length === 0) return true;
   if (isKaraoke(show.event_name)) return genres.join() === karaokeGenre(show.event_name);
-  const kept = withoutNamesakes(show.event_type, acts);
-  return !acts.some((a) => !kept.includes(a) && [...a.genres, ...genresIn(a.note)].some((g) => genres.includes(g)));
+  return !genres.some((g) => onlyAJob(g, acts));
 }
 
 // ── Asking ─────────────────────────────────────────────────────────────────────
@@ -176,6 +173,7 @@ Rules:
 - "Trio", "band", "DJ", "live music", "open mic" or "dance party" alone don't show a genre.
 - Words such as "rock" or "pop" in a sentence about something else ("rock the night", "pop-up") are not clues.
 - An act's description that only says "American musician" doesn't show a genre, but you may use what you know for certain about that act.
+- "Singer-songwriter" in what is said about a known act is a job, not a genre.
 - Prefer "unclear" over a guess.
 Return every listing once, with its number.`;
 
@@ -272,7 +270,7 @@ export async function judgeGenres(openai: OpenAI, venueName: string, listings: L
   const all = [...new Map(listings.map((l) => [listingKey(l), l])).values()];
   const answers = new Map<string, Judgment>();
   for (const l of all) if (isKaraoke(l.event_name)) answers.set(listingKey(l), { genre: karaokeGenre(l.event_name), clue: "karaoke", words: null });
-  const unique = all.filter((l) => !isKaraoke(l.event_name)).map((l) => ({ ...l, acts: withoutNamesakes(l.event_type, l.acts ?? []) }));
+  const unique = all.filter((l) => !isKaraoke(l.event_name));
   const askChunk = async (chunk: Listing[]) => {
     const completion = await openai.chat.completions.create(
       {
@@ -307,9 +305,13 @@ export async function judgeGenres(openai: OpenAI, venueName: string, listings: L
       if (sure && clue === "known_act") {
         // The headliner decides. A smaller act that plays something else is often a namesake.
         const [headliner] = billed(listing);
-        const plays = quotable(listing.event_name).startsWith(quotable(headliner.name)) ? genresIn(headliner.note) : [];
-        if (plays.length === 1) {
-          answers.set(listingKey(listing), { genre: plays[0], clue, words: headliner.name });
+        const plays = quotable(listing.event_name).startsWith(quotable(headliner.name)) ? playedBy(headliner) : [];
+        if (plays.length > 0) {
+          answers.set(listingKey(listing), { genre: plays.includes(genre) ? genre : plays[0], clue, words: headliner.name });
+          continue;
+        }
+        if (onlyAJob(genre, listing.acts ?? [])) {
+          answers.set(listingKey(listing), { genre: null, clue: "only an act's job", words });
           continue;
         }
       }
@@ -394,8 +396,11 @@ type SavedShow = {
   event_performers: { performers: SavedPerformer | null }[];
 };
 
-/** Shows without a genre, and the few whose genre stands() may refuse. */
-const MAY_NEED_A_LOOK = `genres.is.null,genres.eq.{},event_name.ilike.%oke%,and(event_type.eq.dj,genres.ov.{${NOT_FROM_DECKS.join(",")}})`;
+const CHECK_SAVED_MS = 3 * 86_400_000;
+
+/** Shows without a genre and, until every venue was scraped again, those whose genre stands() may refuse. */
+const mayNeedALook = () =>
+  ["genres.is.null", "genres.eq.{}", ...(Date.now() < Date.parse(STANDS_SINCE) + CHECK_SAVED_MS ? ["event_name.ilike.%oke%", "genres.cs.{folk_country}"] : [])].join(",");
 
 type BlankShow = Pick<SavedShow, "id" | "venue_id" | "event_name" | "event_type" | "genres" | "performers_checked_at" | "event_performers">;
 
@@ -419,7 +424,7 @@ export async function genreBacklog(
         .select("id, venue_id, event_name, event_type, genres, performers_checked_at, event_performers(performers(name, kind, description, evidence))")
         .gte("date", today)
         .is("hidden_reason", null)
-        .or(MAY_NEED_A_LOOK)
+        .or(mayNeedALook())
         .order("id")
         .range(from, to)
         .returns<BlankShow[]>(),
@@ -443,10 +448,14 @@ export async function genreBacklog(
   const asksAgain = (v: { id: string; extracted_at: string | null }, s: BlankShow) => {
     const last = judgedAt.get(v.id)!;
     const rescraped = v.extracted_at !== null && Date.parse(v.extracted_at) > last;
-    if (s.genres?.length) return last < Date.parse(STANDS_SINCE) && !stands(s, s.genres, actsOf(s));
+    if (s.genres?.length) {
+      // The venue's page may have shown the genre, and only a scrape can look there. Here a source has to say otherwise.
+      const settled = isKaraoke(s.event_name) || actsOf(s).some((a) => a.genres.length > 0);
+      return settled && last < Date.parse(STANDS_SINCE) && !stands(s, s.genres, actsOf(s));
+    }
     if (isKaraoke(s.event_name)) return karaokeGenre(s.event_name) !== null;
     // A source's genre always settles a show, so asking again because of one happens once.
-    return rescraped || Date.parse(s.performers_checked_at ?? "") > last || withoutNamesakes(s.event_type, actsOf(s)).some((a) => a.genres.length > 0);
+    return rescraped || Date.parse(s.performers_checked_at ?? "") > last || actsOf(s).some((a) => a.genres.length > 0);
   };
   const blankOf = new Map<string, BlankShow[]>();
   for (const s of blank) blankOf.set(s.venue_id, [...(blankOf.get(s.venue_id) ?? []), s]);
