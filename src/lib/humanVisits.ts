@@ -2,6 +2,7 @@ import { gateVariant } from "@/lib/gateExperiment";
 import { addDaysISO, nycToday, nycTonight } from "@/lib/dates";
 import { NEIGHBORHOODS } from "@api/_lib/neighborhoods";
 import type { Filters } from "@/lib/shows";
+import type { SortKey } from "@/lib/sorting";
 import type { EventWithVenue } from "@/types";
 
 /** What counts as a real person using the site. Loading a page does not. */
@@ -16,6 +17,7 @@ const ACTIONS = {
   change_date: "filter",
   change_time: "filter",
   change_filters: "filter",
+  change_sort: null,
   open_show: "show",
   open_venue: "show",
   open_tickets: "ticket",
@@ -58,6 +60,7 @@ export interface AnalyticsDetails {
   area?: string;
   genre?: string;
   filter_category?: string;
+  sort_by?: SortKey;
   result_count?: number;
   preview_shown?: number;
   auth_state?: AuthState;
@@ -73,6 +76,7 @@ export interface AnalyticsDetails {
 const knownAreas = new Set(Object.values(NEIGHBORHOODS).flatMap((names) => [...Object.keys(names), ...Object.values(names)]));
 const genres = new Set(["jazz", "blues", "rock", "metal", "pop", "electronic", "hip_hop", "rnb_soul", "latin", "folk_country", "classical", "global", "unknown"]);
 const filterCategories = new Set(["area", "genre", "price", "time", "multiple", "none"]);
+const sorts = new Set<SortKey>(["time", "distance", "price", "name"]);
 const screens = new Set<Screen>(["map", "tonight", "week", "search", "saved", "picks", "event", "venue", "venues", "worth", "guide", "feedback", "privacy", "other"]);
 const variants = new Set<ExperimentVariant>(["control", "preview", "tonight_only", "preview_first"]);
 const authStates = new Set<AuthState>(["guest", "signed_in", "unknown"]);
@@ -133,6 +137,7 @@ export function analyticsParams(details: AnalyticsDetails = {}): Params {
   if (values.area && knownAreas.has(values.area)) result.area = values.area;
   if (values.genre && genres.has(values.genre)) result.genre = values.genre;
   if (values.filter_category && filterCategories.has(values.filter_category)) result.filter_category = values.filter_category;
+  if (values.sort_by && sorts.has(values.sort_by)) result.sort_by = values.sort_by;
   if (values.link_kind && ["ticket", "event_source", "venue_site"].includes(values.link_kind)) result.link_kind = values.link_kind;
   if (bounded(values.result_count, 0, 100_000)) result.result_count = values.result_count!;
   if (bounded(values.preview_shown, 0, 100_000)) result.preview_shown = values.preview_shown!;

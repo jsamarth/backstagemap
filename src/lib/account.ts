@@ -10,6 +10,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { analyticsRule, startAllowed } from "@/lib/consent";
 import { countSight, dayAnalytics, filterAnalytics, screenAnalytics, setAnalyticsAuthState, type Sight } from "@/lib/humanVisits";
 import type { Filters, TimeOfDay } from "@/lib/shows";
+import type { SortKey } from "@/lib/sorting";
 
 export interface Account {
   id: string;
@@ -65,6 +66,8 @@ interface Place {
   date: string;
   filters: Filters;
   time?: TimeOfDay | null;
+  /** Left out for distance, because their location is never saved. */
+  sort?: SortKey | null;
   searchQuery?: string;
 }
 interface Attempt extends Place {
@@ -108,7 +111,7 @@ export async function startSignIn(place: Place) {
 }
 
 /** The night and filters from before the trip to Google, on the page load that comes back from it. */
-export let cameBackWith: Pick<Place, "date" | "filters" | "time" | "searchQuery"> | null = null;
+export let cameBackWith: Pick<Place, "date" | "filters" | "time" | "sort" | "searchQuery"> | null = null;
 
 function takeAttempt(): Attempt | null {
   try {

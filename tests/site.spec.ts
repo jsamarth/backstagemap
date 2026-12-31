@@ -147,6 +147,77 @@ for (const { option, shows } of filterCases) {
   });
 }
 
+const sortBy = (page: Page, label: string) => main(page).getByLabel("Sort by").selectOption({ label });
+/** Beside Test Loft in Bushwick. */
+const standInBushwick = async (page: Page) => {
+  await page.context().grantPermissions(["geolocation"]);
+  await page.context().setGeolocation({ latitude: 40.701, longitude: -73.925 });
+};
+const BY_PRICE = ["Sample Open Mic", "Sample Quartet", "Sample Late Set", "Sample Headliner", "Wrong Listing"];
+const BY_NAME = ["Sample Headliner", "Sample Late Set", "Sample Open Mic", "Sample Quartet", "Wrong Listing"];
+const BY_DISTANCE = ["Sample Headliner", "Sample Quartet", "Sample Late Set", "Sample Open Mic", "Wrong Listing"];
+
+test("sorts the map's list, and keeps the order on Tonight", async ({ page }) => {
+  await standInBushwick(page);
+  await page.goto("/");
+  const shows = list(page).getByRole("listitem");
+  await sortBy(page, "Price, lowest first");
+  await expect(shows).toContainText(BY_PRICE);
+  await sortBy(page, "Name, A to Z");
+  await expect(shows).toContainText(BY_NAME);
+  await sortBy(page, "Distance");
+  await expect(shows).toContainText(BY_DISTANCE);
+  await expect(shows.first()).toContainText("<0.1 mi away");
+  await expect(main(page).getByRole("button", { name: "Near me", exact: true })).toHaveAttribute("aria-pressed", "true");
+
+  await page.getByRole("link", { name: "Tonight", exact: true }).first().click();
+  await expect(main(page).getByRole("heading", { level: 1 })).toHaveText("Tonight, by distance");
+  await expect(main(page).getByRole("listitem")).toContainText(BY_DISTANCE);
+  await sortBy(page, "Time");
+  await expect(main(page).getByRole("heading", { level: 1 })).toHaveText("Tonight, by the hour");
+  await expect(main(page).getByRole("heading", { name: "8 PM" })).toBeVisible();
+});
+
+test("a neighborhood's shows can be sorted too", async ({ page }) => {
+  await page.goto("/");
+  await pin(page, /^Williamsburg/).click();
+  await expect(main(page).getByRole("heading", { level: 2, name: "Test Cellar" })).toBeVisible();
+  await sortBy(page, "Name, A to Z");
+  await expect(list(page).getByRole("listitem").filter({ hasText: "Sample" })).toContainText(["Sample Late Set", "Sample Quartet"]);
+  await sortBy(page, "Time");
+  await expect(list(page).getByRole("listitem").filter({ hasText: "Sample" })).toContainText(["Sample Quartet", "Sample Late Set"]);
+  await sortBy(page, "Venue");
+  await expect(main(page).getByRole("heading", { level: 2, name: "Test Cellar" })).toBeVisible();
+});
+
+test("keeps the old order when the visitor doesn't share their location", async ({ page }) => {
+  await page.addInitScript(() => {
+    navigator.geolocation.getCurrentPosition = (_, fail) => fail!({ code: 1 } as GeolocationPositionError);
+  });
+  await page.goto("/");
+  await sortBy(page, "Distance");
+  await expect(page.getByText("Location access denied", { exact: true })).toBeVisible();
+  await expect(main(page).getByLabel("Sort by")).toHaveValue("");
+  await expect(list(page).getByRole("listitem")).toContainText(TONIGHT);
+});
+
+test("sorts each night of the week, search and saved shows", async ({ page }) => {
+  await page.goto("/week");
+  await sortBy(page, "Name, A to Z");
+  await expect(main(page).locator("section").first().getByRole("listitem")).toContainText(BY_NAME);
+  await page.getByRole("link", { name: "Search" }).first().click();
+  await page.getByRole("searchbox").fill("sample");
+  const found = main(page).getByRole("region", { name: "Shows" }).getByRole("listitem");
+  await expect(found).toContainText(BY_NAME.slice(0, 4));
+  await sortBy(page, "Price, lowest first");
+  await expect(found).toContainText(BY_PRICE.slice(0, 4));
+  for (const name of ["Sample Headliner", "Sample Open Mic"]) await found.filter({ hasText: name }).getByRole("button", { name: /^Save/ }).click();
+  await page.goto("/saved");
+  await expect(main(page).getByRole("listitem")).toContainText(["Sample Open Mic", "Sample Headliner"]);
+  await sortBy(page, "Name, A to Z");
+  await expect(main(page).getByRole("listitem")).toContainText(["Sample Headliner", "Sample Open Mic"]);
+});
+
 test("a link opens the map with its filters on, says so, and keeps the ad's tags", async ({ page }) => {
   await page.goto("/?night=tonight&styles=jazz,metal,pop,roots,world,indie,hiphop,classical,live&utm_medium=cpc&utm_term=live%20music");
   await expect(main(page).getByText("Hiding: Electronic / dance, Open mics and jams.")).toBeInViewport({ ratio: 1 });

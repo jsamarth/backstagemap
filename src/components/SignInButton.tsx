@@ -18,7 +18,7 @@ function GoogleLogo() {
 }
 
 export function SignInButton() {
-  const { date, filters, time, closeSheet } = useSite();
+  const { date, filters, time, sort, closeSheet } = useSite();
   const { pathname, search, state } = useLocation();
   const { toast } = useToast();
 
@@ -32,7 +32,7 @@ export function SignInButton() {
     if (params.get("weekend") === "1") route.set("weekend", "1");
     const path = pathname + (route.size ? `?${route}` : "");
     try {
-      await startSignIn({ path, date, filters, time, ...(pathname === "/search" && typeof state?.query === "string" ? { searchQuery: state.query.slice(0, 120) } : {}) });
+      await startSignIn({ path, date, filters, time, sort: sort === "distance" ? null : sort, ...(pathname === "/search" && typeof state?.query === "string" ? { searchQuery: state.query.slice(0, 120) } : {}) });
       if (import.meta.env.VITE_SAMPLE_DATA) closeSheet();
     } catch {
       countSight("sign_in_failed", { ...dayAnalytics(date), ...filterAnalytics(filters) });

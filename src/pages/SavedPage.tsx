@@ -4,19 +4,22 @@ import { Link } from "react-router-dom";
 import { LoadError } from "@/components/LoadError";
 import { PageHead } from "@/components/PageHead";
 import { ShowRow } from "@/components/ShowRow";
+import { SortMenu } from "@/components/SortMenu";
 import { SignInButton } from "@/components/SignInButton";
 import { Skeleton } from "@/components/Skeleton";
 import { useAccount } from "@/hooks/useAccount";
 import { usePageTitle } from "@/hooks/usePageTitle";
 import { useSite } from "@/hooks/useSite";
 import { SIGN_IN_ON } from "@/lib/account";
+import { distanceMiles } from "@/lib/distances";
 import { sortEvents } from "@/lib/eventFormat";
+import { sortShows } from "@/lib/sorting";
 import { button, H2 } from "@/lib/ui";
 
 export default function SavedPage() {
-  const { saved, tonight, isLoadingSaved, savedFailed, retrySaved } = useSite();
+  const { saved, tonight, isLoadingSaved, savedFailed, retrySaved, sort, position } = useSite();
   const account = useAccount();
-  const coming = sortEvents(saved.filter((e) => e.date >= tonight && !hasEnded(e)));
+  const coming = sortShows(saved.filter((e) => e.date >= tonight && !hasEnded(e)), sort ?? "time", position);
   const past = sortEvents(saved.filter((e) => e.date < tonight || hasEnded(e))).reverse();
   usePageTitle("Saved shows");
 
@@ -37,7 +40,8 @@ export default function SavedPage() {
         {coming.length > 0 && (
           <>
             <h2 className="mb-4 flex items-center gap-2 text-2xl font-extrabold stretch-tight md:text-3xl"><CalendarDays aria-hidden className="size-5" /> Upcoming <span className="text-sm font-semibold tracking-normal text-muted-foreground">{coming.length}</span></h2>
-            <ul>{coming.map((e) => <ShowRow key={e.id} show={e} dated />)}</ul>
+            {coming.length > 1 && <SortMenu usual="Date" className="pb-4" />}
+            <ul>{coming.map((e) => <ShowRow key={e.id} show={e} dated miles={sort === "distance" && position ? distanceMiles(position, e.venues) : undefined} />)}</ul>
           </>
         )}
         {past.length > 0 && coming.length === 0 && (

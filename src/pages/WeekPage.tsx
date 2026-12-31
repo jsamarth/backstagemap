@@ -10,24 +10,28 @@ import { NoMatches } from "@/components/NoMatches";
 import { PageHead } from "@/components/PageHead";
 import { BARS_KEY } from "@/components/Price";
 import { ShowCell } from "@/components/ShowCell";
+import { SortMenu } from "@/components/SortMenu";
 import { Skeleton } from "@/components/Skeleton";
 import { usePageTitle } from "@/hooks/usePageTitle";
 import { useShows } from "@/hooks/useShows";
 import { useSite } from "@/hooks/useSite";
 import { addDaysISO } from "@/lib/dates";
+import { distanceMiles, type Coordinates } from "@/lib/distances";
 import { countShows, monthDay, shortDay, sortEvents } from "@/lib/eventFormat";
 import { countSight, dayAnalytics, filterAnalytics } from "@/lib/humanVisits";
 import { filtersInWords, matches } from "@/lib/shows";
+import { sortShows, type SortKey } from "@/lib/sorting";
 import type { EventWithVenue } from "@/types";
 
 const SHOWN = 6;
 
-/** A few shows for a busy night: free ones first, then back in order of start time. */
-const sample = (shows: EventWithVenue[]) =>
-  sortEvents([...shows].sort((a, b) => Number(isActuallyFree(b)) - Number(isActuallyFree(a))).slice(0, SHOWN));
+/** A few shows for a busy night: the first in the chosen order, or free ones first, then back in order of start time. */
+const sample = (shows: EventWithVenue[], sort: SortKey | null, position: Coordinates | null) =>
+  sort && sort !== "time" ? sortShows(shows, sort, position).slice(0, SHOWN) : sortEvents([...shows].sort((a, b) => Number(isActuallyFree(b)) - Number(isActuallyFree(a))).slice(0, SHOWN));
 
 export default function WeekPage() {
-  const { tonight, filters, isLooking, setDate, openSheet } = useSite();
+  const { tonight, filters, isLooking, setDate, openSheet, sort, position } = useSite();
+  const milesTo = (e: EventWithVenue) => (sort === "distance" && position ? distanceMiles(position, e.venues) : undefined);
   const navigate = useNavigate();
   const [params] = useSearchParams();
   const isWeekend = params.get("weekend") === "1";
@@ -75,6 +79,7 @@ export default function WeekPage() {
         ]}
       />
       <FilterStrip shows={shows} availableStyles={availableStyles} />
+      {!isLoading && !loadFailed && resultCount > 1 && <SortMenu className="px-4 py-3 md:px-7" />}
       {loadFailed ? (
         <LoadError onRetry={retry} />
       ) : listed.length === 0 ? (
@@ -92,7 +97,7 @@ export default function WeekPage() {
                     {variant === "preview" && matchedCounts && <p className="font-bold">{countShows(matchedCounts[night] ?? 0)} matching</p>}
                     {shows.length > 0 && <>
                       <p className="pt-1 text-sm text-muted-foreground">Preview: showing {shows.length}</p>
-                      <ul>{sample(shows).map((e) => <ShowCell key={e.id} show={e} />)}</ul>
+                      <ul>{sample(shows, sort, position).map((e) => <ShowCell key={e.id} show={e} miles={milesTo(e)} />)}</ul>
                     </>}
                     <button
                       type="button"
@@ -108,8 +113,8 @@ export default function WeekPage() {
                 ) : (
                   <>
                     <ul>
-                      {sample(shows).map((e) => (
-                        <ShowCell key={e.id} show={e} />
+                      {sample(shows, sort, position).map((e) => (
+                        <ShowCell key={e.id} show={e} miles={milesTo(e)} />
                       ))}
                     </ul>
                     <button

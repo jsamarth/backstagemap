@@ -7,6 +7,7 @@ import { Link } from "react-router-dom";
 import "maplibre-gl/dist/maplibre-gl.css";
 import { useToast } from "@/hooks/use-toast";
 import type { Coordinates } from "@/lib/distances";
+import { locationProblem } from "@/lib/location";
 import { countShows } from "@/lib/eventFormat";
 import { countHumanAction } from "@/lib/humanVisits";
 import { boundsOf, mapStyle, type AreaShapes } from "@/lib/mapStyle";
@@ -171,11 +172,7 @@ export function AreaMap({ shows, quietVenues, areas, onPickArea, venueId, onPick
         },
         (error) => {
           if (!asked) return;
-          toast({
-            title: error.code === 1 ? "Location access denied" : "Couldn't find your location",
-            description: error.code === 1 ? "Enable location access in your browser settings." : "Try again when your location is available.",
-            variant: "destructive",
-          });
+          toast(locationProblem(error));
         },
         { timeout: 10_000, maximumAge: 30_000 },
       );

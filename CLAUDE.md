@@ -46,6 +46,10 @@ Two levels: without an account, visitors see all of tonight and up to three matc
 
 `/`, `/tonight` and `/week` read `styles`, `prices`, `areas` and `night` from the address when the site loads (`src/lib/siteLinks.ts`), as in `/week?styles=jam`. Our ads use these links, so don't rename them. A linked night with nothing that fits moves to the next one that has something (`useLinkedView`); a guest preview does not discard the requested filters or imply absence beyond its window. Filters set by a link are not counted as something the visitor did.
 
+### Sorting lists
+
+`SortMenu` ("Sort by") reorders the map's list, `/tonight`, each night of `/week`, search and saved shows. The choice is `sort` in `useSite()`, null for each page's own order, and `src/lib/sorting.ts` holds the rules: what has no price or distance comes last, and ties go by time. "Near me" on the map is the same as sorting by distance. The visitor's location is asked for only then, and stays in memory.
+
 ### Short links people share
 
 The Share button gives `backstagemap.com/s/<code>`. The code is the start of the show's id (`api/_lib/shareLinks.ts`), so no table holds it. `api/seo.ts` sends it on to the show's full address with `utm_source=share`, which is how Google Analytics tells these visits apart. In `bun run dev` and previews with made-up shows, Share gives the full address.

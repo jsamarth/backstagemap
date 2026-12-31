@@ -122,7 +122,7 @@ export default function Privacy() {
             <p>
               <External href="https://policies.google.com/technologies/partner-sites">Google Analytics 4</External> tells
               us which pages are visited, roughly where visitors are, how long visits last, which ad or shared link they came from and
-              which devices people use. We also send it what people do here, such as opening a show, changing a filter,
+              which devices people use. We also send it what people do here, such as opening a show, changing a filter or how a list is sorted,
               saving, sharing or signing in and whether that worked, how many search results there are (but not the search words), and when a page has nothing to show or needs an account. We never
               send it your email address or what you write in our forms. It sets cookies to tell visitors and visits apart.
             </p>
@@ -161,7 +161,7 @@ export default function Privacy() {
 
           <Section title="Your location">
             <p>
-              If you let the site use your location, it is used in your browser to center the map. We don't
+              If you let the site use your location, it is used in your browser to center the map and to sort shows by distance. We don't
               send it to our database or save it.
             </p>
           </Section>

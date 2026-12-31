@@ -2,6 +2,8 @@ import { createContext, useContext } from "react";
 import type { useBookmarks } from "@/hooks/useBookmarks";
 import type { useOpened } from "@/hooks/useOpened";
 import type { Filters, TimeOfDay } from "@/lib/shows";
+import type { Coordinates } from "@/lib/distances";
+import type { SortKey } from "@/lib/sorting";
 import type { EventWithVenue } from "@/types";
 
 export type Sheet =
@@ -29,6 +31,12 @@ export interface Site extends ReturnType<typeof useBookmarks>, ReturnType<typeof
   /** Part of the night the map shows, or null for all of it. */
   time: TimeOfDay | null;
   setTime: (time: TimeOfDay | null) => void;
+  /** The order of every list, or null for each page's own. */
+  sort: SortKey | null;
+  setSort: (sort: SortKey | null) => void;
+  /** Where the visitor is, once they asked for shows near them. Never saved or sent. */
+  position: Coordinates | null;
+  setPosition: (position: Coordinates) => void;
   sheet: Sheet | null;
   openSheet: (sheet: Sheet) => void;
   closeSheet: () => void;
