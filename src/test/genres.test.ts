@@ -219,7 +219,12 @@ describe("saved genres that can't be right", () => {
       { id: "2", event_name: "Iron Larder", genres: ["rock"], event_type: "live_band" },
       { id: "3", event_name: "Karaoke", genres: [], event_type: "live_band" },
       { id: "4", event_name: "Punk Rock Karaoke", genres: later ? ["rock"] : [], event_type: "live_band" },
-    ].map((s) => ({ ...s, venue_id: "v1", artist_name: null, description: null, performers_checked_at: null, event_performers: [] }));
+      { id: "5", event_name: "Jack Kays", genres: ["folk_country"], event_type: "live_band", source: "Wikidata; genres: none" },
+      { id: "6", event_name: "Ruth B.", genres: ["folk_country"], event_type: "live_band", source: "Wikidata; genres: pop, rnb_soul" },
+    ].map((s) => ({
+      ...s, venue_id: "v1", artist_name: null, description: null, performers_checked_at: null,
+      event_performers: s.source ? [{ performers: { name: s.event_name, kind: "musician", description: "American singer-songwriter", evidence: s.source } }] : [],
+    }));
     const tables: Record<string, unknown[]> = {
       show_details: shows,
       venues: [{ id: "v1", name: "Ray's", extracted_at: "2026-12-29T00:00:00Z" }],
@@ -235,12 +240,12 @@ describe("saved genres that can't be right", () => {
       },
       rpc: async (_: string, args: { p_ids: string[]; p_genres: string[] }) => (updates.push([args.p_ids, args.p_genres]), { error: null }),
     } as unknown as SupabaseClient;
-    await genreBacklog(db, model({}), "2026-12-30");
+    await genreBacklog(db, model({ "Ruth B.": { genre: "folk_country", clue: "known_act", words: "Ruth B." } }), "2026-12-30");
     return updates;
   };
 
   it("clears them once, fills in karaoke named after a genre, and leaves the other shows alone", async () => {
-    expect(await run("2026-12-29T12:00:00Z")).toEqual([[["1"], []], [["4"], ["rock"]]]);
+    expect(await run("2026-12-29T12:00:00Z")).toEqual([[["1"], []], [["4"], ["rock"]], [["6"], ["pop"]]]);
     expect(await run("2027-01-01T12:00:00Z", true)).toEqual([]);
   });
 });

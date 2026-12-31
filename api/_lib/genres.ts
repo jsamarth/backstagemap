@@ -21,7 +21,7 @@ const OWN_PAGE_CHARS = 1200;
 export const GENRES_SINCE = "2026-12-28T20:30:00.000Z";
 
 /** Move this up after changing what stands() refuses, so that the catch-up judges those shows once more. */
-const STANDS_SINCE = "2026-12-31T00:00:00.000Z";
+const STANDS_SINCE = "2026-12-31T00:30:00.000Z";
 
 export type Listing = {
   event_name: string;
@@ -448,7 +448,11 @@ export async function genreBacklog(
   const asksAgain = (v: { id: string; extracted_at: string | null }, s: BlankShow) => {
     const last = judgedAt.get(v.id)!;
     const rescraped = v.extracted_at !== null && Date.parse(v.extracted_at) > last;
-    if (s.genres?.length) return last < Date.parse(STANDS_SINCE) && !stands(s, s.genres, actsOf(s));
+    if (s.genres?.length) {
+      // The venue's page may have shown the genre, and only a scrape can look there. Here a source has to say otherwise.
+      const settled = isKaraoke(s.event_name) || actsOf(s).some((a) => a.genres.length > 0);
+      return settled && last < Date.parse(STANDS_SINCE) && !stands(s, s.genres, actsOf(s));
+    }
     if (isKaraoke(s.event_name)) return karaokeGenre(s.event_name) !== null;
     // A source's genre always settles a show, so asking again because of one happens once.
     return rescraped || Date.parse(s.performers_checked_at ?? "") > last || actsOf(s).some((a) => a.genres.length > 0);
