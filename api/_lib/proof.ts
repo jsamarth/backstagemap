@@ -18,7 +18,7 @@ const MODEL = "gpt-4o-mini";
 const PAGE_READ = "page_read";
 const PROOF_CHECK = "proof_check";
 /** Move this up after changing the rule, and every saved page is judged again. */
-const PROOF_SINCE = "2026-12-30T23:15:00Z";
+const PROOF_SINCE = "2026-12-31T00:40:00Z";
 const MAX_SAVED_CHARS = 90_000;
 const NAMES_PER_CALL = 20;
 /** Pages of single shows opened per venue, when the calendar doesn't give a show's day. */
@@ -324,7 +324,16 @@ const linesOf = (page: string): Line[] =>
     .filter((l) => l && !/^(?:https?:\/\/|www\.|images?\/)\S*$/i.test(l))
     .map((text) => ({ text, name: ` ${normalizeName(text)} `, dates: text.length <= HEADING_CHARS && datesNamed(text).size > 0 }));
 
-const isNamed = (line: Line, name: string) => name.length >= 3 && line.name.includes(` ${name} `);
+/**
+ * Whether this line names the show. A name can run over two lines ("Party Pupils Presents:", "Yacht House"),
+ * and then the line where it ends counts. `longer` holds other listings whose names contain this one.
+ */
+function isNamed(lines: Line[], i: number, name: string, longer: string[] = []): boolean {
+  if (name.length < 3) return false;
+  const joined = i > 0 ? `${lines[i - 1].name.trimEnd()}${lines[i].name}` : "";
+  const has = (n: string) => lines[i].name.includes(` ${n} `) || (joined.includes(` ${n} `) && !lines[i - 1].name.includes(` ${n} `));
+  return has(name) && !longer.some(has);
+}
 
 /** The words in the line itself around the name. A page without line breaks is one long line. */
 function around(line: Line, eventName: string): string {
@@ -352,12 +361,15 @@ function headingFrom(lines: Line[], at: number, layout: "above" | "below"): numb
  * that has the name, because a weekday near a name is how wrong nights were listed in the first place.
  */
 export function besideNames(pages: PageRead[], shows: Listed[], today: string): (show: Listed) => { day: boolean; time: boolean } {
+  const names = [...new Set(shows.map((s) => normalizeName(s.event_name)))];
+  const longerThan = new Map(names.map((n) => [n, names.filter((m) => m !== n && ` ${m} `.includes(` ${n} `))]));
+  const named = (lines: Line[], i: number, name: string) => isNamed(lines, i, name, longerThan.get(name));
   const read = pages.map((p) => {
     const lines = linesOf(p.text);
     const distance = (s: Listed, layout: "above" | "below") =>
       Math.min(
-        ...lines.map((l, i) => {
-          const heading = isNamed(l, normalizeName(s.event_name)) ? headingFrom(lines, i, layout) : -1;
+        ...lines.map((_, i) => {
+          const heading = named(lines, i, normalizeName(s.event_name)) ? headingFrom(lines, i, layout) : -1;
           return heading >= 0 && proves(lines[heading].text, s, today) ? Math.abs(heading - i) : Infinity;
         }),
       );
@@ -372,14 +384,15 @@ export function besideNames(pages: PageRead[], shows: Listed[], today: string): 
     const layout: Layout = Math.max(above, below) < MIN_AGREE || above === below ? null : above > below ? "above" : "below";
     return { lines, layout };
   });
-  const names = [...new Set(shows.map((s) => normalizeName(s.event_name)))];
   return (show) => {
     const name = normalizeName(show.event_name);
     const found = { day: false, time: false };
     for (const { lines, layout } of read) {
       lines.forEach((line, i) => {
-        if (!isNamed(line, name)) return;
-        const own = around(line, show.event_name);
+        if (!named(lines, i, name)) return;
+        // A name over two lines is taken out as a whole, so that its second half can't pass for a day.
+        const whole = line.name.includes(` ${name} `) ? line : { ...line, text: `${lines[i - 1].text} ${line.text}` };
+        const own = around(whole, show.event_name);
         // The name itself proves nothing: "Sunday Jazz" can be on any day.
         const inLine = proves(withoutName(own, name), show, today);
         const heading = layout ? headingFrom(lines, i, layout) : -1;
@@ -392,7 +405,7 @@ export function besideNames(pages: PageRead[], shows: Listed[], today: string): 
         const step = layout === "above" ? -1 : 1;
         for (let k = i + step; layout && Math.abs(k - i) <= HOUR_LINES_AWAY && lines[k]; k += step) {
           if (lines[k].dates && k !== heading) break;
-          if (names.some((n) => n !== name && isNamed(lines[k], n))) break;
+          if (names.some((n) => n !== name && named(lines, k, n))) break;
           if (k === heading || lines[k].text.length > HEADING_CHARS || timesNamed(lines[k].text).size === 0) continue;
           near.push(lines[k].text);
           break;
