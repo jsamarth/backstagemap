@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { X } from "lucide-react";
 import { useSite } from "@/hooks/useSite";
 import { NO_FILTERS, filterCount, stylesOf, STYLES, type StyleKey } from "@/lib/shows";
 import { barChip } from "@/lib/ui";
@@ -51,6 +52,23 @@ export function FilterStrip({ shows, availableStyles, children }: FilterStripPro
         >
           Free
         </button>
+        {/* Chosen under Filters or on the map, so say so here too, where one tap undoes it. */}
+        {filters.prices.includes("paid") && (
+          <button type="button" aria-pressed onClick={() => setFilters({ ...filters, prices: toggle(filters.prices, "paid") })} className={barChip(true)}>
+            Paid
+          </button>
+        )}
+        {filters.areas.map((area) => (
+          <button
+            key={area}
+            type="button"
+            aria-label={`Remove filter: ${area}`}
+            onClick={() => setFilters({ ...filters, areas: toggle(filters.areas, area) })}
+            className={cn(barChip(true), "inline-flex items-center gap-1.5")}
+          >
+            {area} <X aria-hidden className="size-4" />
+          </button>
+        ))}
         {STYLES.filter(({ key, oneTap }) => (oneTap && has.has(key)) || filters.styles.includes(key)).map(({ key, label }) => (
           <button
             key={key}

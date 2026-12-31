@@ -164,7 +164,7 @@ export default function MapPage({ openVenueId }: MapPageProps) {
       {/* The map stays mounted when visitors jump between it and the results below. */}
       <div className="max-md:flex max-md:flex-col md:contents">
         <div className={cn("flex-none px-4 pb-4 pt-4 md:col-start-1 md:row-start-1 md:px-7 md:pb-2 md:pt-7", !isHome && "md:hidden")}>
-          <p className="mb-2 text-[11px] font-bold uppercase tracking-[.19em] text-muted-foreground">New York City · Your independent gig guide</p>
+          <p className="mb-2 whitespace-nowrap text-[11px] font-bold uppercase tracking-[.19em] max-md:text-[clamp(9px,2.8vw,11px)] max-md:tracking-[.1em] text-muted-foreground">New York City · Your independent gig guide</p>
           <Pitch className="text-balance text-[30px] font-extrabold leading-[.98] tracking-[-.015em] stretch-tight md:text-[44px]">
             Live music {/^To/.test(night) ? night.toLowerCase() : `on ${night}`} at the small spots in your neighborhood
           </Pitch>

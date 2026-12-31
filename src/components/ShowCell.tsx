@@ -1,3 +1,4 @@
+import { Bookmark } from "lucide-react";
 import { Link } from "react-router-dom";
 import { Price } from "@/components/Price";
 import { ShowName } from "@/components/ShowName";
@@ -9,12 +10,13 @@ import { SIGN_IN_ON } from "@/lib/account";
 import { useAccount } from "@/hooks/useAccount";
 import { countHumanAction, showAnalytics } from "@/lib/humanVisits";
 import { placeOf } from "@/lib/shows";
-import { showPath } from "@/lib/utils";
+import { cn, showPath } from "@/lib/utils";
 import type { EventWithVenue } from "@/types";
 
 /** A show inside a column of the hour or week view. */
 export function ShowCell({ show }: { show: EventWithVenue }) {
-  const { tonight } = useSite();
+  const { tonight, isSaved, toggleSaved } = useSite();
+  const saved = isSaved(show.id);
   const account = useAccount();
   return (
     <li className="border-t border-soft transition-colors hover:bg-muted/50 max-md:first:border-t-0">
@@ -30,7 +32,20 @@ export function ShowCell({ show }: { show: EventWithVenue }) {
         <span className="block"><ShowKind show={show} /></span>
         <span className="block text-muted-foreground"><VenueLink venue={show.venues} /></span>
         <span className="block text-muted-foreground">{placeOf(show)}</span>
-        <Price show={show} className="font-semibold" />
+        <span className="flex items-center justify-between gap-2">
+          <Price show={show} className="min-w-0 whitespace-normal font-semibold" />
+          {/* As tall as a thumb needs, without making the row taller. It lies above the row's own link. */}
+          <button
+            type="button"
+            aria-pressed={saved}
+            aria-label={`${saved ? "Saved" : "Save"}: ${show.event_name}`}
+            title={saved ? "Saved" : "Save"}
+            onClick={() => toggleSaved(show)}
+            className="relative z-[1] -my-3 -mr-3 grid size-11 flex-none place-items-center text-muted-foreground hover:text-foreground aria-pressed:text-foreground"
+          >
+            <Bookmark aria-hidden className={cn("size-5", saved && "fill-current")} />
+          </button>
+        </span>
       </div>
     </li>
   );

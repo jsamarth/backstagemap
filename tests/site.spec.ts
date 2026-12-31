@@ -674,3 +674,54 @@ test("a venue's page and search name a show that repeats once, with its dates", 
   await page.getByRole("searchbox").fill("residency");
   await expect(page.getByRole("heading", { name: "1 upcoming show" })).toBeVisible();
 });
+
+test("a show saves straight from Tonight, and removing it can be undone", async ({ page }) => {
+  await page.goto("/tonight");
+  await main(page).getByRole("button", { name: "Save: Sample Quartet" }).click();
+  await expect(main(page).getByRole("button", { name: "Saved: Sample Quartet" })).toBeVisible();
+  await expect(page).toHaveURL(/\/tonight$/);
+  await page.getByRole("link", { name: /^Saved\s+1$/ }).filter({ visible: true }).click();
+  await main(page).getByRole("button", { name: "Saved: Sample Quartet" }).click();
+  await expect(page.getByRole("heading", { name: "Nothing saved yet." })).toBeVisible();
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(main(page).getByRole("button", { name: "Saved: Sample Quartet" })).toBeVisible();
+});
+
+test("a neighborhood picked on the map can be dropped with one tap on Tonight", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("group", { name: "Neighborhoods" }).getByRole("button", { name: /East Village/ }).click();
+  await page.getByRole("link", { name: "Tonight", exact: true }).filter({ visible: true }).click();
+  await page.getByRole("button", { name: "Remove filter: East Village" }).click();
+  await expect(main(page).getByRole("listitem")).toHaveCount(TONIGHT.length);
+});
+
+test("on phones, a week jumps to a day, whose name stays in view", async ({ page }) => {
+  test.skip(!isPhone(page), "phones only");
+  await signIn(page);
+  await page.goto("/week");
+  const last = page.getByRole("group", { name: "Jump to a day" }).getByRole("button").last();
+  const day = (await last.textContent())!;
+  await last.click();
+  await expect(page.getByRole("heading", { level: 2, name: new RegExp(`^${day}`) })).toBeInViewport({ ratio: 1 });
+});
+
+test("search offers words to start from, and a sheet closes with its X", async ({ page }) => {
+  await page.goto("/search");
+  await page.getByRole("button", { name: "Open mic" }).click();
+  await expect(page.getByRole("searchbox")).toHaveValue("Open mic");
+  await expect(list(page).getByText("Sample Open Mic")).toBeVisible();
+  await page.goto("/tonight");
+  await page.getByRole("button", { name: "Filters" }).click();
+  await page.getByRole("button", { name: "Close Filters" }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+});
+
+test("the first Tab offers to skip the header", async ({ page }) => {
+  test.skip(isPhone(page), "keyboards only");
+  await page.goto("/tonight");
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+  await page.keyboard.press("Tab");
+  await expect(page.getByRole("link", { name: "Skip to main content" })).toBeInViewport();
+  await page.keyboard.press("Enter");
+  await expect(main(page)).toBeFocused();
+});

@@ -103,7 +103,7 @@ function Header() {
 }
 
 function Tabs() {
-  const { tonight, setDate, date } = useSite();
+  const { tonight, setDate, date, saved } = useSite();
   return (
     <nav
       aria-label="Main"
@@ -123,7 +123,10 @@ function Tabs() {
           }
         >
           <Icon className="size-5" aria-hidden />
-          {label}
+          <span className="whitespace-nowrap">
+            {label}
+            {to === "/saved" && saved.length > 0 && ` ${saved.length}`}
+          </span>
         </NavLink>
       ))}
     </nav>
@@ -190,6 +193,7 @@ export function Layout() {
   useEffect(() => void startChoices(true), []);
   useEffect(() => recordPageView(), [pathname]);
   const how = useNavigationType();
+  const main = useRef<HTMLElement>(null);
   const positions = useRef(new Map<string, number>());
   const previousPath = useRef<string | null>(null);
   useEffect(() => {
@@ -217,13 +221,24 @@ export function Layout() {
       style={import.meta.env.VITE_SAMPLE_DATA ? ({ "--banner": "32px" } as CSSProperties) : undefined}
       className="flex min-h-dvh flex-col max-md:pb-[calc(58px+env(safe-area-inset-bottom,0px))]"
     >
+      <a
+        href="#main"
+        onClick={(e) => {
+          // Not a new address, which would count as another step for the Back button.
+          e.preventDefault();
+          main.current?.focus();
+        }}
+        className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-2 focus:z-50 focus:border-[1.5px] focus:border-foreground focus:bg-background focus:px-4 focus:py-2.5 focus:font-bold"
+      >
+        Skip to main content
+      </a>
       {import.meta.env.VITE_SAMPLE_DATA && (
         <p className="bg-accent px-4 py-1.5 text-sm leading-5 font-semibold text-accent-foreground md:px-7">
           Preview. Every show and venue here is made up.
         </p>
       )}
       <Header />
-      <main className="flex-1">
+      <main id="main" ref={main} tabIndex={-1} className="flex-1 focus:outline-none">
         <Outlet />
       </main>
       <Footer />

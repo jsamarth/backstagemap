@@ -29,7 +29,8 @@ interface AreaMapProps {
   onLocationSelect?: (position: Coordinates) => void;
 }
 
-const NYC = { latitude: 40.7235, longitude: -73.965, zoom: 11.6 };
+/** On phones a little further north, so the button over the map's corner leaves Midtown in view. */
+const NYC = { latitude: window.innerWidth < 768 ? 40.738 : 40.7235, longitude: -73.965, zoom: 11.6 };
 const PHONE_ZOOM = 10.9;
 const NYC_LIMITS: [number, number, number, number] = [-74.5, 40.4, -73.5, 41.05];
 /** From this zoom on, every neighborhood shows its venues rather than one number. */

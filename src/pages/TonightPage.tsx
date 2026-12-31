@@ -3,6 +3,7 @@ import { Column, Columns } from "@/components/Columns";
 import { DayStrip } from "@/components/DayStrip";
 import { FilterStrip } from "@/components/FilterStrip";
 import { Highlight } from "@/components/Highlight";
+import { JumpRow } from "@/components/JumpRow";
 import { LoadError } from "@/components/LoadError";
 import { NoMatches } from "@/components/NoMatches";
 import { PageHead } from "@/components/PageHead";
@@ -58,18 +59,7 @@ export default function TonightPage() {
         <DayStrip className="md:max-w-full max-md:-mx-4 max-md:mt-3.5 max-md:border-x-0" />
       </PageHead>
       <FilterStrip shows={shows} availableStyles={availableStyles}>
-        {jumps.length > 1 && <div role="group" aria-label="Jump to a time of day" className="grid auto-cols-fr grid-flow-col pr-4 md:hidden">
-          {jumps.map(({ key, label }) => (
-            <button
-              key={key}
-              type="button"
-              onClick={() => document.getElementById(key)?.scrollIntoView({ block: "start" })}
-              className="min-h-11 text-center text-xl font-extrabold stretch-tight"
-            >
-              {label}
-            </button>
-          ))}
-        </div>}
+        <JumpRow label="Jump to a time of day" jumps={jumps.map(({ key, label }) => ({ id: key, label }))} />
       </FilterStrip>
       {isLoading ? (
         <Columns>
