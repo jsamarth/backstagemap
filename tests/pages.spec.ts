@@ -97,7 +97,8 @@ test("Save and Follow on a venue page carry over to the app", async ({ page }) =
   await expect(save).toHaveAttribute("aria-pressed", "false");
   await save.click();
   await expect(page.getByRole("button", { name: "Saved", exact: true })).toHaveAttribute("aria-pressed", "true");
-  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem("backstagemap_bookmarks") ?? "[]").length)).toBe(1);
+  // It says so only once it is kept.
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem("backstagemap_bookmarks") ?? "[]").length)).toBe(1);
   await page.getByRole("button", { name: "Follow this venue" }).click();
   await expect(page.getByRole("button", { name: "Following" })).toBeVisible();
   await page.reload();

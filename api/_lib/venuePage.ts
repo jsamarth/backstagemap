@@ -130,7 +130,7 @@ const BOOKMARK = `<svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="t
 
 /** Needs JavaScript, so it stays hidden without it. */
 const saveIcon = (e: SeoEvent) =>
-  `<button type="button" data-save="${escapeHtml(e.id)}" aria-pressed="false" aria-label="Save ${escapeHtml(e.event_name)}" class="needs-js group -my-1 inline-flex size-12 flex-none items-center justify-center">${BOOKMARK}</button>`;
+  `<button type="button" data-save="${escapeHtml(e.id)}" aria-pressed="false" aria-label="Save ${escapeHtml(e.event_name)}" class="needs-js group aria-busy:opacity-60 -my-1 inline-flex size-12 flex-none items-center justify-center">${BOOKMARK}</button>`;
 
 const h2 = (text: string, sub = "") =>
   `<div class="mb-4 md:mb-6"><h2 class="${BIG_H2}">${escapeHtml(text)}</h2>${sub ? `<p class="${SUB}">${unbroken(escapeHtml(sub))}</p>` : ""}</div>`;
@@ -183,7 +183,7 @@ function nextShow(shows: SeoEvent[], hasMore: boolean, tonight: string, now: Dat
     `<a ${showHref(next)} class="${NAME} text-[32px] leading-[1.05] [overflow-wrap:anywhere] hover:underline md:text-[42px]">${escapeHtml(next.event_name)}</a>` +
     `<span class="flex flex-wrap items-baseline gap-2 text-[17px] font-semibold md:text-[19px]">${facts ? `<span>${escapeHtml(facts)}${isActuallyFree(next) || price(next) ? "" : "."}</span>` : ""}${isActuallyFree(next) ? FREE : price(next) ? "" : "<span>Check venue for price</span>"}</span>` +
     `</div>${notes.map((n) => note(unbroken(n as string))).join("")}` +
-    `<button type="button" data-save="${escapeHtml(next.id)}" aria-pressed="false" class="needs-js group ${BUTTON} border-black bg-black text-white">${BOOKMARK}<span data-label data-on="Saved" data-off="Save this show">Save this show</span></button></div>`
+    `<button type="button" data-save="${escapeHtml(next.id)}" aria-pressed="false" class="needs-js group aria-busy:opacity-60 ${BUTTON} border-black bg-black text-white">${BOOKMARK}<span data-label data-on="Saved" data-off="Save this show">Save this show</span></button></div>`
   );
 }
 

@@ -84,14 +84,26 @@ document.addEventListener("click", (e) => {
   const on = button.getAttribute("aria-pressed") !== "true";
   const { save: id, follow, name = "", area } = button.dataset;
   if (id) {
+    if (button.getAttribute("aria-busy") === "true") return;
     const same = all("[data-save]").filter((b) => b.dataset.save === id);
-    same.forEach((b) => press(b, on));
+    // "Saved" shows only once it is: someone who leaves at once would otherwise lose the show without knowing.
+    same.forEach((b) => {
+      b.setAttribute("aria-busy", "true");
+      const label = b.querySelector("[data-label]");
+      if (label && on) label.textContent = "Saving…";
+    });
+    const settle = (saved: boolean) =>
+      same.forEach((b) => {
+        b.removeAttribute("aria-busy");
+        press(b, saved);
+      });
     lastSave = lastSave
       .then(() => import("@/lib/plainSave"))
       .then(({ setSaved }) => setSaved(id, on))
+      .then(() => settle(on))
       .catch((err) => {
         console.error(err);
-        same.forEach((b) => press(b, !on));
+        settle(!on);
         say(on ? "The show wasn't saved. Please try again." : "The show is still saved. Please try again.");
       });
   } else if (follow) {
