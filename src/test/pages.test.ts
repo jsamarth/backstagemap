@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { buildHomePage, buildTopicPage, buildVenuePage } from "../../api/_lib/pages";
+import { buildHomePage, buildTopicPage } from "../../api/_lib/pages";
+import { buildVenuePage } from "../../api/_lib/venuePage";
 import type { SeoEvent, SeoVenue } from "../../api/_lib/seo";
+import { addDays } from "../../api/_lib/scrapeRules";
 import { tonightNyc } from "../../api/_lib/nights";
 import { TOPICS, findTopic, liveTopics, neighborhoodLabel, topicEvents, weekend } from "../../api/_lib/topics";
 
@@ -138,7 +140,9 @@ describe("buildVenuePage", () => {
   it("names a show that repeats once, with a link to each other date", () => {
     const weekly = ["2026-12-25", "2027-01-01", "2027-01-08"].map((date) => show("Friday Jam", cellar, { date, recurring_id: "r1" }));
     const { body } = buildVenuePage({ venue: cellar, upcoming: [...weekly, show("One Off", cellar)], past: [], city: [], tonight: TONIGHT, now: NOW });
-    expect(body.match(/>Friday Jam</g)).toHaveLength(1);
+    // The next show, above the list, has a link of its own.
+    const list = body.slice(body.indexOf("See these shows as a list"));
+    expect(list.match(/>Friday Jam</g)).toHaveLength(1);
     expect(body).toContain("Every Friday, listed until January 8");
     for (const e of weekly) expect(body).toContain(`/event/${e.id}/friday-jam`);
     expect(text(body)).toContain("lists 2 upcoming shows");
@@ -158,6 +162,42 @@ describe("buildVenuePage", () => {
     const { body } = buildVenuePage({ venue: cellar, upcoming, past: [], city: [], tonight: TONIGHT, now: NOW });
     expect(text(body)).toContain("lists 1 upcoming show at Test Cellar. Tonight: Evening Set");
     expect(body.indexOf("Brunch Set")).toBeGreaterThan(body.indexOf("Recent shows"));
+  });
+
+  it("puts the next show that hasn't started first, and says what is already on", () => {
+    const upcoming = [show("Happy Hour Trio", cellar, { time_start: "16:00:00" }), show("Late Set", cellar, { time_start: "21:00:00" })];
+    const { body } = buildVenuePage({ venue: cellar, upcoming, past: [], city: [], tonight: TONIGHT, now: NOW });
+    const top = text(body.slice(0, body.indexOf("Where it is")));
+    expect(top).toContain(">9 PM<");
+    expect(top).toMatch(/Already on, since 4 PM: <a [^>]+>Happy Hour Trio/);
+  });
+
+  it("says when no time is listed, and marks only free shows as free", () => {
+    const top = (e: SeoEvent) => {
+      const { body } = buildVenuePage({ venue: cellar, upcoming: [e], past: [], city: [], tonight: TONIGHT, now: NOW });
+      return body.slice(0, body.indexOf("Where it is"));
+    };
+    const untimed = top(show("Mystery Band", cellar, { time_start: null, price_type: "free" }));
+    expect(untimed).toContain("The venue doesn't list a time");
+    expect(untimed).toContain(">Free<");
+    expect(top(show("Paid Band", cellar))).not.toContain(">Free<");
+  });
+
+  it("joins a show that plays every night into one bar of the week", () => {
+    const nightly = Array.from({ length: 10 }, (_, i) => show("Live jazz", cellar, { date: addDays(TONIGHT, i), recurring_id: "r2" }));
+    const { body } = buildVenuePage({ venue: cellar, upcoming: nightly, past: [], city: [], tonight: TONIGHT, now: NOW });
+    expect(body).toContain("grid-column:1/8");
+    expect(body).toContain("Live jazz, every day this week");
+  });
+
+  it("lists tonight's shows within a walk, and none that are far", () => {
+    const next = { ...venue("Next Door", "williamsburg"), latitude: 40.705 };
+    const far = { ...venue("Far Away", "williamsburg"), latitude: 40.75 };
+    const { body } = buildVenuePage({ venue: cellar, upcoming: [show("Ours", cellar)], past: [], city: [show("Theirs", next), show("Distant", far)], tonight: TONIGHT, now: NOW });
+    const walk = body.slice(body.indexOf("Tonight, on foot from here"));
+    expect(walk).toContain("0.3 mi");
+    expect(walk).toContain(">Theirs<");
+    expect(body).not.toContain("Distant");
   });
 
   it("offers nearby shows when the venue has none", () => {

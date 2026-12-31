@@ -63,6 +63,7 @@ export default function Privacy() {
               show your saved shows on every device and to know how many people have accounts. We don't publish it,
               and we would ask you before emailing you anything.
             </p>
+            <p>The venues you follow are kept only in your browser, also when you're signed in.</p>
             <p>
               Your browser keeps you signed in until you sign out. To delete your account, open it from the top of
               any page and choose Delete account. That deletes it and its saved shows right away. Supabase's
@@ -123,7 +124,7 @@ export default function Privacy() {
               <External href="https://policies.google.com/technologies/partner-sites">Google Analytics 4</External> tells
               us which pages are visited, roughly where visitors are, how long visits last, which ad or shared link they came from and
               which devices people use. We also send it what people do here, such as opening a show, changing a filter,
-              saving, sharing or signing in and whether that worked, how many search results there are (but not the search words), and when a page has nothing to show or needs an account. We never
+              saving, following a venue, sharing or signing in and whether that worked, how many search results there are (but not the search words), and when a page has nothing to show or needs an account. We never
               send it your email address or what you write in our forms. It sets cookies to tell visitors and visits apart.
             </p>
             <p>

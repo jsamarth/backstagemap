@@ -4,6 +4,7 @@ import { Link, useLocation } from "react-router-dom";
 import { AreaMap } from "@/components/AreaMap";
 import { DayStrip } from "@/components/DayStrip";
 import { FiltersButton } from "@/components/FilterStrip";
+import { FollowedVenues } from "@/components/FollowedVenues";
 import { Highlight } from "@/components/Highlight";
 import { LoadError } from "@/components/LoadError";
 import { NoMatches } from "@/components/NoMatches";
@@ -294,6 +295,8 @@ export default function MapPage({ openVenueId }: MapPageProps) {
             See all venues
           </Link>
         )}
+
+        {isHome && !active && <FollowedVenues />}
 
         {isLoading ? (
           <Skeleton />

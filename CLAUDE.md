@@ -26,7 +26,7 @@ bun tests/load.ts    # Send a crowd, some signing in, at that database (never at
 Each page in `src/pages/` is a route (see `src/App.tsx`), inside `Layout` (header, phone tabs, footer, sheets). The map, `MapPage`, is the home page. `SiteProvider` holds what pages share, read with `useSite()`: the chosen night, filters, time of day, saved shows and the open sheet.
 
 - `useShows` loads lists through `api/shows.ts`, whose answers Vercel keeps for everyone (10 minutes), so a crowd doesn't reach the database. `bun run dev` and made-up previews ask Supabase directly, because `api/` isn't there. `useShow` / `useVenue` read one show or venue through `api/listing.ts`. `src/lib/shows.ts` filters, groups and searches them, and splits a night into afternoon, evening (6 PM) and late night (11 PM).
-- `useBookmarks` keeps saved shows in the browser, or in the `bookmarks` table for someone signed in. Signing in moves the browser's shows into the account. A show the scraper deletes also leaves the accounts that saved it. `useOpened` keeps opened shows, always in the browser. Picks are based on both.
+- `useBookmarks` keeps saved shows in the browser, or in the `bookmarks` table for someone signed in. Signing in moves the browser's shows into the account. A show the scraper deletes also leaves the accounts that saved it. `useOpened` keeps opened shows, always in the browser. So does `src/lib/follows.ts` with followed venues, whose next shows come first on the home screen (`FollowedVenues`). Picks are based on both.
 
 The database has about 0.4 GB of memory and failed on December 30, 2026, so read lightly. Jobs find out first which venues have work and load only those (`fetchOfVenues` in `api/_lib/listings.ts`). Pages keep the older list when the database fails, and `listingsClient` gives up after 8 seconds, so that visits don't pile up.
 
@@ -129,6 +129,7 @@ The Supabase client is initialized in `src/integrations/supabase/client.ts` usin
 
 - `/`, `/event/...` and `/venue/...?map=1` fill in `app.html`, which then starts the React app.
 - `/venue/...` and topic pages such as `/open-mics/brooklyn` fill in `page.html`: plain HTML with no React, only `src/plainPage.ts` for visit counts.
+- A venue's page is `api/_lib/venuePage.ts`: the next show beside a map, its week as a chart, and shows within a walk tonight. A venue with one or two nights that week shows its neighbors' week instead. Sky blue (`skyblue`) marks only the next show, tonight and the venue's pin, always with black. Yellow stays for free shows. `src/plainPage.ts` adds Save, Follow and the map (`plainMap.ts`); the page is complete without them.
 - `/venues` fills in `app.html` with every venue that has a show coming up (`api/_lib/venueList.ts`). The app's list and search read the same venues from `/api/listing?venues=1`, on every date for everyone. A new venue joins it and the sitemap by itself with its first show.
 - `api/_lib/topics.ts` decides which topic pages exist and which shows are on them. Free pages stay off until `FREE_IS_RELIABLE` is true.
 - `bun run dev` doesn't run `api/`, so venue links open the app and topic pages aren't there. The same goes for previews with made-up listings.

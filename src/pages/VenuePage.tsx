@@ -1,5 +1,6 @@
 import { Link, useParams } from "react-router-dom";
 import { byEvent } from "@api/_lib/eventDates";
+import { FollowButton } from "@/components/FollowButton";
 import { LoadError } from "@/components/LoadError";
 import { PageHead } from "@/components/PageHead";
 import { SignInPrompt } from "@/components/SignInPrompt";
@@ -49,6 +50,7 @@ export default function VenuePage() {
               Venue site
             </a>
           )}
+          <FollowButton venue={venue} />
         </div>
       </PageHead>
       <section aria-label="Shows" className="max-w-[1240px] px-4 pb-9 md:px-7 md:pb-12">

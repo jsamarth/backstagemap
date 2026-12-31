@@ -4,27 +4,10 @@ import { useAccount } from "@/hooks/useAccount";
 import { toast } from "@/hooks/use-toast";
 import { countHumanAction, screenAnalytics, showAnalytics } from "@/lib/humanVisits";
 import { readAccountShows, saveToAccount, unsaveFromAccount } from "@/lib/accountShows";
+import { loadSaved, storeSaved } from "@/lib/deviceShows";
 import type { EventWithVenue } from "@/types";
 
-const STORAGE_KEY = "backstagemap_bookmarks";
 const NONE: EventWithVenue[] = [];
-
-function load(): EventWithVenue[] {
-  try {
-    const raw = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "[]");
-    return Array.isArray(raw) ? raw : [];
-  } catch {
-    return [];
-  }
-}
-
-function store(shows: EventWithVenue[]) {
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(shows));
-  } catch {
-    // Storage is full or blocked: the show stays saved until the page closes.
-  }
-}
 
 const without = (shows: EventWithVenue[], ids: string[]) => shows.filter((e) => !ids.includes(e.id));
 
@@ -36,14 +19,15 @@ const without = (shows: EventWithVenue[], ids: string[]) => shows.filter((e) => 
 export function useBookmarks() {
   const userId = useAccount()?.id;
   const queryClient = useQueryClient();
-  const [onDevice, setOnDevice] = useState<EventWithVenue[]>(load);
+  const [onDevice, setOnDevice] = useState<EventWithVenue[]>(loadSaved);
 
   const lastChange = useRef(Promise.resolve());
 
   const updateDevice = useCallback((change: (prev: EventWithVenue[]) => EventWithVenue[]) => {
     setOnDevice((prev) => {
       const next = change(prev);
-      store(next);
+      // When storage is full or blocked, the show stays saved until the page closes.
+      storeSaved(next);
       return next;
     });
   }, []);
@@ -52,7 +36,7 @@ export function useBookmarks() {
     queryKey: ["saved", userId],
     enabled: !!userId,
     queryFn: async () => {
-      const waiting = load().map((e) => e.id);
+      const waiting = loadSaved().map((e) => e.id);
       if (waiting.length > 0) {
         const moved = await saveToAccount(userId!, waiting);
         updateDevice((prev) => without(prev, moved));

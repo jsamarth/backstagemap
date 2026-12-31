@@ -1,21 +1,26 @@
 import { Bookmark, CalendarDays } from "lucide-react";
 import { hasEnded } from "@api/_lib/nights";
 import { Link } from "react-router-dom";
+import { FollowButton } from "@/components/FollowButton";
 import { LoadError } from "@/components/LoadError";
 import { PageHead } from "@/components/PageHead";
 import { ShowRow } from "@/components/ShowRow";
 import { SignInButton } from "@/components/SignInButton";
 import { Skeleton } from "@/components/Skeleton";
 import { useAccount } from "@/hooks/useAccount";
+import { useFollows } from "@/hooks/useFollows";
 import { usePageTitle } from "@/hooks/usePageTitle";
 import { useSite } from "@/hooks/useSite";
 import { SIGN_IN_ON } from "@/lib/account";
 import { sortEvents } from "@/lib/eventFormat";
+import { countHumanAction } from "@/lib/humanVisits";
 import { button, H2 } from "@/lib/ui";
+import { venuePath } from "@/lib/utils";
 
 export default function SavedPage() {
   const { saved, tonight, isLoadingSaved, savedFailed, retrySaved } = useSite();
   const account = useAccount();
+  const follows = useFollows();
   const coming = sortEvents(saved.filter((e) => e.date >= tonight && !hasEnded(e)));
   const past = sortEvents(saved.filter((e) => e.date < tonight || hasEnded(e))).reverse();
   usePageTitle("Saved shows");
@@ -62,6 +67,22 @@ export default function SavedPage() {
               See picks based on these
             </Link>
           </div>
+        )}
+        {follows.length > 0 && (
+          <section className="max-w-[700px] pt-9">
+            <h2 className={`${H2} pb-1`}>Venues you follow</h2>
+            <p className="pb-4 text-muted-foreground">Kept on this device.</p>
+            <ul>
+              {follows.map((venue) => (
+                <li key={venue.id} className="flex items-center justify-between gap-4 border-t border-soft py-2">
+                  <Link to={venuePath(venue)} onClick={() => countHumanAction("open_venue", { venue_id: venue.id })} className="min-w-0 text-lg font-bold [overflow-wrap:anywhere] hover:underline">
+                    {venue.name}
+                  </Link>
+                  <FollowButton venue={venue} small />
+                </li>
+              ))}
+            </ul>
+          </section>
         )}
         {SIGN_IN_ON && account === null && (
           <div className="mt-9 grid max-w-[700px] gap-4 border-t border-soft pt-6">
