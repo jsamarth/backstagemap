@@ -390,7 +390,9 @@ export function besideNames(pages: PageRead[], shows: Listed[], today: string): 
     for (const { lines, layout } of read) {
       lines.forEach((line, i) => {
         if (!named(lines, i, name)) return;
-        const own = around(line, show.event_name);
+        // A name over two lines is taken out as a whole, so that its second half can't pass for a day.
+        const whole = line.name.includes(` ${name} `) ? line : { ...line, text: `${lines[i - 1].text} ${line.text}` };
+        const own = around(whole, show.event_name);
         // The name itself proves nothing: "Sunday Jazz" can be on any day.
         const inLine = proves(withoutName(own, name), show, today);
         const heading = layout ? headingFrom(lines, i, layout) : -1;

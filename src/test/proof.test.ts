@@ -234,6 +234,7 @@ Sun January 17th, 2027
     expect(seen(text, [...shows.slice(0, 3), { ...shows[3], time_start: "19:00:00" }], 3)).toEqual({ day: true, time: false });
   });
   it("doesn't take the day from a name that the page punctuates in its own way", () => expect(seen("Sunday **Jazz**\nEvery week", [{ event_name: "Sunday Jazz", date: "2027-01-03" }], 0).day).toBe(false));
+  it("doesn't take the day from a name over two lines", () => expect(seen("The\nSunday Jazz\nEvery week", [{ event_name: "The Sunday Jazz", date: "2027-01-03" }], 0).day).toBe(false));
   it("doesn't take the day from the show's own name", () => expect(seen("Sunday Jazz\nEvery week", [{ event_name: "Sunday Jazz", date: "2027-01-03" }], 0).day).toBe(false));
 
   it("doesn't hold a band only because the model doesn't know it", () => {
