@@ -193,6 +193,40 @@ images/2027/01/34002.png
     expect(seen("Mondays\nKaraoke\nTuesdays\nTrivia", [{ event_name: "Karaoke", date: "2027-01-04" }], 0).day).toBe(false);
     expect(seen("Jan 4\nKaraoke\nJan 5\nTrivia", [{ event_name: "Karaoke", date: "2027-01-05" }], 0).day).toBe(false);
   });
+  it("reads names that run over two lines, as at LPR, and tells a day show from the night show", () => {
+    const lpr = `P91 + LPR Present
+The Golden Age of EDM Party
+Sat January 16th, 2027
+11:00PM
+Main Space
+Jan
+16
+Party Pupils Presents:
+Yacht House – Day Show
+Sat January 16th, 2027
+1:30PM
+Main Space
+Jan
+16
+Party Pupils Presents:
+Yacht House
+Sat January 16th, 2027
+6:00PM
+Main Space
+Jan
+16
+Rewind: 2000s Rave
+Sun January 17th, 2027
+8:00PM`;
+    const shows = [
+      { event_name: "P91 + LPR Present The Golden Age of EDM Party", date: "2027-01-16", time_start: "23:00:00" },
+      { event_name: "Party Pupils Presents: Yacht House – Day Show", date: "2027-01-16", time_start: "13:30:00" },
+      { event_name: "Party Pupils Presents: Yacht House", date: "2027-01-16", time_start: "18:00:00" },
+      { event_name: "Rewind: 2000s Rave", date: "2027-01-17", time_start: "20:00:00" },
+    ];
+    for (const i of [0, 1, 2, 3]) expect(seen(lpr, shows, i)).toEqual({ day: true, time: true });
+    expect(seen(lpr, [shows[0], shows[1], { ...shows[2], time_start: "13:30:00" }, shows[3]], 2)).toEqual({ day: true, time: false });
+  });
   it("doesn't take the hour of the act before", () => {
     const shows = ["Alpha", "Bravo", "Charlie", "Delta"].map((event_name, i) => ({ event_name, date: "2027-01-03", time_start: `${17 + i}:00:00` }));
     const text = "Jan 3\n5pm\nAlpha\n6pm\nBravo\n7pm\nCharlie\n8pm\nDelta\nJan 4";
