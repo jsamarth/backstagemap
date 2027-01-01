@@ -6,7 +6,7 @@ import { quotable } from "../../api/_lib/listingFacts";
 const TODAY = "2026-12-30";
 const show = (extra: Partial<Listed>): Listed => ({ event_name: "Some Night", date: "2027-01-03", time_start: null, price_type: null, price_amount: null, event_type: "live_band", ...extra });
 const words = (extra: Partial<Words>): Words => ({ day: [], time: [], price: [], place: [], music: "yes", musicWords: null, ...extra });
-const bar = { address: "55 Bethune St, New York, NY 10014", atMusicPlace: false };
+const bar = { address: "55 Bethune St, New York, NY 10014" };
 
 describe("the day (words copied from the pages of the December 30 check)", () => {
   const day = (said: string | string[], date: string, time_start: string | null = null) => dayProof([said].flat(), { date, time_start }, TODAY);
@@ -84,11 +84,10 @@ describe("what the rule would do", () => {
     expect(isElsewhere(["Westbeth, 55 Bethune Street"], bar.address)).toBe(false);
     expect(isElsewhere(["Main stage"], bar.address)).toBe(false);
   });
-  it("holds what isn't music, and a bare name only outside music venues", () => {
+  it("holds what isn't music, but not a bare name", () => {
     const day = ["Sunday, Jan 3"];
     expect(judge(show({ event_name: "Haus Jam" }), words({ day, music: "no", musicWords: "An improvised comedy" }), bar, TODAY).hold).toEqual(["not music"]);
-    expect(judge(show({}), words({ day, music: "unclear" }), bar, TODAY).hold).toEqual(["no sign of music"]);
-    expect(judge(show({}), words({ day, music: "unclear" }), { ...bar, atMusicPlace: true }, TODAY).hold).toEqual([]);
+    expect(judge(show({}), words({ day, music: "unclear" }), bar, TODAY).hold).toEqual([]);
   });
   it("leaves a price without proof blank, and keeps the show", () => {
     const day = ["every day"];
@@ -240,10 +239,66 @@ Sun January 17th, 2027
   it("doesn't hold a band only because the model doesn't know it", () => {
     const day = ["Sat 9 Jan 2027"];
     const band = show({ event_name: "Boundaries", date: "2027-01-09" });
-    expect(judge(band, words({ day, music: "no", musicWords: "Boundaries" }), { ...bar, atMusicPlace: true }, TODAY).hold).toEqual([]);
-    expect(judge(band, words({ day, music: "no", musicWords: null }), { ...bar, atMusicPlace: true }, TODAY).hold).toEqual([]);
+    expect(judge(band, words({ day, music: "no", musicWords: "Boundaries" }), bar, TODAY).hold).toEqual([]);
+    expect(judge(band, words({ day, music: "no", musicWords: null }), bar, TODAY).hold).toEqual([]);
   });
   it("leaves a price alone that a scrape found in the venue's words", () => {
     expect(judge(show({ price_type: "free", price_confidence: "medium" }), words({ day: ["every day"] }), bar, TODAY).blank).toEqual([]);
+  });
+});
+
+describe("mistakes of the trial on 304 venues, on their own words", () => {
+  const nye = show({ date: "2026-12-31" });
+  it("knows that New Year's Eve is a date", () => {
+    expect(dayProof(["Rise to the Top This New Year’s Eve."], nye, TODAY)).toBe("proven");
+    expect(dayProof(["New Year’s Eve 2027"], nye, TODAY)).toBe("proven");
+    expect(dayProof(["NYE NUBLU & NUBLU CLASSIC"], show({}), TODAY)).toBe("other");
+    expect(judge(show({ event_name: "New Years Eve at Studio 151", date: "2026-12-31" }), words({}), bar, TODAY).hold).toEqual([]);
+  });
+  it("reads dates in Spanish and a misspelled month", () => {
+    expect(dayProof(["sáb 02 de ene"], show({ date: "2027-01-02" }), TODAY)).toBe("proven");
+    expect(dayProof(["29 ene 2027"], show({ date: "2027-01-29" }), TODAY)).toBe("proven");
+    expect(dayProof(["Febraury 6, 2027 at 7:30"], show({ date: "2027-02-06" }), TODAY)).toBe("proven");
+  });
+  it("takes the day from a name only when the page gives no other", () => {
+    const monday = show({ event_name: "Karaoke Mondays", date: "2027-01-04" });
+    expect(judge(monday, words({}), bar, TODAY).hold).toEqual([]);
+    expect(judge(monday, words({ day: ["Tuesday"] }), bar, TODAY).hold).toEqual(["day other"]);
+    expect(judge({ ...monday, date: "2027-01-05" }, words({}), bar, TODAY).hold).toEqual(["day missing"]);
+  });
+  it("reads weekends", () => {
+    expect(dayProof(["every weekend night"], show({ date: "2027-01-01" }), TODAY)).toBe("proven");
+    expect(dayProof(["weekend brunch"], show({ date: "2027-01-01" }), TODAY)).toBe("other");
+    expect(dayProof(["every weekend"], show({ date: "2027-01-07" }), TODAY)).toBe("other");
+  });
+  it("sees one address in two spellings", () => {
+    expect(isElsewhere(["349 W Broadway, New York"], "349 West Broadway, New York, NY 10013")).toBe(false);
+    expect(isElsewhere(["31-30 Ditmars Blvd"], "3130 Ditmars Blvd, Queens, NY")).toBe(false);
+    expect(isElsewhere(["12 Suydam Street", "55 Bethune Street"], bar.address)).toBe(false);
+    expect(isElsewhere(["349 W Broadway"], "310 West Broadway, New York")).toBe(true);
+  });
+  it("calls a show not music only for words that name another kind", () => {
+    const day = ["Sunday, Jan 3"];
+    for (const musicWords of ["club", "Club 90s presents", "Open Mic", "live music, singing"]) expect(judge(show({}), words({ day, music: "no", musicWords }), bar, TODAY).hold).toEqual([]);
+    expect(judge(show({}), words({ day, music: "no", musicWords: "storytelling show" }), bar, TODAY).hold).toEqual(["not music"]);
+  });
+  const prove = (text: string, names: [string, string][]) => {
+    const shows = names.map(([event_name, date]) => show({ event_name, date }));
+    const beside = besideNames([{ url: "https://x.com", text }], shows, TODAY);
+    return shows.map((s) => beside(s).day);
+  };
+  it("joins a month and a day that stand on lines of their own", () => {
+    const iridium = "April 2027\nBlues, Rock\n1st\nView Details\nTommy Castro & The Painkillers\nApril 2027\nJazz\n2nd\nView Details\nLindsey Webster\nApril 2027\nRock & Funk\n8th & 9th\nView Details\nQUUBE featuring Chad Wackerman\nApril 2027\nBlues & Rock\n12th\nView Details\nGreg Koch\nApril 2027\nJazz\n23rd\nView Details\nFour80East";
+    expect(prove(iridium, [["Tommy Castro & The Painkillers", "2027-04-01"], ["Lindsey Webster", "2027-04-02"], ["QUUBE featuring Chad Wackerman", "2027-04-09"], ["Greg Koch", "2027-04-12"], ["Four80East", "2027-04-23"], ["Four80East", "2027-04-12"]])).toEqual([true, true, true, true, true, false]);
+    const nublu = "| Wednesday |\n| January |\n| 06 |\n| |\n10pm-\nAnthony Ramos\n| Tuesday |\n| January |\n| 05 |\n| |\n7pm-\nJinyur\n| Monday |\n| January |\n| 04 |\n| |\n7pm-\nVoodoo Baby Aliens";
+    expect(prove(nublu, [["Anthony Ramos", "2027-01-06"], ["Jinyur", "2027-01-05"], ["Voodoo Baby Aliens", "2027-01-04"], ["Jinyur", "2027-01-06"]])).toEqual([true, true, true, false]);
+  });
+  it("reads a calendar that is one long line of links", () => {
+    const l = "(https://calendar.houseofyes.org/a-long-address-of-an-event)";
+    const page = `HOUSE OF YES x I FEEL PRESENT: FROZEN FANTASIES Sat, Jan 30 | 10:00 PM ${l} House of Grooves Fri, Feb 5 | 10:00 PM ${l} FUTCH Sat, Feb 13 | 10:00 PM ${l} Glitterbox NYC Sat, Feb 20 | 10:00 PM ${l} FUTCH Fri, Mar 19 | 10:00 PM ${l}`;
+    expect(prove(page, [["FUTCH", "2027-02-13"], ["FUTCH", "2027-03-19"], ["FUTCH", "2027-02-05"], ["Glitterbox NYC", "2027-02-20"]])).toEqual([true, true, false, true]);
+  });
+  it("reads the days in the line of the name", () => {
+    expect(prove("HAPPENINGS\nLive Music Every Friday, Saturday & Sunday!\nWeekly Specials", [["Live Music", "2027-01-03"], ["Live Music", "2027-01-04"]])).toEqual([true, false]);
   });
 });
