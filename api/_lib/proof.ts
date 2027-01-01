@@ -8,7 +8,6 @@
 
 import type OpenAI from "openai";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { isMusicVenue } from "./musicVenues.js";
 import { priceFromQuote, quotable, quoteOnPage } from "./listingFacts.js";
 import { jamNames } from "./jams.js";
 import { showPages, type PageRead } from "./showPrices.js";
@@ -18,7 +17,7 @@ const MODEL = "gpt-4o-mini";
 const PAGE_READ = "page_read";
 const PROOF_CHECK = "proof_check";
 /** Move this up after changing the rule, and every saved page is judged again. */
-const PROOF_SINCE = "2026-12-31T00:40:00Z";
+const PROOF_SINCE = "2027-01-01T00:45:00Z";
 const MAX_SAVED_CHARS = 90_000;
 const NAMES_PER_CALL = 20;
 /** Pages of single shows opened per venue, when the calendar doesn't give a show's day. */
@@ -28,7 +27,7 @@ const MAX_OWN_PAGES = 8;
 
 const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
 const DAYS = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
-const MONTH = "(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\\b\\.?";
+const MONTH = "(?:jan(?:uary)?|feb(?:r[a-z]*ry)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\\b\\.?";
 const FULL_DAY = /\b(sun|mon|tues?|wed(?:nes)?|thu(?:rs?)?|fri|sat(?:ur)?)(?:day)?s?\b/g;
 const SHORT_DAY = /\b(su|mo|m|tu|we|w|th|fr|f|sa)\b/g;
 const SHORT_DAYS: Record<string, number> = { su: 0, mo: 1, m: 1, tu: 2, we: 3, w: 3, th: 4, fr: 5, f: 5, sa: 6 };
@@ -38,6 +37,15 @@ const NOT_EVERY_WEEK = /\b(?:select|some|every other|alternate|alternating|bi-?w
 const DAILY = /\b(?:daily|nightly|every (?:day|night)|(?:7|seven) (?:days|nights)|all week)\b/;
 /** When the place is open isn't when the music is. */
 const HOURS = /\bopen(?:s|ing)?\b(?! (?:mic|jam|decks?|stage|bar))|\b(?:business|bar|kitchen|our) hours\b|\bhours of\b|\bkitchen\b|\bhappy hour\b/;
+
+/** Holidays that are dates, and dates in Spanish, in the words the code reads. "New Year's Eve 2027" can mean the one before 2027. */
+const plainDates = (words: string) =>
+  words
+    .toLowerCase()
+    .replace(/[\u2018\u2019]/g, "'")
+    .replace(/\b(?:new years?'?s?'? eve|nye)\b(?:,? (20\d\d))?/g, (_, y) => (y ? ` dec 31 , ${y} , ${Number(y) - 1} ` : " dec 31 "))
+    .replace(/\bnew years?'?s?'? day\b/g, " jan 1 , ")
+    .replace(/\b(\d{1,2}) (?:de )?(ene|feb|mar|abr|may|jun|jul|ago|sep|oct|nov|dic)(?:ero|rero|zo|il|o|io|sto|tiembre|ubre|iembre)?\b/g, (_, d, m) => `${d} ${({ ene: "jan", abr: "apr", ago: "aug", dic: "dec" } as Record<string, string>)[m] ?? m}`);
 
 const weekday = (date: string) => new Date(`${date}T12:00:00Z`).getUTCDay();
 
@@ -52,13 +60,15 @@ export function daysNamed(words: string): Set<number> {
     if (before && RANGE.test(text.slice(before.end, f.at))) for (let d = before.day; d !== f.day; d = (d + 1) % 7) days.add(d);
     days.add(f.day);
   });
+  // "Every weekend night" includes Friday, a weekend brunch doesn't.
+  if (days.size === 0 && /\bweekends?\b/.test(text)) return new Set(/\bbrunch\b/.test(text) ? [6, 0] : [5, 6, 0]);
+  if (days.size === 0 && /\b(?:weekdays?|weeknights?)\b/.test(text)) return new Set([1, 2, 3, 4, 5]);
   return days;
 }
 
 /** The dates that words write out, as MM-DD, with "Dec 29 - Jan 3" filled in. */
 export function datesNamed(words: string): Set<string> {
-  const text = words
-    .toLowerCase()
+  const text = plainDates(words)
     .replace(/\b20\d\d-(\d\d)-(\d\d)(?:t[\d:.]+z?)?/g, (_, m, d) => ` ${MONTHS[Number(m) - 1] ?? ""} ${Number(d)} , `)
     .replace(/\b(\d{1,2})[/.](\d{1,2})(?:[/.](?:20)?\d\d)?\b(?!\s*[ap]\.?m)/g, (all, m, d) => (Number(m) >= 1 && Number(m) <= 12 && Number(d) >= 1 && Number(d) <= 31 ? ` ${MONTHS[Number(m) - 1]} ${Number(d)} , ` : all))
     .replace(/\b\d{1,2}(?::\d\d)?\s*(?:[-\u2013\u2014]\s*\d{1,2}(?::\d\d)?\s*)?[ap]\.?m\b\.?|\b\d{1,2}:\d\d\b/g, " , ")
@@ -94,7 +104,7 @@ export type Proof = "proven" | "missing" | "other" | "unsure";
 
 /** What one piece of the venue's words says about this date. */
 function sayDay(words: string, date: string, today: string): Proof {
-  let text = words.toLowerCase();
+  let text = plainDates(words);
   if (HOURS.test(text)) return "missing";
   if (/\b(?:tonight|today)\b/.test(text) && date === today) return "proven";
   const years = text.match(/\b20\d\d\b/g);
@@ -185,16 +195,19 @@ export function timeProof(pieces: string[], show: { date: string; time_start: st
 
 const STREET = /\b(\d{1,5}(?:-\d{1,4})?) ((?:[nsew]|north|south|east|west)\.? )?([a-z0-9][a-z0-9'.]*(?: [a-z'.]+){0,3}?) (?:st|street|ave|avenue|blvd|boulevard|rd|road|pl|place|pkwy|parkway|broadway|ln|lane|dr|drive|sq|square)\b/;
 
-/** True when the words give a street address with another number than the venue's. */
-export function isElsewhere(pieces: string[], address: string | null): boolean {
-  const own = normalizeAddress(address ?? "").match(STREET);
-  if (!own) return false;
-  return pieces.some((p) => {
-    const said = normalizeAddress(p).match(STREET);
-    return !!said && (said[1] !== own[1] || said[3].replace(/(?:st|nd|rd|th)$/, "") !== own[3].replace(/(?:st|nd|rd|th)$/, ""));
-  });
+/** The number and street that words give, with "W Broadway" and "West Broadway", or "31-30" and "3130", as one. */
+function streetIn(words: string): string | null {
+  const text = words.toLowerCase().replace(/[,\n]+/g, " , ").replace(/\s+/g, " ").replace(/\b([nsew])\.? (?=broadway)/g, (_, d) => `${{ n: "north", s: "south", e: "east", w: "west" }[d as "n"]} `);
+  const found = text.match(STREET);
+  return found ? `${found[1].replace("-", "")} ${found[3].replace(/(?:st|nd|rd|th)$/, "")}` : null;
 }
-const normalizeAddress = (s: string) => s.toLowerCase().replace(/[,\n]+/g, " , ").replace(/\s+/g, " ");
+
+/** True when the words give a street address, and none of them is the venue's. */
+export function isElsewhere(pieces: string[], address: string | null): boolean {
+  const own = streetIn(address ?? "");
+  const said = pieces.map(streetIn).filter((street) => street !== null);
+  return own !== null && said.length > 0 && !said.includes(own);
+}
 
 function priceProof(pieces: string[], show: Listed): Proof {
   const prices = pieces.map((p) => priceFromQuote(p, { type: show.price_type, amount: show.price_amount }));
@@ -316,12 +329,28 @@ type Line = { text: string; name: string; dates: boolean };
 /** Where the page puts a show's date: in a line above the name, or below it. */
 type Layout = "above" | "below" | null;
 
+const ONLY_MONTH = new RegExp(`^\\W*(?:${MONTH})(?: 20\\d\\d)?\\W*$`, "i");
+const ONLY_DAY = /^\W*\d{1,2}(?:st|nd|rd|th)?(?:\s*(?:[-\u2013&,]|and)\s*\d{1,2}(?:st|nd|rd|th)?)*\W*$/i;
+
+/** Calendars that put "Jan" and "21" on lines of their own, at most one line apart, get one line for the date. */
+function joinDates(lines: string[]): string[] {
+  return lines.map((text, i) => {
+    if (!ONLY_DAY.test(text)) return text;
+    const month = [lines[i - 1], lines[i - 2]].find((l) => l && ONLY_MONTH.test(l));
+    return month ? `${month.replace(/\|/g, " ").trim()} ${text.replace(/\|/g, " ").trim()}` : text;
+  });
+}
+
+const splitAtLinks = (line: string) => (line.length > 200 ? line.replace(/(\(https?:\/\/[^\s)]*\))\s+/g, "$1\n") : line);
+
 const linesOf = (page: string): Line[] =>
-  readable(page)
+  joinDates(
+    readable(page.split("\n").map(splitAtLinks).join("\n"))
     .replace(/\]\(https?:\/\/[^\s)]*\)/g, "]")
     .split("\n")
     .map((l) => l.trim())
-    .filter((l) => l && !/^(?:https?:\/\/|www\.|images?\/)\S*$/i.test(l))
+    .filter((l) => l && !/^(?:https?:\/\/|www\.|images?\/)\S*$/i.test(l) && /[\p{L}\p{N}]/u.test(l)),
+  )
     .map((text) => ({ text, name: ` ${normalizeName(text)} `, dates: text.length <= HEADING_CHARS && datesNamed(text).size > 0 }));
 
 /**
@@ -430,24 +459,27 @@ export type Listed = {
   event_type: string;
 };
 
+const OTHER_KIND = /\b(?:comed(?:y|ies|ians?|ic)|stand-?up|improv\w*|theat(?:er|re|rical)|a play|playwright|drag|burlesque|storytell\w*|class(?:es)?|workshops?|lessons?|yoga|talks?|lectures?|readings?|poetry|trivia|films?|movies?|screenings?|magic|circus|puppets?|fairy ?tale|bingo|market|wrestling)\b/;
+const MUSIC_WORDS = /\b(?:music\w*|sing\w*|songs?|bands?|djs?|danc\w*|jam|concerts?|open mic|karaoke)\b/;
+
 export type Verdict = { hold: string[]; blank: string[] };
 
 /**
- * What the rule would do with one listing. `atMusicPlace` gives a bare name the benefit of the doubt, and
- * `beside` is what the code itself found next to the name.
+ * What the rule would do with one listing. `beside` is what the code itself found next to the name.
  */
-export function judge(show: Listed, words: Words, venue: { address: string | null; atMusicPlace: boolean }, today: string, beside = { day: false, time: false }): Verdict {
+export function judge(show: Listed, words: Words, venue: { address: string | null }, today: string, beside = { day: false, time: false }): Verdict {
   const hold: string[] = [];
   const blank: string[] = [];
-  const day = beside.day ? "proven" : dayProof(words.day, show, today);
+  let day = beside.day ? "proven" : dayProof(words.day, show, today);
+  // "Karaoke Mondays" and "New Year's Eve Party" give their own day, as long as the page doesn't give another.
+  if (day === "missing" && dayProof([show.event_name], show, today) === "proven") day = "proven";
   if (day !== "proven") hold.push(`day ${day}`);
   if (isElsewhere(words.place, venue.address)) hold.push("another address");
   const namesMusic = /\b(?:live music|karaoke|djs?|jazz|band|trio|quartet|quintet|orchestra)\b/i.test(show.event_name);
-  // Of a band it doesn't know, the model says "no". That takes words beyond the name.
-  const why = normalizeName(words.musicWords ?? "");
-  const saysNo = words.music === "no" && why !== "" && !normalizeName(show.event_name).includes(why);
-  if (saysNo && !namesMusic) hold.push("not music");
-  if (words.music !== "yes" && !saysNo && !namesMusic && !venue.atMusicPlace) hold.push("no sign of music");
+  // Of a band or a dance night it doesn't know, the model says "no", so its words must name another kind of event.
+  // No sign of music either way is left to vetting.ts, which has already judged every show.
+  const why = (words.musicWords ?? "").toLowerCase();
+  if (words.music === "no" && !namesMusic && OTHER_KIND.test(why) && !MUSIC_WORDS.test(why)) hold.push("not music");
   if (show.time_start) {
     const time = beside.time ? "proven" : timeProof(words.time, { date: show.date, time_start: show.time_start }, today);
     if (time !== "proven") blank.push(`time ${time}`);
@@ -496,9 +528,6 @@ export async function checkVenue(
 ) {
   const names = [...new Set(shows.map((s) => s.event_name))];
   const words = await askWords(openai, venue.name, names, readable(read.pages.map((p) => `## Page: ${p.url}\n\n${p.text}`).join("\n\n")));
-  const music = [...words.values()].filter((w) => w.music === "yes").length;
-  const atMusicPlace = isMusicVenue(venue.name) || (names.length >= 4 && music / names.length >= 0.6);
-
   const beside = besideNames(read.pages, shows, today);
 
   // The show's own page often has the day or the hour that the calendar leaves out.
@@ -509,7 +538,7 @@ export async function checkVenue(
     const w = words.get(s.event_name);
     const link = linkOf(s);
     if (!w || !link || own.has(link) || own.size >= MAX_OWN_PAGES) continue;
-    const { hold, blank } = judge(s, w, { address: venue.address, atMusicPlace }, today, beside(s));
+    const { hold, blank } = judge(s, w, venue, today, beside(s));
     if (hold.length > 0 || blank.some((b) => b.startsWith("time"))) own.set(link, s.event_name);
   }
   // By address, because the dates of one show can each have a page of their own.
@@ -527,13 +556,12 @@ export async function checkVenue(
   };
 
   return {
-    atMusicPlace,
     unanswered: names.filter((n) => !words.has(n)),
     words: Object.fromEntries(words),
     ownPages: Object.fromEntries(onOwn),
     shows: shows.flatMap((s) => {
       const w = allWords(s);
-      return w ? [{ name: s.event_name, date: s.date, time: s.time_start, page: linkOf(s) ?? null, ...judge(s, w, { address: venue.address, atMusicPlace }, today, beside(s)) }] : [];
+      return w ? [{ name: s.event_name, date: s.date, time: s.time_start, page: linkOf(s) ?? null, ...judge(s, w, venue, today, beside(s)) }] : [];
     }),
   };
 }
