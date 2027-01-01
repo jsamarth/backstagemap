@@ -328,5 +328,8 @@ describe("mistakes of the trial on 304 venues, on their own words", () => {
     expect(wasRead(show({ event_name: "Karaoke Tremendous", date: "2027-02-12" }), raw)).toBe(false);
     expect(wasRead(show({ event_name: "Jazz Night", date: "2027-01-11" }), raw)).toBe(true);
     expect(wasRead(show({ event_name: "Axel Tosca" }), raw)).toBe(false);
+    const run = [{ event_name: "Stella Cole", date: "2027-01-12", when_text: "Jan 12 - Jan 17" }];
+    expect(wasRead(show({ event_name: "Stella Cole", date: "2027-01-15" }), run)).toBe(true);
+    expect(wasRead(show({ event_name: "Stella Cole", date: "2027-01-18" }), run)).toBe(false);
   });
 });

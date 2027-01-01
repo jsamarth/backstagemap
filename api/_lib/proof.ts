@@ -17,7 +17,7 @@ const MODEL = "gpt-4o-mini";
 const PAGE_READ = "page_read";
 const PROOF_CHECK = "proof_check";
 /** Move this up after changing the rule, and every saved page is judged again. */
-const PROOF_SINCE = "2027-01-01T05:10:00Z";
+const PROOF_SINCE = "2027-01-01T04:49:00Z";
 const MAX_SAVED_CHARS = 90_000;
 const NAMES_PER_CALL = 20;
 /** Pages of single shows opened per venue, when the calendar doesn't give a show's day. */
@@ -535,9 +535,14 @@ type Log = { id: string; venue_id: string; created_at: string };
  */
 export function wasRead(show: Listed, raw: unknown[]): boolean {
   const name = normalizeName(show.event_name);
+  const day = show.date.slice(5);
   return (raw as { event_name?: string; date?: string; when_text?: string | null }[]).some(
-    // A night that the page only calls "Mondays" was given its dates by the code.
-    (r) => normalizeName(r.event_name ?? "") === name && (r.date === show.date || datesNamed(r.when_text ?? "").size === 0),
+    (r) => {
+      if (normalizeName(r.event_name ?? "") !== name) return false;
+      // The code gives a night that the page calls "Mondays", or "Jan 12 - Jan 17", the rest of its dates.
+      const dates = datesNamed(r.when_text ?? "");
+      return r.date === show.date || dates.size === 0 || dates.has(day);
+    },
   );
 }
 
