@@ -252,6 +252,10 @@ describe("mistakes of the trial on 304 venues, on their own words", () => {
   it("knows that New Year's Eve is a date", () => {
     expect(dayProof(["Rise to the Top This New Year’s Eve."], nye, TODAY)).toBe("proven");
     expect(dayProof(["New Year’s Eve 2027"], nye, TODAY)).toBe("proven");
+    expect(dayProof(["New Year's Eve 2026"], nye, TODAY)).toBe("proven");
+    expect(dayProof(["NYE 2024"], nye, TODAY)).toBe("other");
+    expect(dayProof(["New Year's Day 2027"], show({ date: "2027-01-01" }), TODAY)).toBe("proven");
+    expect(dayProof(["New Year's Day 2026"], show({ date: "2027-01-01" }), TODAY)).toBe("other");
     expect(dayProof(["NYE NUBLU & NUBLU CLASSIC"], show({}), TODAY)).toBe("other");
     expect(judge(show({ event_name: "New Years Eve at Studio 151", date: "2026-12-31" }), words({}), bar, TODAY).hold).toEqual([]);
   });

@@ -38,13 +38,13 @@ const DAILY = /\b(?:daily|nightly|every (?:day|night)|(?:7|seven) (?:days|nights
 /** When the place is open isn't when the music is. */
 const HOURS = /\bopen(?:s|ing)?\b(?! (?:mic|jam|decks?|stage|bar))|\b(?:business|bar|kitchen|our) hours\b|\bhours of\b|\bkitchen\b|\bhappy hour\b/;
 
-/** Holidays that are dates, and dates in Spanish, in the words the code reads. The year after "New Year's Eve 2027" is the new one. */
+/** Holidays that are dates, and dates in Spanish, in the words the code reads. "New Year's Eve 2027" can mean the one before 2027. */
 const plainDates = (words: string) =>
   words
     .toLowerCase()
     .replace(/[\u2018\u2019]/g, "'")
-    .replace(/\b(?:new years?'?s?'? eve|nye)\b(?:,? 20\d\d)?/g, " dec 31 ")
-    .replace(/\bnew years?'?s?'? day\b(?:,? 20\d\d)?/g, " jan 1 ")
+    .replace(/\b(?:new years?'?s?'? eve|nye)\b(?:,? (20\d\d))?/g, (_, y) => (y ? ` dec 31 , ${y} , ${Number(y) - 1} ` : " dec 31 "))
+    .replace(/\bnew years?'?s?'? day\b/g, " jan 1 , ")
     .replace(/\b(\d{1,2}) (?:de )?(ene|feb|mar|abr|may|jun|jul|ago|sep|oct|nov|dic)(?:ero|rero|zo|il|o|io|sto|tiembre|ubre|iembre)?\b/g, (_, d, m) => `${d} ${({ ene: "jan", abr: "apr", ago: "aug", dic: "dec" } as Record<string, string>)[m] ?? m}`);
 
 const weekday = (date: string) => new Date(`${date}T12:00:00Z`).getUTCDay();
