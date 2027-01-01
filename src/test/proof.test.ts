@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type OpenAI from "openai";
-import { besideNames, checkVenue, datesNamed, dayProof, isElsewhere, judge, onPage, timeProof, timesNamed, type Listed, type Words } from "../../api/_lib/proof";
+import { besideNames, checkVenue, datesNamed, dayProof, isElsewhere, judge, onPage, timeProof, timesNamed, wasRead, type Listed, type Words } from "../../api/_lib/proof";
 import { quotable } from "../../api/_lib/listingFacts";
 
 const TODAY = "2026-12-30";
@@ -304,5 +304,29 @@ describe("mistakes of the trial on 304 venues, on their own words", () => {
   });
   it("reads the days in the line of the name", () => {
     expect(prove("HAPPENINGS\nLive Music Every Friday, Saturday & Sunday!\nWeekly Specials", [["Live Music", "2027-01-03"], ["Live Music", "2027-01-04"]])).toEqual([true, false]);
+  });
+  it("reads dates without spaces, dotted hours and doors", () => {
+    expect(dayProof(["31December2026"], nye, TODAY)).toBe("proven");
+    expect(dayProof(["01January2027"], nye, TODAY)).toBe("other");
+    const at9 = { date: "2026-12-31", time_start: "21:00" };
+    for (const t of ["Doors Open 9 PM", "9 p.m. to 1 a.m."]) expect(timeProof([t], at9, TODAY)).toBe("proven");
+    expect(timeProof(["@9.30pm"], { ...at9, time_start: "21:30" }, TODAY)).toBe("proven");
+    expect(timeProof(["Open 9 PM to 4 AM"], at9, TODAY)).toBe("missing");
+  });
+  it("reads a numbered street in words, and St. Marks", () => {
+    expect(isElsewhere(["92 Ninth Avenue at 16th Street"], "92 9th Ave, New York")).toBe(false);
+    expect(isElsewhere(["94 St. Marks Place"], "94 St Marks Pl, New York, NY 10009")).toBe(false);
+  });
+  it("reads a page with the date above and below every name", () => {
+    const day = (d: string, n: string) => `Jan ${d}\nJanuary ${d}, 2027\n${n}\nJanuary ${d}, 2027\nRead more`;
+    const page = [day("5", "Make It with Brini Maxwell"), day("6", "Gorge Night with Jake Cornell"), day("12", "Make It with Brini Maxwell"), day("13", "Gorge Night with Jake Cornell")].join("\n");
+    expect(prove(page, [["Gorge Night with Jake Cornell", "2027-01-06"], ["Gorge Night with Jake Cornell", "2027-01-13"], ["Make It with Brini Maxwell", "2027-01-12"], ["Make It with Brini Maxwell", "2027-01-13"]])).toEqual([true, true, true, false]);
+  });
+  it("leaves out a listing that the latest read didn't find", () => {
+    const raw = [{ event_name: "KARAOKE TREMENDOUS", date: "2027-02-05", when_text: "Feb 05" }, { event_name: "Jazz Night", date: "2027-01-04", when_text: "Mondays" }];
+    expect(wasRead(show({ event_name: "Karaoke Tremendous", date: "2027-02-05" }), raw)).toBe(true);
+    expect(wasRead(show({ event_name: "Karaoke Tremendous", date: "2027-02-12" }), raw)).toBe(false);
+    expect(wasRead(show({ event_name: "Jazz Night", date: "2027-01-11" }), raw)).toBe(true);
+    expect(wasRead(show({ event_name: "Axel Tosca" }), raw)).toBe(false);
   });
 });

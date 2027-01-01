@@ -17,7 +17,7 @@ const MODEL = "gpt-4o-mini";
 const PAGE_READ = "page_read";
 const PROOF_CHECK = "proof_check";
 /** Move this up after changing the rule, and every saved page is judged again. */
-const PROOF_SINCE = "2027-01-01T00:45:00Z";
+const PROOF_SINCE = "2027-01-01T05:10:00Z";
 const MAX_SAVED_CHARS = 90_000;
 const NAMES_PER_CALL = 20;
 /** Pages of single shows opened per venue, when the calendar doesn't give a show's day. */
@@ -43,6 +43,9 @@ const plainDates = (words: string) =>
   words
     .toLowerCase()
     .replace(/[\u2018\u2019]/g, "'")
+    // "31December2026" has no spaces to go by.
+    .replace(new RegExp(`\\b(\\d{1,2})(?=(?:${MONTH.replace("\\b\\.?", "")})(?:20\\d\\d)?\\b)`, "g"), "$1 ")
+    .replace(new RegExp(`\\b(${MONTH.replace("\\b\\.?", "")})(?=20\\d\\d\\b)`, "g"), "$1 ")
     .replace(/\b(?:new years?'?s?'? eve|nye)\b(?:,? (20\d\d))?/g, (_, y) => (y ? ` dec 31 , ${y} , ${Number(y) - 1} ` : " dec 31 "))
     .replace(/\bnew years?'?s?'? day\b/g, " jan 1 , ")
     .replace(/\b(\d{1,2}) (?:de )?(ene|feb|mar|abr|may|jun|jul|ago|sep|oct|nov|dic)(?:ero|rero|zo|il|o|io|sto|tiembre|ubre|iembre)?\b/g, (_, d, m) => `${d} ${({ ene: "jan", abr: "apr", ago: "aug", dic: "dec" } as Record<string, string>)[m] ?? m}`);
@@ -51,7 +54,8 @@ const weekday = (date: string) => new Date(`${date}T12:00:00Z`).getUTCDay();
 
 /** The weekdays that words name, with "Wed through Sat" filled in. */
 export function daysNamed(words: string): Set<number> {
-  const text = words.toLowerCase();
+  // The "m" of "9 p.m." is no Monday.
+  const text = words.toLowerCase().replace(/(\d\s*)([ap])\.\s?m\b\.?/g, "$1$2m");
   let found = [...text.matchAll(FULL_DAY)].map((m) => ({ day: DAYS.indexOf(m[1].slice(0, 3)), at: m.index, end: m.index + m[0].length }));
   if (found.length === 0) found = [...text.matchAll(SHORT_DAY)].map((m) => ({ day: SHORT_DAYS[m[1]], at: m.index, end: m.index + m[0].length }));
   const days = new Set<number>();
@@ -148,7 +152,7 @@ export function dayProof(pieces: string[], show: { date: string; time_start?: st
 
 /** The start times that words give, as HH:MM. Without "am" or "pm" both count. The end of "7 to 10 PM" doesn't. */
 export function timesNamed(words: string): Set<string> {
-  const text = words.toLowerCase().replace(/(\d\d-\d\d)t(\d\d:\d\d)/g, "$1 $2").replace(/\bnoon\b/g, "12:00 pm").replace(/\bmidnight\b/g, "12:00 am");
+  const text = words.toLowerCase().replace(/(\d\d-\d\d)t(\d\d:\d\d)/g, "$1 $2").replace(/\b(\d{1,2})\.(\d\d)(?=\s*[ap]\.?m)/g, "$1:$2").replace(/\bnoon\b/g, "12:00 pm").replace(/\bmidnight\b/g, "12:00 am");
   const times = new Set<string>();
   const found = [...text.matchAll(/\b(\d{1,2})(?::(\d\d))?(?:\s*([ap])\.?m?\b\.?)?/g)];
   found.forEach((m, i) => {
@@ -176,13 +180,16 @@ export function timesNamed(words: string): Set<string> {
   return times;
 }
 
+/** "Doors open 9 PM" is about the show, "Doors open at 12 PM on Sundays" about the place. */
+const isHours = (text: string) => HOURS.test(daysNamed(text).size > 0 ? text : text.replace(/\bdoors? opens?\b/g, "doors"));
+
 /** Whether the venue's words give this start time for this day. */
 export function timeProof(pieces: string[], show: { date: string; time_start: string }, today: string): Proof {
   const start = show.time_start.slice(0, 5);
   let other = false;
   for (const piece of pieces) {
     const text = piece.toLowerCase();
-    if (HOURS.test(text)) continue;
+    if (isHours(text)) continue;
     // "Mon-Sat 7PM & 9PM" says nothing about a Sunday.
     const day = sayDay(piece, start < "05:00" ? addDays(show.date, -1) : show.date, today);
     if (day === "other" && sayDay(piece, show.date, today) === "other") continue;
@@ -195,9 +202,11 @@ export function timeProof(pieces: string[], show: { date: string; time_start: st
 
 const STREET = /\b(\d{1,5}(?:-\d{1,4})?) ((?:[nsew]|north|south|east|west)\.? )?([a-z0-9][a-z0-9'.]*(?: [a-z'.]+){0,3}?) (?:st|street|ave|avenue|blvd|boulevard|rd|road|pl|place|pkwy|parkway|broadway|ln|lane|dr|drive|sq|square)\b/;
 
+const TENS: Record<string, string> = { first: "1st", second: "2nd", third: "3rd", fourth: "4th", fifth: "5th", sixth: "6th", seventh: "7th", eighth: "8th", ninth: "9th", tenth: "10th" };
+
 /** The number and street that words give, with "W Broadway" and "West Broadway", or "31-30" and "3130", as one. */
 function streetIn(words: string): string | null {
-  const text = words.toLowerCase().replace(/[,\n]+/g, " , ").replace(/\s+/g, " ").replace(/\b([nsew])\.? (?=broadway)/g, (_, d) => `${{ n: "north", s: "south", e: "east", w: "west" }[d as "n"]} `);
+  const text = words.toLowerCase().replace(/[,\n]+/g, " , ").replace(/\bst\. /g, "st ").replace(/\b(?:first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth)\b/g, (n) => TENS[n]).replace(/\s+/g, " ").replace(/\b([nsew])\.? (?=broadway)/g, (_, d) => `${{ n: "north", s: "south", e: "east", w: "west" }[d as "n"]} `);
   const found = text.match(STREET);
   return found ? `${found[1].replace("-", "")} ${found[3].replace(/(?:st|nd|rd|th)$/, "")}` : null;
 }
@@ -403,14 +412,17 @@ export function besideNames(pages: PageRead[], shows: Listed[], today: string): 
         }),
       );
     // A page that prints each name twice has the right date on both sides of it, so the closer side gets the vote.
+    // When the date stands right above and right below every name, either side will do.
     let above = 0;
     let below = 0;
+    let both = 0;
     for (const s of shows) {
       const [up, down] = [distance(s, "above"), distance(s, "below")];
       if (up < down) above++;
       if (down < up) below++;
+      if (up === down && up < Infinity) both++;
     }
-    const layout: Layout = Math.max(above, below) < MIN_AGREE || above === below ? null : above > below ? "above" : "below";
+    const layout: Layout = Math.max(above, below) + both < MIN_AGREE || (above === below && above > 0) ? null : above >= below ? "above" : "below";
     return { lines, layout };
   });
   return (show) => {
@@ -439,7 +451,7 @@ export function besideNames(pages: PageRead[], shows: Listed[], today: string): 
           near.push(lines[k].text);
           break;
         }
-        if (near.some((t) => !HOURS.test(t.toLowerCase()) && timesNamed(t).has(start))) found.time = true;
+        if (near.some((t) => !isHours(t.toLowerCase()) && timesNamed(t).has(start))) found.time = true;
       });
     }
     return found;
@@ -516,6 +528,18 @@ export async function saveRead(supabase: SupabaseClient, venueId: string, pages:
 }
 
 type Log = { id: string; venue_id: string; created_at: string };
+
+/**
+ * Whether the latest read found this listing. One that an earlier read saved, from a calendar that now
+ * ends sooner or didn't load, can't be judged by these pages.
+ */
+export function wasRead(show: Listed, raw: unknown[]): boolean {
+  const name = normalizeName(show.event_name);
+  return (raw as { event_name?: string; date?: string; when_text?: string | null }[]).some(
+    // A night that the page only calls "Mondays" was given its dates by the code.
+    (r) => normalizeName(r.event_name ?? "") === name && (r.date === show.date || datesNamed(r.when_text ?? "").size === 0),
+  );
+}
 
 /** Judges the listings of one venue against its saved pages. */
 export async function checkVenue(
@@ -603,8 +627,10 @@ export async function checkProof(
         if (row.error || shows.error) throw new Error((row.error ?? shows.error)!.message);
         const { error: body, venues: venue } = row.data as unknown as { error: string; venues: { id: string; name: string; address: string | null } };
         const byHand = jamNames(venue.id);
-        const listed = (shows.data as Listed[]).filter((s) => !byHand.includes(s.event_name));
-        const report = listed.length > 0 ? await checkVenue(openai, venue, listed, JSON.parse(body) as SavedRead, today, readPage) : { shows: [] };
+        const read = JSON.parse(body) as SavedRead;
+        const coming = (shows.data as Listed[]).filter((s) => !byHand.includes(s.event_name));
+        const listed = coming.filter((s) => wasRead(s, read.raw));
+        const report = { notRead: coming.length - listed.length, ...(listed.length > 0 ? await checkVenue(openai, venue, listed, read, today, readPage) : { shows: [] }) };
         const saved = await supabase.from("scrape_logs").insert({ venue_id: venue.id, workflow: PROOF_CHECK, status: "success", error: JSON.stringify(report).replace(/\\u0000/g, "") }).select("id").single();
         if (saved.error) throw new Error(saved.error.message);
         await supabase.from("scrape_logs").delete().eq("venue_id", venue.id).eq("workflow", PROOF_CHECK).neq("id", (saved.data as { id: string }).id);
