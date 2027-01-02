@@ -1,9 +1,9 @@
-import { useQuery } from "@tanstack/react-query";
+import { queryOptions, useQueries, useQuery } from "@tanstack/react-query";
 import { isListed } from "@api/_lib/listingFacts";
 import { comingVenues, type ListedVenue } from "@api/_lib/venueList";
 import { useAccount } from "@/hooks/useAccount";
 import { supabase } from "@/integrations/supabase/client";
-import { SIGN_IN_ON, signOut } from "@/lib/account";
+import { SIGN_IN_ON, signOut, type Account } from "@/lib/account";
 import { nycTonight } from "@/lib/dates";
 import { hasEnded } from "@api/_lib/nights";
 import { buildPreview, capPreviewRows, EMPTY_PREVIEW, previewLastNight, type PreviewOptions, type PreviewResult } from "@api/_lib/previewShows";
@@ -191,9 +191,18 @@ export function useVenues() {
 
 /** A venue and its coming shows, or null when there is no such venue. */
 export function useVenue(id: string, enabled = true) {
+  return useQuery(venueQuery(id, useAccount(), enabled));
+}
+
+/** Several venues at once, in the order asked. */
+export function useVenuesById(ids: string[]) {
   const account = useAccount();
+  return useQueries({ queries: ids.map((id) => venueQuery(id, account, true)) });
+}
+
+function venueQuery(id: string, account: Account | null | undefined, enabled: boolean) {
   const variant = gateVariant();
-  return useQuery({
+  return queryOptions({
     queryKey: ["venue", id, account?.id ?? null, variant],
     enabled: enabled && account !== undefined,
     staleTime: FIVE_MINUTES,

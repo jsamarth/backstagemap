@@ -53,6 +53,8 @@ export default {
           foreground: "hsl(var(--card-foreground))",
         },
         soft: "hsl(var(--soft))",
+        // The next show on a venue's page, and the venue on its map. Under black text or beside black, never as text.
+        skyblue: "#8ccbff",
         bar: {
           DEFAULT: "hsl(var(--bar))",
           foreground: "hsl(var(--bar-foreground))",

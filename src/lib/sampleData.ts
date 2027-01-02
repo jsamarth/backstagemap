@@ -213,6 +213,15 @@ export function answerWithSample(databaseUrl: string) {
       if (request.method === "DELETE") keep(saved.filter((id) => url.searchParams.get("event_id") !== `eq.${id}`));
     }
     if (request.method !== "GET") return new Response(null, { status: 204 });
+    if (table === "event_performers") {
+      const link = { spotify_url: null, apple_music_url: null, bandcamp_url: null, youtube_url: null, soundcloud_url: null, website_url: null };
+      return json(
+        ["Lena Marlow", "Omar Finch", "Mabel Crane"].map((name, i) => ({
+          position: i,
+          performers: { id: id(3, i), name, kind: "musician", ...link, wikipedia_url: i ? null : "https://en.wikipedia.org/wiki/Main_Page" },
+        })),
+      );
+    }
 
     const rows: object[] = table === "shows" ? shows : table === "venues" ? venues : [];
     const wanted = rows.filter((row) =>

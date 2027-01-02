@@ -45,7 +45,10 @@ export const isAt = (e: EventWithVenue, time: TimeOfDay) =>
 
 export type StyleKey = "jazz" | "indie" | "metal" | "pop" | "dj" | "jam" | "roots" | "hiphop" | "world" | "classical" | "live";
 
-const GENRE_STYLE: Record<(typeof GENRES)[number], StyleKey> = {
+/** The styles that are genres, rather than a type of show. */
+export type GenreStyleKey = Exclude<StyleKey, "jam" | "live">;
+
+const GENRE_STYLE: Record<(typeof GENRES)[number], GenreStyleKey> = {
   jazz: "jazz",
   rock: "indie",
   metal: "metal",
@@ -88,6 +91,12 @@ export function stylesOf(e: EventWithVenue): StyleKey[] {
   if (e.event_type === "open_mic" || e.event_type === "jam_session") styles.add("jam");
   if (e.event_type === "dj") styles.add("dj");
   return styles.size ? [...styles] : ["live"];
+}
+
+/** The style of the show's one most likely genre, or null when the genre isn't known. */
+export function genreStyle(e: EventWithVenue): GenreStyleKey | null {
+  const genre = mainGenre(e);
+  return genre ? GENRE_STYLE[genre] : null;
 }
 
 /** "Metal", or null when the genre isn't known. Nothing else may stand in for a genre. */

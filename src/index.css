@@ -130,6 +130,10 @@
   .stretch-normal {
     font-stretch: 100%;
   }
+  /* On the plain pages: buttons that do nothing until plainPage.ts runs. */
+  html:not(.js) .needs-js {
+    display: none;
+  }
   .no-scrollbar {
     scrollbar-width: none;
   }

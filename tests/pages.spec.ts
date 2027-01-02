@@ -91,6 +91,37 @@ test("a venue page opens the venue on the map", async ({ page }) => {
   await expect(page.getByRole("heading", { level: 1 })).toContainText("Live music tonight at the small spots");
 });
 
+test("Save and Follow on a venue page carry over to the app", async ({ page }) => {
+  await page.goto(`/venue/${CELLAR}/test-cellar`);
+  const save = page.getByRole("button", { name: "Save this show" });
+  await expect(save).toHaveAttribute("aria-pressed", "false");
+  await save.click();
+  await expect(page.getByRole("button", { name: "Saved", exact: true })).toHaveAttribute("aria-pressed", "true");
+  // It says so only once it is kept.
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem("backstagemap_bookmarks") ?? "[]").length)).toBe(1);
+  await page.getByRole("button", { name: "Follow this venue" }).click();
+  await expect(page.getByRole("button", { name: "Following" })).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole("button", { name: "Saved", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Following" })).toBeVisible();
+
+  // The followed venue's next show comes first on the home screen.
+  await page.goto("/");
+  await expect(page.getByRole("region", { name: "Venues you follow" }).getByRole("link", { name: "Sample Quartet" })).toBeVisible();
+  await page.goto("/saved");
+  await expect(page.getByRole("link", { name: "Sample Quartet" })).toBeVisible();
+  await page.getByRole("button", { name: "Follow Test Cellar" }).click();
+  await expect(page.getByRole("heading", { name: "Venues you follow" })).toHaveCount(0);
+});
+
+test("a show that can't be saved from a venue page says so", async ({ page }) => {
+  await page.route("**/api/listing?show=*", (route) => route.fulfill({ status: 503, json: {} }));
+  await page.goto(`/venue/${CELLAR}/test-cellar`);
+  await page.getByRole("button", { name: "Save this show" }).click();
+  await expect(page.getByRole("alert")).toContainText("wasn't saved");
+  await expect(page.getByRole("button", { name: "Save this show" })).toHaveAttribute("aria-pressed", "false");
+});
+
 test("the homepage still starts the map, and a missing page says so", async ({ page }) => {
   await page.goto("/");
   await expect(page.getByRole("region", { name: "Shows" })).toBeVisible();

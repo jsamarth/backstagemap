@@ -24,6 +24,8 @@ const ACTIONS = {
   search_empty: null,
   save_show: null,
   unsave_show: null,
+  follow_venue: null,
+  unfollow_venue: null,
   preview_interaction: null,
   add_calendar: null,
   picks_click: null,

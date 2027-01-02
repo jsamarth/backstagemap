@@ -1,5 +1,5 @@
 import { areaOf, hourOf, isAt, stylesOf, timeOfDay, type StyleKey, type TimeOfDay } from "@api/_lib/discoveryFilters";
-export { areaOf, filterCount, filtersInWords, genreLabel, isAt, matches, NO_FILTERS, placeOf, searchShows, STYLES, styleLabel, stylesOf, TIMES_OF_DAY, type Filters, type StyleKey, type TimeOfDay, typeLabel } from "@api/_lib/discoveryFilters";
+export { areaOf, filterCount, filtersInWords, genreLabel, genreStyle, isAt, matches, NO_FILTERS, placeOf, searchShows, STYLES, styleLabel, stylesOf, TIMES_OF_DAY, type Filters, type GenreStyleKey, type StyleKey, type TimeOfDay, typeLabel } from "@api/_lib/discoveryFilters";
 import { isActuallyFree } from "@api/_lib/listingFacts";
 import { hasEnded } from "@api/_lib/nights";
 import { distanceMiles, type Coordinates } from "@/lib/distances";

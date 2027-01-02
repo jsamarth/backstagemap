@@ -79,6 +79,17 @@ export function minimumSpend(input: string | null): { minimum_spend_required: bo
 export function isActuallyFree(show: { price_type: string | null; minimum_spend_required?: boolean | null; minimum_spend_amount?: number | null }): boolean {
   return show.price_type === "free" && !show.minimum_spend_required && !show.minimum_spend_amount;
 }
+
+/** "Free" or an amount, or null when the venue's site states neither. */
+export function knownPrice(e: { price_type: string | null; price_amount: number | null; minimum_spend_required?: boolean | null; minimum_spend_amount?: number | null }): string | null {
+  if (e.minimum_spend_required || e.minimum_spend_amount) {
+    const min = e.minimum_spend_amount == null ? "Purchase minimum" : `$${e.minimum_spend_amount} minimum`;
+    return e.price_amount ? `$${e.price_amount} + ${min}` : e.price_type === "free" ? `Free entry · ${min}` : min;
+  }
+  if (e.price_type === "free") return "Free";
+  if (e.price_amount == null) return null;
+  return `$${Number.isInteger(e.price_amount) ? e.price_amount : e.price_amount.toFixed(2)}`;
+}
 // Parts of a total: "$20.87 ($15.00 Face value + $5.87 Fees)".
 const PART_OF_PRICE = /\$\s?\d+(?:\.\d+)?\s*(?:face value|(?:in |service |booking |ticket )?fees?\b)/g;
 // "A mandatory $25 fixed price menu for people under 21" is dinner, not the price of the show.

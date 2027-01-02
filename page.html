@@ -28,6 +28,8 @@
         try { theme = localStorage.getItem("backstagemap_theme"); } catch (e) { /* storage is blocked */ }
         var dark = theme === "dark" || (theme !== "light" && matchMedia("(prefers-color-scheme: dark)").matches);
         document.documentElement.classList.toggle("dark", dark);
+        // Shows the buttons that need JavaScript.
+        document.documentElement.classList.add("js");
       })();
     </script>
   </head>
