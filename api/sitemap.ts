@@ -3,6 +3,7 @@ import { comingShows, fetchAll } from "./_lib/listings.js";
 import { tonightNyc } from "./_lib/nights.js";
 import { SITE_URL, buildSitemap, eventUrl, venueUrl } from "./_lib/seo.js";
 import { liveTopics } from "./_lib/topics.js";
+import { currentSnapshot, snapshotHeaders, snapshotPublicCache, snapshotShows } from "./_lib/listingsSnapshot.js";
 import { listingsClient } from "./_lib/supabase.js";
 
 const supabase = listingsClient();
@@ -10,6 +11,23 @@ const supabase = listingsClient();
 export default async function handler(_req: VercelRequest, res: VercelResponse) {
   try {
     const tonight = tonightNyc();
+
+    const snapshot = await currentSnapshot();
+    if (snapshot) {
+      snapshotHeaders(res, snapshot);
+      const coming = snapshotShows(snapshot, tonight);
+      const withShows = new Set(coming.map(e => e.venue_id));
+      const xml = buildSitemap([
+        { loc: `${SITE_URL}/` },
+        { loc: `${SITE_URL}/venues`, lastmod: tonight },
+        ...liveTopics(coming, tonight).map(({ topic }) => ({ loc: `${SITE_URL}${topic.path}`, lastmod: tonight })),
+        ...snapshot.venues.filter(v => withShows.has(v.id)).map(v => ({ loc: venueUrl(v) })),
+        ...coming.map(e => ({ loc: eventUrl(e) })),
+      ]);
+      res.setHeader("Content-Type", "application/xml; charset=utf-8");
+      res.setHeader("Cache-Control", snapshotPublicCache(snapshot, "no-store"));
+      return res.status(200).send(xml);
+    }
 
     const [coming, venues, events] = await Promise.all([
       comingShows(supabase, tonight),

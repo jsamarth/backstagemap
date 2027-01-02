@@ -9,7 +9,10 @@ import { SHARE_TAGS, idsForCode } from "./_lib/shareLinks.js";
 import { VENUE_FIELDS, withShowFields } from "./_lib/showFields.js";
 import { findTopic } from "./_lib/topics.js";
 import { listingsClient } from "./_lib/supabase.js";
-import { comingVenues } from "./_lib/venueList.js";
+import { currentSnapshot, snapshotHeaders, snapshotPublicCache, snapshotShows, type ListingsSnapshot } from "./_lib/listingsSnapshot.js";
+import { addDays } from "./_lib/scrapeRules.js";
+import { MAX_TOPIC_WEEKS } from "./_lib/topics.js";
+import { comingVenues, venuesOf } from "./_lib/venueList.js";
 
 const supabase = listingsClient();
 
@@ -82,6 +85,16 @@ async function venuePage(id: string, tonight: string, now: Date): Promise<PageMe
   return buildVenuePage({ venue, upcoming: withVenue(upcoming.data), past: withVenue(past.data), city, tonight, now });
 }
 
+function cachedVenuePage(s: ListingsSnapshot, id: string, tonight: string, now: Date): PageMeta | null {
+  const venue = s.venues.find(v => v.id === id);
+  if (!venue) return null;
+  const rows = s.shows.filter(e => e.venue_id === id);
+  const upcoming = rows.filter(e => e.date >= tonight).slice(0, 100);
+  const past = rows.filter(e => e.date < tonight).reverse().slice(0, 5);
+  const city = snapshotShows(s, tonight).filter(e => e.date < addDays(tonight, MAX_TOPIC_WEEKS * 7));
+  return buildVenuePage({ venue, upcoming, past, city, tonight, now });
+}
+
 /** Seconds until the next quarter of an hour, when shows end and, at 3 AM, "tonight" does. */
 const secondsToQuarter = (now: Date) => Math.ceil(900 - ((now.getTime() / 1000) % 900));
 
@@ -106,23 +119,33 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (IS_SAMPLE) return res.status(200).send(template);
 
   let meta: PageMeta | null = null;
+  let snapshot: ListingsSnapshot | null = null;
   try {
+    if (type === "home" || type === "venues" || type === "topic" || (type === "share" && idsForCode(id)) || UUID_RE.test(id)) {
+      snapshot = await currentSnapshot();
+      snapshotHeaders(res, snapshot);
+    }
+    const coming = () => snapshot ? snapshotShows(snapshot, tonight).filter(e => e.date < addDays(tonight, MAX_TOPIC_WEEKS * 7)) : comingShows(supabase, tonight);
     if (type === "share") {
-      const show = await sharedShow(id);
+      const ids = idsForCode(id);
+      const cached = snapshot && ids ? snapshot.shows.filter(e => e.id >= ids.from && e.id <= ids.to) : [];
+      const show = cached.length === 1 ? `${eventUrl(cached[0]).replace(SITE_URL, "")}?${SHARE_TAGS}` : cached.length > 1 ? null : await sharedShow(id);
       if (show) {
-        res.setHeader("Cache-Control", "public, s-maxage=3600");
+        res.setHeader("Cache-Control", snapshotPublicCache(snapshot, "public, s-maxage=3600"));
         res.setHeader("Location", show);
         return res.status(302).send("");
       }
     } else if (type === "home") {
-      meta = buildHomePage(await comingShows(supabase, tonight), tonight, now);
+      meta = buildHomePage(await coming(), tonight, now);
     } else if (type === "venues") {
-      meta = buildVenuesPage(await comingVenues(supabase, tonight, now), tonight);
+      meta = buildVenuesPage(snapshot ? venuesOf(snapshotShows(snapshot, tonight), now) : await comingVenues(supabase, tonight, now), tonight);
     } else if (type === "topic") {
       const topic = findTopic(String(req.query.kind ?? ""), String(req.query.place ?? ""));
-      meta = topic ? buildTopicPage(topic, await comingShows(supabase, tonight), tonight, now) : null;
+      meta = topic ? buildTopicPage(topic, await coming(), tonight, now) : null;
     } else if (UUID_RE.test(id)) {
-      meta = type === "event" ? await eventPage(id) : type === "venue" ? await venuePage(id, tonight, now) : null;
+      const cachedEvent = snapshot?.shows.find(e => e.id === id);
+      meta = type === "event" ? cachedEvent ? buildEventMeta(cachedEvent) : await eventPage(id)
+        : type === "venue" ? snapshot ? cachedVenuePage(snapshot, id, tonight, now) : await venuePage(id, tonight, now) : null;
     }
   } catch (err) {
     console.error("[seo] lookup failed", type, id, err);
@@ -142,7 +165,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
   if (!meta) {
     const notFound = await loadTemplate("app.html", req).catch(() => template);
-    res.setHeader("Cache-Control", "public, s-maxage=300");
+    res.setHeader("Cache-Control", snapshotPublicCache(snapshot, "public, s-maxage=300", 60));
     return res.status(404).send(
       renderHtml(notFound, {
         title: "Not found | BackstageMap",
@@ -160,11 +183,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   const quarter = `public, s-maxage=${secondsToQuarter(now)}`;
   res.setHeader(
     "Cache-Control",
-    type === "event"
+    snapshotPublicCache(snapshot, type === "event"
       ? "public, s-maxage=3600, stale-while-revalidate=86400"
       : type === "home" || type === "venues"
         ? `${quarter}, stale-while-revalidate=3600, stale-if-error=86400`
-        : quarter,
+        : quarter, type === "topic" || type === "venue" ? secondsToQuarter(now) : 300, type !== "topic" && type !== "venue"),
   );
   return res.status(200).send(renderHtml(template, meta));
 }

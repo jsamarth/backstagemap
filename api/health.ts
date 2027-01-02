@@ -1,5 +1,6 @@
 import type { VercelRequest, VercelResponse } from "@vercel/node";
 import { addDays, nycToday } from "./_lib/scrapeRules.js";
+import { currentSnapshot, snapshotEnabled, snapshotHeaders, snapshotShows, SNAPSHOT_STALE_MS } from "./_lib/listingsSnapshot.js";
 import { listingsClient } from "./_lib/supabase.js";
 
 // Public, read-only health check for the listings pipeline. Returns 503 when the map
@@ -12,10 +13,25 @@ const MIN_UPCOMING_EVENTS = 100;
 // A little over a day, because GitHub starts the daily check late at times.
 const HOURS_OF_ERRORS = 25;
 
-export default async function handler(_req: VercelRequest, res: VercelResponse) {
+export default async function handler(req: VercelRequest, res: VercelResponse) {
   res.setHeader("Cache-Control", "no-store");
   const now = new Date();
   const today = nycToday(now);
+  // Independent read-path health; DB pipeline health remains separately visible below.
+  if (req.query.cache === "1") {
+    if (!snapshotEnabled()) return res.status(200).json({ enabled: false });
+    try {
+      const snapshot = await currentSnapshot();
+      if (!snapshot) throw new Error("Snapshot unavailable");
+      const ageSeconds = Math.max(0, Math.floor((now.getTime() - Date.parse(snapshot.publishedAt)) / 1000));
+      const healthy = ageSeconds < SNAPSHOT_STALE_MS / 1000;
+      snapshotHeaders(res, snapshot);
+      return res.status(healthy ? 200 : 503).json({ enabled: true, healthy, ageSeconds, publishedAt: snapshot.publishedAt,
+        upcomingShows: snapshotShows(snapshot, today).length });
+    } catch {
+      return res.status(503).json({ enabled: true, healthy: false, error: "Snapshot unavailable" });
+    }
+  }
 
   const [upcoming, nextWeek, latest, recentVenues, browserErrors] = await Promise.all([
     supabase.from("events").select("id", { count: "exact", head: true }).gte("date", today),

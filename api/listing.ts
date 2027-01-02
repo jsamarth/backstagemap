@@ -1,4 +1,5 @@
 import type { VercelRequest, VercelResponse } from "@vercel/node";
+import type { EventWithVenue } from "../src/types/index.js";
 import { signedInUser } from "./_lib/accounts.js";
 import { isListed } from "./_lib/listingFacts.js";
 import { capPreviewRows, type GateVariant } from "./_lib/previewShows.js";
@@ -6,7 +7,8 @@ import { hasEnded, tonightNyc } from "./_lib/nights.js";
 import { VENUE_FIELDS, withShowFields } from "./_lib/showFields.js";
 import { listingsClient } from "./_lib/supabase.js";
 import { SIGN_IN_ON } from "./_lib/signInOn.js";
-import { comingVenues } from "./_lib/venueList.js";
+import { currentSnapshot, snapshotHeaders, snapshotPublicCache, snapshotShows, type ListingsSnapshot } from "./_lib/listingsSnapshot.js";
+import { comingVenues, venuesOf } from "./_lib/venueList.js";
 
 const supabase = listingsClient();
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -43,7 +45,7 @@ async function venue(id: string, full: boolean, variant: GateVariant) {
       .gte("date", tonightNyc())
       .is("hidden_reason", null)
       .order("date")
-      .order("time_start", { nullsFirst: false });
+      .order("time_start", { nullsFirst: false }).returns<EventWithVenue[]>();
       if (result.error) throw result.error;
       return result;
     }),
@@ -53,6 +55,18 @@ async function venue(id: string, full: boolean, variant: GateVariant) {
   const rows = (shows.data ?? []).filter((e) => isListed(e) && !hasEnded(e));
   return venue.data && { venue: venue.data, shows: SIGN_IN_ON && !full ? capPreviewRows(rows, tonightNyc(), variant) : rows };
 
+}
+
+function cachedVenue(s: ListingsSnapshot, id: string, full: boolean, variant: GateVariant) {
+  const v = s.venues.find(v => v.id === id);
+  if (!v) return null;
+  const rows = snapshotShows(s, tonightNyc()).filter(e => e.venue_id === id && isListed(e) && !hasEnded(e));
+  return { venue: v, shows: SIGN_IN_ON && !full ? capPreviewRows(rows, tonightNyc(), variant) : rows };
+}
+
+function cachedDates(s: ListingsSnapshot, id: string, full: boolean, variant: GateVariant) {
+  const rows = snapshotShows(s, tonightNyc()).filter(e => e.recurring_id === id).map(({id, event_name, date}) => ({id, event_name, date}));
+  return SIGN_IN_ON && !full ? capPreviewRows(rows, tonightNyc(), variant) : rows;
 }
 
 /**
@@ -77,9 +91,17 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       return res.status(401).send(JSON.stringify({ error: "Sign in to see later nights" }));
     }
     const variant: GateVariant = req.query.variant === "control" ? "control" : "preview";
-    const found =
-      req.query.venues !== undefined ? await comingVenues(supabase, tonightNyc(), new Date()) : UUID_RE.test(id) ? await read(id, full, variant) : null;
-    res.setHeader("Cache-Control", full ? "private, no-store" : found ? "public, s-maxage=600, stale-while-revalidate=3600, stale-if-error=86400" : "public, s-maxage=60");
+    const valid = req.query.venues !== undefined || UUID_RE.test(id);
+    const snapshot = valid ? await currentSnapshot() : null;
+    snapshotHeaders(res, snapshot);
+    const found = !valid ? null : snapshot
+      ? req.query.venues !== undefined ? venuesOf(snapshotShows(snapshot, tonightNyc()), new Date())
+        : req.query.dates !== undefined ? cachedDates(snapshot, id, full, variant)
+        : req.query.show !== undefined ? snapshot.shows.find(e => e.id === id) ?? await show(id)
+        : cachedVenue(snapshot, id, full, variant)
+      : req.query.venues !== undefined ? await comingVenues(supabase, tonightNyc(), new Date()) : await read(id, full, variant);
+    res.setHeader("Cache-Control", full ? "private, no-store" : snapshotPublicCache(snapshot,
+      found ? "public, s-maxage=600, stale-while-revalidate=3600, stale-if-error=86400" : "public, s-maxage=60", found ? 300 : 60));
     return res.status(200).send(JSON.stringify(found));
   } catch (err) {
     console.error("[listing] lookup failed", id, err);

@@ -8,6 +8,7 @@ import type { EventWithVenue } from "../src/types/index.js";
 import { addDays } from "./_lib/scrapeRules.js";
 import { VENUE_FIELDS, withShowFields } from "./_lib/showFields.js";
 import { SIGN_IN_ON } from "./_lib/signInOn.js";
+import { currentSnapshot, snapshotHeaders, snapshotPublicCache, snapshotShows, type ListingsSnapshot } from "./_lib/listingsSnapshot.js";
 import { listingsClient } from "./_lib/supabase.js";
 
 // The app's listings. Vercel's cache keeps each public answer for everyone, so a crowd costs the database
@@ -77,12 +78,20 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     return res.status(status).send(JSON.stringify(body));
   };
   const tonight = tonightNyc();
+  let snapshot: ListingsSnapshot | null = null;
+  const acquire = async () => {
+    snapshot = await currentSnapshot();
+    snapshotHeaders(res, snapshot);
+    return snapshot;
+  };
+  const shared = () => snapshotPublicCache(snapshot, SHARE);
 
   try {
     if (req.query.counts !== undefined) {
+      const cached = await acquire();
       const counts: Record<string, number> = {};
-      for (const e of await everyShow(tonight)) if (e.date >= tonight && isListed(e)) counts[e.date] = (counts[e.date] ?? 0) + 1;
-      return answer(200, SHARE, counts);
+      for (const e of cached ? snapshotShows(cached, tonight) : await everyShow(tonight)) if (e.date >= tonight && isListed(e)) counts[e.date] = (counts[e.date] ?? 0) + 1;
+      return answer(200, shared(), counts);
     }
 
     const from = String(req.query.from ?? "");
@@ -94,7 +103,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
     if (req.query.full !== undefined) {
       if (!(await signedInUser(req))) return answer(401, "private, no-store", { error: "Sign in to see later nights" });
-      const shows = (await everyShow(tonight)).filter((e) => e.date >= from && (!to || e.date <= to));
+      const cached = await acquire();
+      const shows = cached ? snapshotShows(cached, from, to) : (await everyShow(tonight)).filter((e) => e.date >= from && (!to || e.date <= to));
       return answer(200, "private, no-store", shows);
     }
 
@@ -110,16 +120,17 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       if (req.method !== "POST" && options.search !== undefined)
         return answer(400, "no-store", { error: "Send search options in the request body" });
       const last = previewLastNight(tonight, options.variant);
-      const cache = req.method === "POST" ? "private, no-store" : SHARE;
       if (from > last || (to && from > to)) return answer(200, "no-store", EMPTY_PREVIEW);
-      const current = await everyShow(tonight);
-      return answer(200, cache, buildPreview(current, tonight, from, to, options));
+      const cached = await acquire();
+      const current = cached ? snapshotShows(cached, from, to) : await everyShow(tonight);
+      return answer(200, req.method === "POST" ? "private, no-store" : shared(), buildPreview(current, tonight, from, to, options));
     }
 
     // Not kept: once that night comes, the same address has shows.
     if (SIGN_IN_ON && from > tonight) return answer(200, "no-store", []);
     const last = SIGN_IN_ON && (!to || to > tonight) ? tonight : to;
-    return answer(200, SHARE, await load(from, last));
+    const cached = await acquire();
+    return answer(200, shared(), cached ? snapshotShows(cached, from, last) : await load(from, last));
   } catch (err) {
     console.error("[shows] lookup failed", err);
     return answer(503, "no-store", { error: "Shows didn't load" });
