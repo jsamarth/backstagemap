@@ -183,6 +183,14 @@ describe("buildVenuePage", () => {
     expect(top(show("Paid Band", cellar))).not.toContain(">Free<");
   });
 
+  it("names a minimum spend, which is not a ticket and not free", () => {
+    const top = (more: Partial<SeoEvent>) =>
+      text(buildVenuePage({ venue: cellar, upcoming: [show("Supper Jazz", cellar, { ...more, minimum_spend_required: true, minimum_spend_amount: 35 })], past: [], city: [], tonight: TONIGHT, now: NOW }).body);
+    expect(top({})).toContain("$35 minimum");
+    expect(top({})).not.toContain("Check venue for price");
+    expect(top({ price_type: "free" })).toContain("Free entry · $35 minimum");
+  });
+
   it("joins a show that plays every night into one bar of the week", () => {
     const nightly = Array.from({ length: 10 }, (_, i) => show("Live jazz", cellar, { date: addDays(TONIGHT, i), recurring_id: "r2" }));
     const { body } = buildVenuePage({ venue: cellar, upcoming: nightly, past: [], city: [], tonight: TONIGHT, now: NOW });

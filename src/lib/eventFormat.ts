@@ -1,6 +1,9 @@
 import { format } from "date-fns";
 import type { EventWithVenue } from "@/types";
+import { knownPrice } from "@api/_lib/listingFacts";
 import { nightOrder, startTimes } from "@api/_lib/nights";
+
+export { knownPrice };
 
 export function formatTime(t: string | null): string | null {
   if (!t) return null;
@@ -14,17 +17,6 @@ export function formatTime(t: string | null): string | null {
 
 type Priced = Pick<EventWithVenue, "price_type" | "price_amount" | "price_confidence" | "minimum_spend_required" | "minimum_spend_amount">;
 type Admission = Omit<Priced, "price_confidence">;
-
-/** "Free" or an amount, or null when the venue's site states neither. */
-export function knownPrice(e: Admission): string | null {
-  if (e.minimum_spend_required || e.minimum_spend_amount) {
-    const min = e.minimum_spend_amount == null ? "Purchase minimum" : `$${e.minimum_spend_amount} minimum`;
-    return e.price_amount ? `$${e.price_amount} + ${min}` : e.price_type === "free" ? `Free entry · ${min}` : min;
-  }
-  if (e.price_type === "free") return "Free";
-  if (e.price_amount == null) return null;
-  return `$${Number.isInteger(e.price_amount) ? e.price_amount : e.price_amount.toFixed(2)}`;
-}
 
 export const priceLabel = (e: Admission) => knownPrice(e) ?? "Check venue for price";
 

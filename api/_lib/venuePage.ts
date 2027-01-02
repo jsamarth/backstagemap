@@ -7,7 +7,7 @@
 
 import { genreLabel, typeLabel } from "./discoveryFilters.js";
 import { byEvent } from "./eventDates.js";
-import { isActuallyFree } from "./listingFacts.js";
+import { isActuallyFree, knownPrice } from "./listingFacts.js";
 import { hasEnded, nightOrder, startTimes } from "./nights.js";
 import {
   H2,
@@ -95,7 +95,7 @@ function kind(e: SeoEvent): string {
 }
 
 const times = (e: SeoEvent) => startTimes(e).map(formatTime).join(" & ");
-const price = (e: SeoEvent) => (e.price_amount != null && e.price_amount > 0 && !e.minimum_spend_required ? `$${e.price_amount}` : "");
+const price = (e: SeoEvent) => (isActuallyFree(e) ? "" : knownPrice(e) ?? "");
 
 function miles(a: SeoVenue, b: SeoVenue): number {
   const rad = Math.PI / 180;
